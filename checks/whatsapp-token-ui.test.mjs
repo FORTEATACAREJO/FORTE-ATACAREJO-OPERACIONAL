@@ -53,3 +53,15 @@ test('convite compacto busca contato oficial, normaliza operadora e exige novo c
   consent.checked=true;await form.onsubmit({preventDefault(){}});assert.equal(calls.find(c=>c.action==='INVITE').whatsapp,'5534999999999');
  }finally{Object.assign(globalThis,previous);dom.window.close()}
 });
+
+test('busca contatos internos sem conversa anterior e não inclui usuários de outra empresa',async()=>{
+ const {searchContacts,internalPhones}=await import('../supabase/functions/access-invites/contact-search.mjs');
+ const internal={fechamento_whatsapp:'5534999999999',faturamento_whatsapp:'5564999999999'};
+ const central=[{nome:'Pedro Renato Teste',whatsapp:'5534999999999',status:'APROVADO'},{nome:'Pedro Renato Externo',whatsapp:'5511999999999',status:'APROVADO'}];
+ const args={threads:[],profiles:[],internal,central};
+ assert.deepEqual(internalPhones(internal),['5564999999999','5534999999999']);
+ assert.deepEqual(searchContacts({...args,query:'Pedro renato'}),[{name:'Pedro Renato Teste',phone:'5534999999999',source:'Cadastro interno'}]);
+ assert.equal(searchContacts({...args,query:'01534999999999'}).length,1);
+ assert.equal(searchContacts({...args,query:'Externo'}).length,0);
+ assert.equal(searchContacts({...args,query:'Pedro',central:[{...central[0],status:'PENDENTE'}]}).length,0);
+});
