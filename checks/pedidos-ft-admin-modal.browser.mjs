@@ -30,6 +30,7 @@ try{
   await page.locator('.ft-admin-tools > summary').click();await page.locator('.fa-invite-button').click();
   const modal=page.locator('dialog.ft-admin-dialog');await modal.waitFor({state:'visible'});assert.equal(await modal.evaluate(el=>el.matches(':modal')),true);
   assert.equal(await modal.locator('#uiBack,#uiExit,#uiClose').count(),1);
+  const share=modal.locator('#uiPersonalShare');assert(await share.isVisible());const link=new URL(await share.getAttribute('href'));assert.equal(link.origin,'https://wa.me');assert.equal(link.pathname,'/');assert(link.searchParams.get('text').includes('/pedidos-ft.html?cadastro=1'));
   await modal.locator('input[name=nome]').fill('Pessoa de teste');
   await modal.locator('input[name=whatsapp]').fill('64999999999');
   assert(await modal.locator('#uiSend').isVisible());
