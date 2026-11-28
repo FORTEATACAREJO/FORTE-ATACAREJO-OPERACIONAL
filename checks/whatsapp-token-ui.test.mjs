@@ -27,7 +27,7 @@ test('Master sees only token and failed save clears it without leaking provider 
  }finally{Object.assign(globalThis,previous);dom.window.close()}
 });
 
-test('convite compacto busca contato oficial, normaliza operadora e exige novo consentimento',async()=>{
+test('convite compacto abre WhatsApp pessoal sem número, preservando consentimento do Business',async()=>{
  const dom=new JSDOM('<main></main>',{url:'https://pedidos-ft.onrender.com'});
  const previous=Object.fromEntries(['document','location','FormData'].map(k=>[k,globalThis[k]]));
  Object.assign(globalThis,{document:dom.window.document,location:dom.window.location,FormData:dom.window.FormData});
@@ -35,7 +35,6 @@ test('convite compacto busca contato oficial, normaliza operadora e exige novo c
   calls.push(body);
   if(body.action==='LIST')return {data:{invites:[],can_configure:false}};
   if(body.action==='CAPABILITIES')return {data:{business_credentials:false}};
-  if(body.action==='CONTACT_SEARCH')return {data:{contacts:[{name:'Pessoa Teste',phone:'5534999999999'}]}};
   if(body.action==='INVITE')return {data:{id:'fixture',token:'fixture',recipient_phone:body.whatsapp}};
   if(body.action==='SEND')return {data:{message:'Aceite simulado'}};
   throw Error('Unexpected');
@@ -45,10 +44,15 @@ test('convite compacto busca contato oficial, normaliza operadora e exige novo c
   const {renderUserInvites,normalizeInvitePhone}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
   assert.equal(normalizeInvitePhone('01534999999999'),'5534999999999');assert.equal(normalizeInvitePhone('+55 (34) 99999-9999'),'5534999999999');assert.equal(normalizeInvitePhone('123'),'');
   const host=document.querySelector('main');await renderUserInvites({client,host,app:'vendas',compact:true});
-  const consent=host.querySelector('#uiConsent');consent.checked=true;
-  host.querySelector('#uiWhatsAppQuery').value='Pessoa';await host.querySelector('#uiWhatsAppSearch').onclick();
-  host.querySelector('#uiWhatsAppResults button').click();const form=host.querySelector('#uiForm');
-  assert.equal(form.elements.whatsapp.value,'5534999999999');assert.equal(form.elements.nome.value,'Pessoa Teste');assert.equal(consent.checked,false);
+  const consent=host.querySelector('#uiConsent'),form=host.querySelector('#uiForm');
+  const share=new URL(host.querySelector('#uiPersonalShare').href);
+  assert.equal(share.origin,'https://wa.me');assert.equal(share.pathname,'/');
+  assert(share.searchParams.get('text').includes('https://pedidos-ft.onrender.com/pedidos-ft.html?cadastro=1'));
+  assert(!share.searchParams.get('text').includes('codigo='));
+  assert.equal(form.elements.whatsapp.value,'');assert(!calls.some(c=>['INVITE','SEND','CONTACT_SEARCH'].includes(c.action)));
+  form.elements.whatsapp.value='01534999999999';form.elements.nome.value='Pessoa Teste';consent.checked=true;
+  form.elements.whatsapp.dispatchEvent(new dom.window.Event('input'));
+  assert.equal(consent.checked,false);
   await form.onsubmit({preventDefault(){}});assert(!calls.some(c=>c.action==='INVITE'));
   consent.checked=true;await form.onsubmit({preventDefault(){}});assert.equal(calls.find(c=>c.action==='INVITE').whatsapp,'5534999999999');
  }finally{Object.assign(globalThis,previous);dom.window.close()}

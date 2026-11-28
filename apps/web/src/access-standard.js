@@ -26,7 +26,7 @@ const style=document.createElement("style");style.textContent=`
 `;document.head.append(style);
 const mountAdmin=()=>{const host=document.querySelector('[data-forte-top-actions]');if(host&&adminBox.parentElement!==host)host.appendChild(adminBox)};
 const toolbarObserver=new MutationObserver(mountAdmin);toolbarObserver.observe(document.body,{childList:true,subtree:true});mountAdmin();
-let mode=genericInvitation?"register":"login",notice="",lastStatus=null,disposed=false,checking=false,checkAgain=false,approved=false,mounted=false,resolveReady,queueOpen=false,lastPendingCount=null;
+let mode=(genericInvitation||(title==="Pedidos FT"&&invitationParams.get("cadastro")==="1"))?"register":"login",notice="",lastStatus=null,disposed=false,checking=false,checkAgain=false,approved=false,mounted=false,resolveReady,queueOpen=false,lastPendingCount=null;
 let recovery=new URLSearchParams(location.search).get("recovery")==="1"||location.hash.includes("type=recovery");
 const ready=new Promise(resolve=>resolveReady=resolve);
 const call=async(action,body={})=>{const r=await accessTimeout(client.functions.invoke("access-standard",{body:{app,action,...body}}));if(r.error){let msg="Não foi possível concluir. Confira a conexão e tente novamente.";if(r.error.context instanceof Response){try{msg=(await r.error.context.clone().json()).error||msg}catch{}}throw Error(msg)}return r.data};
