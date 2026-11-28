@@ -48,7 +48,7 @@ export function downloadInternalPDF(bytes,filename){
 export const CLIENT_GALLERY_ACCEPT='image/*,image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp,.heic,.heif,.avif';
 export const CLIENT_BILLING_ACCEPT='application/pdf,.pdf,'+CLIENT_GALLERY_ACCEPT;
 export function isBillingPDF(file){return !!file&&(file.type==='application/pdf'||/\.pdf$/i.test(file.name||''));}
-export async function prepareBillingFile(file){return isBillingPDF(file)?file:galleryBillingFile(file);}
+export async function prepareBillingFile(file){if(isBillingPDF(file)){if(file.size>10*1024*1024)throw Error('PDF excede 10 MB.');if(file.type==='application/pdf')return file;return new File([file],file.name||'documento.pdf',{type:'application/pdf'});}return galleryBillingFile(file);}
 // Some Android WebViews and Safari versions lack createImageBitmap or reject its options.
 async function decodeBillingImage(file){
  if(typeof createImageBitmap==='function'){
@@ -76,7 +76,15 @@ export async function galleryBillingFile(file){
  if(file.size>20*1024*1024)throw Error('Escolha uma imagem de até 20 MB.');
  let bitmap;
  try{
-  bitmap=await decodeBillingImage(file);
+  try{bitmap=await decodeBillingImage(file);}catch(decodeError){
+   // JPEG/PNG podem ser incorporados diretamente se o decodificador móvel falhar.
+   const bytes=new Uint8Array(await file.arrayBuffer());
+   const kind=bytes[0]===255&&bytes[1]===216?'image/jpeg':bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71?'image/png':null;
+   if(!kind)throw decodeError;
+   const pdf=await billingImagePDF(bytes,kind);
+   if(pdf.byteLength>10*1024*1024)throw Error('PDF convertido excede 10 MB.');
+   return new File([pdf],(file.name||'imagem').replace(/\.[^.]+$/,'')+'-foto.pdf',{type:'application/pdf'});
+  }
   const width=bitmap.naturalWidth||bitmap.width,height=bitmap.naturalHeight||bitmap.height;
   if(!width||!height)throw Error('Imagem vazia ou inválida.');
   const scale=Math.min(1,2600/Math.max(width,height));
@@ -86,7 +94,7 @@ export async function galleryBillingFile(file){
   const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('Não foi possível preparar a imagem.')),'image/jpeg',0.94));
   const pdf=await billingImagePDF(await blob.arrayBuffer(),'image/jpeg');
   if(pdf.byteLength>10*1024*1024)throw Error('PDF convertido excede 10 MB.');
-  return new File([pdf],file.name.replace(/\.[^.]+$/,'')+'-foto.pdf',{type:'application/pdf'});
+  return new File([pdf],(file.name||'imagem').replace(/\.[^.]+$/,'')+'-foto.pdf',{type:'application/pdf'});
  }catch(e){throw Error('Não foi possível converter '+file.name+': '+(e.message||'imagem inválida'));}
  finally{bitmap?.close?.();}
 }
