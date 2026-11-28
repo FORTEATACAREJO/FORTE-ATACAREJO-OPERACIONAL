@@ -26,3 +26,30 @@ test('Master sees only token and failed save clears it without leaking provider 
   assert.equal(form.querySelector('button').disabled,false);
  }finally{Object.assign(globalThis,previous);dom.window.close()}
 });
+
+test('convite compacto busca contato oficial, normaliza operadora e exige novo consentimento',async()=>{
+ const dom=new JSDOM('<main></main>',{url:'https://pedidos-ft.onrender.com'});
+ const previous=Object.fromEntries(['document','location','FormData'].map(k=>[k,globalThis[k]]));
+ Object.assign(globalThis,{document:dom.window.document,location:dom.window.location,FormData:dom.window.FormData});
+ const calls=[],client={functions:{invoke:async(name,{body})=>{
+  calls.push(body);
+  if(body.action==='LIST')return {data:{invites:[],can_configure:false}};
+  if(body.action==='CAPABILITIES')return {data:{business_credentials:false}};
+  if(body.action==='CONTACT_SEARCH')return {data:{contacts:[{name:'Pessoa Teste',phone:'5534999999999'}]}};
+  if(body.action==='INVITE')return {data:{id:'fixture',token:'fixture',recipient_phone:body.whatsapp}};
+  if(body.action==='SEND')return {data:{message:'Aceite simulado'}};
+  throw Error('Unexpected');
+ }}};
+ try{
+  const source=await readFile(new URL('../apps/web/src/user-invites.js',import.meta.url),'utf8');
+  const {renderUserInvites,normalizeInvitePhone}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
+  assert.equal(normalizeInvitePhone('01534999999999'),'5534999999999');assert.equal(normalizeInvitePhone('+55 (34) 99999-9999'),'5534999999999');assert.equal(normalizeInvitePhone('123'),'');
+  const host=document.querySelector('main');await renderUserInvites({client,host,app:'vendas',compact:true});
+  const consent=host.querySelector('#uiConsent');consent.checked=true;
+  host.querySelector('#uiWhatsAppQuery').value='Pessoa';await host.querySelector('#uiWhatsAppSearch').onclick();
+  host.querySelector('#uiWhatsAppResults button').click();const form=host.querySelector('#uiForm');
+  assert.equal(form.elements.whatsapp.value,'5534999999999');assert.equal(form.elements.nome.value,'Pessoa Teste');assert.equal(consent.checked,false);
+  await form.onsubmit({preventDefault(){}});assert(!calls.some(c=>c.action==='INVITE'));
+  consent.checked=true;await form.onsubmit({preventDefault(){}});assert.equal(calls.find(c=>c.action==='INVITE').whatsapp,'5534999999999');
+ }finally{Object.assign(globalThis,previous);dom.window.close()}
+});

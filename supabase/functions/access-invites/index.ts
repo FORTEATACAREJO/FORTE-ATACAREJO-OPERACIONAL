@@ -1,6 +1,6 @@
 import {createClient} from 'npm:@supabase/supabase-js@2.57.4';
 const projectApps:Record<string,string[]>={gtwecfyffjszghnvtlzr:['vendas','financeiro','venda-externa','carga-direta','patio','site'],xmfpvvmvdkepmnvtdoio:['fiscal'],nkynfboqwfxhhxcsrawl:['frete']};
-const origins:Record<string,string>={'https://forte-vendas.onrender.com':'vendas','https://forte-vendas-app.onrender.com':'vendas','https://forte-financeiro.onrender.com':'financeiro','https://forte-venda-externa.onrender.com':'venda-externa','https://forte-carga-direta.onrender.com':'carga-direta','https://forte-patio.onrender.com':'patio','https://site-forte-atacarejo.onrender.com':'site','https://forte-fiscal.onrender.com':'fiscal','https://forte-frete.onrender.com':'frete'};
+const origins:Record<string,string>={'https://pedidos-ft.onrender.com':'vendas','https://forte-vendas.onrender.com':'vendas','https://forte-vendas-app.onrender.com':'vendas','https://forte-financeiro.onrender.com':'financeiro','https://forte-venda-externa.onrender.com':'venda-externa','https://forte-carga-direta.onrender.com':'carga-direta','https://forte-patio.onrender.com':'patio','https://site-forte-atacarejo.onrender.com':'site','https://forte-fiscal.onrender.com':'fiscal','https://forte-frete.onrender.com':'frete'};
 const targets:Record<string,string>={vendas:'https://forte-vendas.onrender.com/',financeiro:'https://forte-financeiro.onrender.com/','venda-externa':'https://forte-venda-externa.onrender.com/','carga-direta':'https://forte-carga-direta.onrender.com/',patio:'https://forte-vendas.onrender.com/patio/',site:'https://site-forte-atacarejo.onrender.com/admin.html',fiscal:'https://forte-fiscal.onrender.com/',frete:'https://forte-frete.onrender.com/'};
 Deno.serve(async req=>{
  const origin=req.headers.get('origin')||'',url=Deno.env.get('SUPABASE_URL')||'',ref=new URL(url).hostname.split('.')[0],valid=origins[origin]&&projectApps[ref]?.includes(origins[origin]);
@@ -22,8 +22,28 @@ Deno.serve(async req=>{
   if(action==='CONFIGURE'){if(!master)return reply({error:'Somente master configura o WhatsApp Business.'},403);return reply(await relay({...b,action:'CONFIGURE'}));}
   if(action==='CAPABILITIES')return reply(await relay({action:'CAPABILITIES'}));
   if(action==='LIST'){return reply({invites:ok(await db.from('access_invites').select('id,token,app,recipient_phone,recipient_name,expires_at,created_at,status,error_message,claimed_at').eq('app',app).eq('created_by',uid).order('created_at',{ascending:false}).limit(30)),can_configure:master});}
+  if(action==='CONTACT_SEARCH'){
+   if(!master||origin!=='https://pedidos-ft.onrender.com'||!p.empresa_id)return reply({error:'Busca exclusiva do MASTER no PEDIDOS FT.'},403);
+   const query=String(b.query||'').trim().slice(0,100);
+   if(query.length<2)return reply({contacts:[]});
+   const row=ok(await db.from('whatsapp_inbox_state').select('estado').eq('empresa_id',p.empresa_id).maybeSingle());
+   const norm=(v:unknown)=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+   const term=norm(query),number=query.replace(/\D/g,'');
+   const contacts=new Map<string,{name:string,phone:string}>();
+   for(const thread of row?.estado?.whatsappInboxThreads||[]){
+    const phone=String(thread.phone||'').replace(/\D/g,'');if(!/^55[1-9]\d[2-9]\d{7,8}$/.test(phone))continue;
+    const name=String(thread.name||'').trim().slice(0,100);
+    if(norm(name).includes(term)||phone.includes(term)||number.length>=3&&phone.includes(number))contacts.set(phone,{name,phone});
+    if(contacts.size>=25)break;
+   }
+   const result=[...contacts.values()];
+   if(!result.length)return reply({contacts:[]});
+   const moderation=ok(await db.from('forte_atende_contatos_moderacao').select('telefone_e164,status').eq('empresa_id',p.empresa_id).in('telefone_e164',result.map(c=>'+'+c.phone)));
+   const blocked=new Set((moderation||[]).filter((m:any)=>m.status!=='ativo').map((m:any)=>m.telefone_e164));
+   return reply({contacts:result.filter(c=>!blocked.has('+'+c.phone))});
+  }
   if(action==='INVITE'){
-   let phone=String(b.whatsapp||'').replace(/\D/g,'');if(/^\d{10,11}$/.test(phone))phone='55'+phone;if(!/^55[1-9]\d[2-9]\d{7,8}$/.test(phone))throw Error('Informe WhatsApp com DDD.');
+   let phone=String(b.whatsapp||'').replace(/\D/g,'');if(/^0\d{2}[1-9]\d[2-9]\d{7,8}$/.test(phone))phone=phone.slice(3);if(/^\d{10,11}$/.test(phone))phone='55'+phone;if(!/^55[1-9]\d[2-9]\d{7,8}$/.test(phone))throw Error('Informe WhatsApp com DDD.');
    const i=ok(await db.from('access_invites').insert({app,created_by:uid,recipient_phone:phone,recipient_name:String(b.nome||'').trim().slice(0,100)||null}).select('id,token').single());return reply({...i,recipient_phone:phone,link:targets[app]+'?cadastro=convite&convite=1&codigo='+i.token});
   }
   const i=ok(await db.from('access_invites').select('*').eq('id',b.id).eq('app',app).eq('created_by',uid).single());if(Date.parse(i.expires_at)<Date.now())throw Error('Convite expirado. Gere outro.');
