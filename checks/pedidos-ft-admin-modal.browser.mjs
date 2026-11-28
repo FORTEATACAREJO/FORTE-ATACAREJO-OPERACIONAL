@@ -9,7 +9,7 @@ try{
   const page=await browser.newPage({viewport:{width,height:720}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('https://fixture.invalid/**',async route=>{
    const pathname=new URL(route.request().url()).pathname;
-   if(pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/App.css"><link rel="stylesheet" href="/forte-ui.css"><link rel="stylesheet" href="/pedidos-ft-standalone.css"><link rel="stylesheet" href="/pedidos-ft-quick-registry.css"></head><body class="pedidos-ft-page"><main class="pedidos-ft-standalone" id="root"><header class="ft-top"><details class="ft-admin-tools"><summary>Mais opções</summary><div class="ft-options-list"><div data-forte-top-actions></div><button>Conferir e-mail / WhatsApp</button><button>Sair</button></div></details></header></main></body></html>'});
+   if(pathname==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/App.css"><link rel="stylesheet" href="/forte-ui.css"><link rel="stylesheet" href="/pedidos-ft-standalone.css"><link rel="stylesheet" href="/pedidos-ft-quick-registry.css"></head><body class="pedidos-ft-page"><main class="pedidos-ft-standalone" id="root"><header class="ft-top"><details class="ft-admin-tools"><summary>Mais opções</summary><div class="ft-options-list"><div data-forte-top-actions></div><button>Conferir e-mail / WhatsApp</button><button>Sair</button></div></details></header></main></body></html>'});
    if(pathname==='/forte-notifications.js')return route.fulfill({contentType:'text/javascript',body:'export const startNotifications=()=>({ready:Promise.resolve(),dispose(){}})'});
    const file=resolve(root,'.'+pathname);if(!file.startsWith(root+'/'))return route.abort();
    try{return route.fulfill({contentType:pathname.endsWith('.css')?'text/css':'text/javascript',body:readFileSync(file)})}catch{return route.abort()}
@@ -27,7 +27,7 @@ try{
    }}};
    const {startAccess}=await import('/access-standard.js');window.control=startAccess({client,app:'vendas',title:'Pedidos FT',content:document.querySelector('#root')});
   });
-  await page.locator('summary').click();await page.locator('.fa-invite-button').click();
+  await page.locator('.ft-admin-tools > summary').click();await page.locator('.fa-invite-button').click();
   const modal=page.locator('dialog.ft-admin-dialog');await modal.waitFor({state:'visible'});assert.equal(await modal.evaluate(el=>el.matches(':modal')),true);
   assert.equal(await modal.locator('#uiBack,#uiExit,#uiClose').count(),1);
   await modal.locator('input[name=nome]').fill('Pessoa de teste');
@@ -37,7 +37,7 @@ try{
   assert(geometry.rect.left>=0&&geometry.rect.right<=width+1&&geometry.rect.bottom<=geometry.height+1);
   assert(geometry.scroll<=geometry.client+2,JSON.stringify(geometry));assert.equal(geometry.button,'rgb(255, 255, 255)');
   await modal.locator('#uiClose').click();await modal.waitFor({state:'hidden'});await page.waitForFunction(()=>!document.querySelector('.ft-admin-tools').open);
-  await page.locator('summary').click();await page.locator('.fa-admin-button').click();await modal.getByRole('heading',{name:'Cadastros aguardando análise'}).waitFor();await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});await page.waitForFunction(()=>!document.querySelector('.ft-admin-tools').open);
+  await page.locator('.ft-admin-tools > summary').click();await page.locator('.fa-admin-button').click();await modal.getByRole('heading',{name:'Cadastros aguardando análise'}).waitFor();await page.keyboard.press('Escape');await modal.waitFor({state:'hidden'});await page.waitForFunction(()=>!document.querySelector('.ft-admin-tools').open);
   assert.deepEqual(errors,[]);await page.close();
  }
 }finally{await browser.close()}
