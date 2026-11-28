@@ -35,9 +35,10 @@ test('foto PNG torna-se PDF A4 e entra no dossiê sem mudar o vínculo',async()=
 test('campo de faturamento permite PDF e fotos; PDF permanece original',async()=>{
  assert.match(CLIENT_BILLING_ACCEPT,/application\/pdf/);
  assert.match(CLIENT_GALLERY_ACCEPT,/image\/\*/);
- const pdf={name:'boleto.pdf',type:''};
+ const pdf=new File(['%PDF-'], 'boleto.pdf',{type:'application/pdf'});
  assert.equal(isBillingPDF(pdf),true);
  assert.equal(await prepareBillingFile(pdf),pdf);
+ const noMime=new File(['%PDF-'],'boleto.pdf');assert.equal((await prepareBillingFile(noMime)).type,'application/pdf');
  assert.equal(isBillingPDF({name:'comprovante.jpg',type:'image/jpeg'}),false);
  await assert.rejects(prepareBillingFile({name:'arquivo.txt',type:'text/plain'}),/imagem ou PDF/);
 });
@@ -55,4 +56,12 @@ test('falha do createImageBitmap usa decodificador alternativo e apresenta erro 
   if(oldBitmap===undefined)delete globalThis.createImageBitmap;else globalThis.createImageBitmap=oldBitmap;
   if(oldImage===undefined)delete globalThis.Image;else globalThis.Image=oldImage;
  }
+});
+
+test('foto PNG válida ainda vira PDF quando os decodificadores do celular falham',async()=>{
+ const oldBitmap=globalThis.createImageBitmap,oldImage=globalThis.Image;
+ try{globalThis.createImageBitmap=async()=>{throw Error('unsupported');};globalThis.Image=class{set src(v){this.onerror();}};
+ const bytes=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jG1sAAAAASUVORK5CYII=','base64');
+ const out=await prepareBillingFile(new File([bytes],'comprovante.png',{type:'image/png'}));assert.equal(out.type,'application/pdf');assert.equal((await PDFDocument.load(await out.arrayBuffer())).getPageCount(),1);
+ }finally{if(oldBitmap===undefined)delete globalThis.createImageBitmap;else globalThis.createImageBitmap=oldBitmap;if(oldImage===undefined)delete globalThis.Image;else globalThis.Image=oldImage;}
 });
