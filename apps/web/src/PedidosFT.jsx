@@ -142,14 +142,17 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  const [syncBusy,setSyncBusy]=useState(false);
  const [attachmentBusy,setAttachmentBusy]=useState(false);
  const [attachmentError,setAttachmentError]=useState('');
+ const [attachmentStatus,setAttachmentStatus]=useState('');
  const attachmentLock=useRef(false);
  async function attachBilling(files,body){
   if(!files.length||attachmentLock.current)return;
-  attachmentLock.current=true;setAttachmentBusy(true);setAttachmentError('');
+  attachmentLock.current=true;setAttachmentBusy(true);setAttachmentError('');setAttachmentStatus('');
   try{
    const ready=[];
    for(const file of files)ready.push(await prepareBillingFile(file));
-   await onAttachClientBoletos(ready,body);
+   const ids=await onAttachClientBoletos(ready,body);
+   if(!Array.isArray(ids)||ids.length!==ready.length||ids.some(id=>!id))throw Error('O servidor não confirmou todos os anexos. Confira a OS antes de repetir.');
+   setAttachmentStatus(ids.length+' documento(s) confirmado(s) pelo servidor.');
   }catch(e){setAttachmentError(e.message||'Não foi possível anexar o documento.');}
   finally{attachmentLock.current=false;setAttachmentBusy(false);}
  }
@@ -165,7 +168,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  const cargaId=cargas.some(c=>c.id===selection)?selection:(cargas.some(c=>c.id===initialCargaId)?initialCargaId:cargas[0]?.id||'');
  const d=useMemo(()=>buildPedidosFTDossier(data,cargaId),[data,cargaId]);
  activeCarga.current=cargaId;
- useEffect(()=>{if(cargaId&&cargaId!==initialCargaId)onSelectCarga?.(cargaId);setSaleToLink('');setSyncStatus('');},[cargaId]);
+ useEffect(()=>{if(cargaId&&cargaId!==initialCargaId)onSelectCarga?.(cargaId);setSaleToLink('');setSyncStatus('');setAttachmentStatus('');setAttachmentError('');},[cargaId]);
  async function syncDocs(id){if(!onSyncSupplierDocs||syncLock.current)return;syncLock.current=true;setSyncBusy(true);setSyncStatus('Pesquisando no Gmail e conferindo anexos…');try{const result=await onSyncSupplierDocs(id);const count=typeof result==='number'?result:result.count;if(activeCarga.current===id)setSyncStatus((count?count+' documento(s) vinculado(s). Aguardam conferência.':result.found?'E-mails encontrados; nenhum novo anexo com vínculo seguro.':'Nenhum e-mail correspondente localizado.')+(result.incomplete?' Pesquisa parcial: há mensagens ainda não processadas. Confira na central Gmail.':''));}catch(e){if(activeCarga.current===id)setSyncStatus(e.message||'Consulta indisponível.');}finally{syncLock.current=false;setSyncBusy(false);}}
  if(!validMaster(currentUser))return <section className="ft-app"><div className="ft-guard" role="alert"><h2>PEDIDOS FT — acesso restrito</h2><p>Esta primeira etapa está disponível somente para MASTER. Os acessos de Juliana e Pedro serão liberados após criar e validar as permissões por carga no servidor.</p></div></section>;
  if(loadView==='destinatarios'&&onInternalRecipients)return <InternalRecipientsSettings invoke={onInternalRecipients} onBack={()=>setLoadView(null)}/>;
@@ -281,7 +284,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {syncStatus&&<p role="status">{syncStatus}</p>}
    <h4>Documentos de faturamento por cliente — PDF ou galeria</h4>
    <p className="ft-hint">Anexe a nota fiscal da venda e, conforme a operação, boleto, comprovante de pagamento ou declaração de valor a receber. Recibo a receber não comprova quitação. Os dois campos aceitam fotos compatíveis com o aparelho, convertidas em PDF para o dossiê. O campo principal aceita também PDF.</p>
-   {attachmentBusy&&<p role="status">Preparando anexos…</p>}{attachmentError&&<p role="alert">{attachmentError}</p>}
+   {attachmentBusy&&<p role="status">Preparando anexos…</p>}{attachmentError&&<p role="alert">{attachmentError}</p>}{attachmentStatus&&<p role="status">{attachmentStatus}</p>}
    {!clients.length&&<p>Nenhuma venda vinculada a esta OS.</p>}
    {clients.map((client,index)=><div className="ft-client" key={client.id}><b>Cliente {index+1} — {client.nome}</b>{client.salesGroups.map(g=><div key={g.id}><small>{g.numero} · {g.formaPagamento||'Forma a conferir'} · {g.prazo||'Prazo a conferir'}</small>{onAttachClientBoletos&&[['NF VENDA PDF','Nota fiscal da venda'],['BOLETO CLIENTE','Boleto'],['COMPROVANTE PAGAMENTO CLIENTE','Comprovante de pagamento'],['RECIBO A RECEBER','Recibo de valor a receber']].map(([cat,label])=><div key={cat}><label className="ow-upload">Anexar {label} (PDF ou foto) — {client.nome} ({g.numero})<input type="file" accept={CLIENT_BILLING_ACCEPT} multiple disabled={busy||attachmentBusy||!!c.finalizadaEm||c.status==='CANCELADA'} onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';attachBilling(files,{cargaId:c.id,vendaId:g.id,categoria:cat});}}/></label><label className="ow-upload">Selecionar imagens da galeria — {label}<input type="file" accept={CLIENT_GALLERY_ACCEPT} multiple disabled={busy||attachmentBusy||!!c.finalizadaEm||c.status==='CANCELADA'} onChange={e=>{const files=Array.from(e.target.files||[]);e.target.value='';attachBilling(files,{cargaId:c.id,vendaId:g.id,categoria:cat});}}/></label></div>)}<DocList docs={client.documents.filter(doc=>doc.vendaId===g.id||d.sales.some(v=>v.id===doc.vendaId&&(v.grupoPedidoId||v.id)===g.id&&v.clienteId===client.id))} onOpenDocument={onOpenDocument}/></div>)}</div>)}
    {customerDocs.some(doc=>!doc.vendaId)&&<p role="alert">Há documentos sem vínculo individual de venda; confira antes de enviar ou fechar a OS.</p>}
