@@ -20,7 +20,7 @@ export function installVaultButton({client, adminBox, onOpen}) {
   button.className = 'fa-vault-button';
   button.textContent = 'COFRE DE INTEGRAÇÕES';
   button.hidden = true;
-  adminBox.insertBefore(button, adminBox.querySelector('section'));
+  adminBox.insertBefore(button, adminBox.querySelector('.fa-admin-panel')||adminBox.querySelector('section'));
   button.onclick = onOpen;
   vaultCall(client, 'STATUS').then(() => { if (button.isConnected) button.hidden = false; }).catch(() => {});
 }
