@@ -1,3 +1,4 @@
+import {searchContacts,internalPhones} from './contact-search.mjs';
 import {createClient} from 'npm:@supabase/supabase-js@2.57.4';
 const projectApps:Record<string,string[]>={gtwecfyffjszghnvtlzr:['vendas','financeiro','venda-externa','carga-direta','patio','site'],xmfpvvmvdkepmnvtdoio:['fiscal'],nkynfboqwfxhhxcsrawl:['frete']};
 const origins:Record<string,string>={'https://pedidos-ft.onrender.com':'vendas','https://forte-vendas.onrender.com':'vendas','https://forte-vendas-app.onrender.com':'vendas','https://forte-financeiro.onrender.com':'financeiro','https://forte-venda-externa.onrender.com':'venda-externa','https://forte-carga-direta.onrender.com':'carga-direta','https://forte-patio.onrender.com':'patio','https://site-forte-atacarejo.onrender.com':'site','https://forte-fiscal.onrender.com':'fiscal','https://forte-frete.onrender.com':'frete'};
@@ -27,16 +28,13 @@ Deno.serve(async req=>{
    const query=String(b.query||'').trim().slice(0,100);
    if(query.length<2)return reply({contacts:[]});
    const row=ok(await db.from('whatsapp_inbox_state').select('estado').eq('empresa_id',p.empresa_id).maybeSingle());
-   const norm=(v:unknown)=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-   const term=norm(query),number=query.replace(/\D/g,'');
-   const contacts=new Map<string,{name:string,phone:string}>();
-   for(const thread of row?.estado?.whatsappInboxThreads||[]){
-    const phone=String(thread.phone||'').replace(/\D/g,'');if(!/^55[1-9]\d[2-9]\d{7,8}$/.test(phone))continue;
-    const name=String(thread.name||'').trim().slice(0,100);
-    if(norm(name).includes(term)||phone.includes(term)||number.length>=3&&phone.includes(number))contacts.set(phone,{name,phone});
-    if(contacts.size>=25)break;
-   }
-   const result=[...contacts.values()];
+   const profiles=ok(await db.from('fc_perfis').select('nome,whatsapp,ativo,status_aprovacao').eq('empresa_id',p.empresa_id).eq('ativo',true).eq('status_aprovacao','APROVADO'));
+   const internal=ok(await db.from('ft_internal_recipients_history').select('faturamento_whatsapp,fechamento_whatsapp').eq('empresa_id',p.empresa_id).order('revision',{ascending:false}).limit(1).maybeSingle());
+   // A central não possui coluna de empresa: consultar SOMENTE números já autorizados no cadastro de destinatários desta empresa.
+   const scoped=internalPhones(internal);
+   const variants=[...new Set(scoped.flatMap((phone:string)=>[phone,'+'+phone,phone.slice(2)]))];
+   const central=variants.length?ok(await db.from('central_usuarios').select('nome,whatsapp,status').eq('status','APROVADO').in('whatsapp',variants)):[];
+   const result=searchContacts({query,threads:row?.estado?.whatsappInboxThreads||[],profiles,internal,central});
    if(!result.length)return reply({contacts:[]});
    const moderation=ok(await db.from('forte_atende_contatos_moderacao').select('telefone_e164,status').eq('empresa_id',p.empresa_id).in('telefone_e164',result.map(c=>'+'+c.phone)));
    const blocked=new Set((moderation||[]).filter((m:any)=>m.status!=='ativo').map((m:any)=>m.telefone_e164));
