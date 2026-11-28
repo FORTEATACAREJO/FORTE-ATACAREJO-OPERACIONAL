@@ -1,4 +1,4 @@
-import {chromium} from 'playwright';
+import {chromium} from '../qa/node_modules/playwright/index.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
