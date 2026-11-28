@@ -81,7 +81,26 @@ const users=q.users||[],container=panel.querySelector(".fa-users"),search=panel.
 const render=()=>{const term=search.value.toLocaleLowerCase("pt-BR"),matched=users.filter(u=>[u.nome,u.cpf,labels[u.role]||u.role].some(v=>String(v||"").toLocaleLowerCase("pt-BR").includes(term)));container.innerHTML=matched.length?matched.map(u=>`<article><button type="button" data-legal-target="${esc(u.id)}">COMPROVANTES DO TERMO</button><b>${esc(u.nome)}</b><p>Perfil: <strong>${esc(labels[u.role]||u.role)}</strong><br>CPF: ${esc(u.cpf)}<br>WhatsApp: ${esc(u.whatsapp||"Não informado")}<br>E-mail: ${esc(u.email||"Não informado")}<br>Situação: ${esc(u.status||"APROVADO")}${u.changing?" • atualização de senha necessária":""}</p>${u.request_id?`<label>Motivo da alteração<input data-state-reason></label>${u.status&&u.status!=="APROVADO"?`<button type="button" data-state="APROVADO" data-id="${u.request_id}">REATIVAR NESTE MÓDULO</button>`:`<button type="button" data-state="SUSPENSO" data-id="${u.request_id}">SUSPENDER NESTE MÓDULO</button><button type="button" data-state="REVOGADO" data-id="${u.request_id}">REVOGAR NESTE MÓDULO</button>`}`:''}</article>`).join(""):"<p>Nenhum usuário encontrado.</p>";panel.querySelector('[role="status"]').textContent=`${users.length} usuário(s) ativo(s) • ${matched.length} exibido(s).`};search.oninput=render;container.onclick=async event=>{const btn=event.target.closest('[data-state]');if(!btn)return;btn.disabled=true;const out=panel.querySelector('[role="status"]');try{const r=await call('MODULE_STATE',{id:btn.dataset.id,state:btn.dataset.state,reason:btn.closest('article').querySelector('[data-state-reason]').value});await refreshActive();out.textContent=r.message;}catch(e){out.textContent=e.message;btn.disabled=false;}};render();
 }catch(e){if(panel.dataset.tab==="active")panel.querySelector('[role="status"]').textContent=e.message}
 }
-function adminUI(isAdmin){if(!isAdmin){adminBox.innerHTML="";return}if(!adminBox.querySelector(".fa-admin-button")){adminBox.innerHTML='<button class="fa-admin-button" aria-live="polite">CADASTROS • CONFERINDO FILA</button><button class="fa-invite-button">CONVIDAR USUÁRIO</button><section class="fa-admin-panel" hidden></section>';installVaultButton({client,adminBox,onOpen:()=>{queueOpen=false;const panel=adminBox.querySelector("section");panel.dataset.tab="vault";panel.hidden=false;renderIntegrationVault({client,app,host:panel,onClose:()=>{panel.hidden=true;panel.dataset.tab="pending"}})}});adminBox.querySelector(".fa-admin-button").onclick=()=>{queueOpen=true;const panel=adminBox.querySelector("section");panel.dataset.tab="pending";panel.hidden=false;refreshQueue(true)};adminBox.querySelector(".fa-invite-button").onclick=()=>{queueOpen=false;const panel=adminBox.querySelector("section");panel.dataset.tab="invite";panel.hidden=false;renderUserInvites({client,app,host:panel,onClose:()=>{panel.hidden=true;panel.dataset.tab="pending"}})}}refreshQueue()}
+function adminUI(isAdmin){
+ if(!isAdmin){const panel=adminBox.querySelector('.fa-admin-panel');if(panel?.open)panel.close();queueOpen=false;adminBox.innerHTML="";return}
+ if(!adminBox.querySelector(".fa-admin-button")){
+  const compact=title==='Pedidos FT'&&typeof HTMLDialogElement!=='undefined';
+  adminBox.innerHTML='<button class="fa-admin-button" aria-live="polite">CADASTROS • CONFERINDO FILA</button><button class="fa-invite-button">CONVIDAR USUÁRIO</button>'+ (compact?'<dialog class="fa-admin-panel ft-admin-dialog" aria-label="Administração de acessos" hidden></dialog>':'<section class="fa-admin-panel" hidden></section>');
+  const panel=adminBox.querySelector('.fa-admin-panel');
+  const closePanel=()=>{queueOpen=false;panel.hidden=true;panel.dataset.tab="pending";};
+  const openPanel=tab=>{panel.dataset.tab=tab;panel.hidden=false;if(compact&&!panel.open)panel.showModal();panel.scrollTop=0;};
+  if(compact){
+   const clear=()=>{queueOpen=false;panel.hidden=true;panel.querySelectorAll('input[type=password]').forEach(i=>i.value='');const menu=adminBox.closest('details');if(menu){menu.open=false;menu.querySelector('summary')?.focus();}};
+   panel.addEventListener('cancel',event=>{event.preventDefault();closePanel();});
+   panel.addEventListener('close',clear);
+   new MutationObserver(()=>{if(panel.hidden&&panel.open)panel.close();}).observe(panel,{attributes:true,attributeFilter:['hidden']});
+  }
+  installVaultButton({client,adminBox,onOpen:()=>{queueOpen=false;openPanel("vault");renderIntegrationVault({client,app,host:panel,onClose:closePanel});}});
+  adminBox.querySelector(".fa-admin-button").onclick=()=>{queueOpen=true;openPanel("pending");refreshQueue(true);};
+  adminBox.querySelector(".fa-invite-button").onclick=()=>{queueOpen=false;openPanel("invite");renderUserInvites({client,app,host:panel,onClose:closePanel,compact});};
+ }
+ refreshQueue();
+}
 async function check(){
 if(disposed||registrationBusy)return;if(checking){checkAgain=true;return}checking=true;
 try{await notificationControl.ready;const s=await accessTimeout(client.auth.getSession());if(!s.data.session){const wasApproved=approved;if(approved){approved=false;onBlocked?.()}adminUI(false);if(wasApproved||box.hidden||mode==="pending"||mode==="password"){mode="login";draw()}else if(!box.querySelector("form"))draw();return}
