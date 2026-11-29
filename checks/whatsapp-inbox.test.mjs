@@ -33,3 +33,26 @@ test('vínculo desconhecido e conversa de outra empresa são recusados; notas n�
 
 test('resposta assinada pelo perfil autenticado, sem confiar no nome do navegador',async()=>{const f=fixture(),body={action:'INBOX_REPLY',threadId:f.threadId,text:'Olá',actorName:'Falso',commandId:'00000000-0000-4000-8000-000000000010'};const out=await inboxAction({...f.args,body});assert.equal(out.message.text,'*Atendente Teste:*\\nOlá'.replace('\\n','\n'));assert.equal(out.message.actorName,'Atendente Teste');assert.equal(f.state.whatsappInboxThreads[0].state,'AGUARDANDO_CLIENTE');await assert.rejects(()=>inboxAction({...f.args,user:{id:'outro'},body:{...body,commandId:'00000000-0000-4000-8000-000000000011'}}),/outro usuário/);});
 test('encerramento com avaliação, retorno vinculado não reabre e novo contato reabre',async()=>{const f=fixture(),commandId='00000000-0000-4000-8000-000000000020';await inboxAction({...f.args,body:{action:'INBOX_REPLY',kind:'CLOSE',threadId:f.threadId,commandId}});const s=f.state;assert.equal(s.whatsappInboxThreads[0].state,'RESOLVIDA');receiveInbox(s,{...value,messages:[{id:'rating-1',from:value.messages[0].from,context:{id:'sent-id'},type:'interactive',interactive:{list_reply:{id:'fa-rating:'+commandId+':5',title:'5 estrelas'}}}]},new Date(now+1000).toISOString());assert.equal(s.whatsappInboxMessages.find(m=>m.id==='reply:'+commandId).rating.score,5);assert.equal(s.whatsappInboxThreads[0].state,'RESOLVIDA');receiveInbox(s,{...value,messages:[{...value.messages[0],id:'new'}]},new Date(now+2000).toISOString());assert.equal(s.whatsappInboxThreads[0].state,'PENDENTE');});
+
+
+test('galeria JPEG e PNG usa o mesmo histórico, sem repetir envio nem guardar base64',async()=>{
+ const f=fixture(),calls=[];
+ const args={...f.args,fetcher:async(url,opts)=>{calls.push({url,body:opts.body});return {ok:true,json:async()=>url.endsWith('/media')?{id:'media-teste'}:{messages:[{id:'meta-foto'}]}};}};
+ const body={action:'INBOX_REPLY_MEDIA',threadId:f.threadId,text:'Comprovante',commandId:'00000000-0000-4000-8000-000000000081',media:{mime:'image/png',base64:'iVBORw0KGgo='}};
+ const first=await inboxAction({...args,body});
+ assert.equal(first.message.state,'SENT');assert.equal(first.message.type,'image');assert.equal(first.message.mediaId,'media-teste');
+ assert.equal(calls.length,2);assert.ok(calls[0].url.endsWith('/media'));assert.equal(JSON.parse(calls[1].body).image.id,'media-teste');
+ assert.equal(JSON.parse(calls[1].body).image.caption,'Comprovante');
+ assert.equal(JSON.stringify(f.state).includes(body.media.base64),false);
+ await inboxAction({...args,body});assert.equal(calls.length,2);
+ await assert.rejects(()=>inboxAction({...args,body:{...body,text:'Outro'}}),/outra resposta/);
+});
+test('galeria bloqueia formato inválido, falha de persistência e envio duplicado incerto',async()=>{
+ const f=fixture(),body={action:'INBOX_REPLY_MEDIA',threadId:f.threadId,commandId:'00000000-0000-4000-8000-000000000082',media:{mime:'image/png',base64:'iVBORw0KGgo='}};
+ await assert.rejects(()=>inboxAction({...f.args,body:{...body,media:{mime:'image/png',base64:'/9j/AA=='}}}),/incompatível/);assert.equal(f.sends,0);
+ await assert.rejects(()=>inboxAction({...f.args,body,persist:async()=>{throw Error('conflito');}}),/conflito/);assert.equal(f.sends,0);
+ const calls=[];const args={...f.args,fetcher:async url=>{calls.push(url);if(url.endsWith('/media'))return {ok:true,json:async()=>({id:'media-teste'})};throw Error('timeout');}};
+ assert.equal((await inboxAction({...args,body})).message.state,'UNCERTAIN');
+ await inboxAction({...args,body});assert.equal(calls.length,2);
+ await assert.rejects(()=>inboxAction({...args,body:{...body,commandId:'00000000-0000-4000-8000-000000000083'}}),/incerto/);
+});
