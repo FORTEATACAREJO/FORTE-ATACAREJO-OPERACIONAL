@@ -1,5 +1,8 @@
+const isBancoFibra = raw => /^14\s*(?:dias?\s*)?(?:[-–]\s*)?(?:banco\s+)?fibra$/i.test(String(raw??'').trim());
+
 // Uma condição negociada é uma unidade; os dias são os vencimentos previstos.
 export function paymentDays(raw){
+ if(isBancoFibra(raw))return [14];
  if(typeof raw==='number')raw=String(raw);
  if(typeof raw!=='string')return [];
  const v=raw.trim().toUpperCase();
@@ -9,8 +12,8 @@ export function paymentDays(raw){
  const days=[...new Set(m[1].split(/(?:\s*[/,;]\s*|\s+)/).map(Number))].sort((a,b)=>a-b);
  return days.some(d=>d>365)||days.includes(0)&&days.length>1?[]:days;
 }
-export function paymentLabel(raw){const days=paymentDays(raw);return days.length?(days[0]===0?'À VISTA':days.join('/')+' dias'):String(raw??'').trim();}
-export function paymentKey(raw){const days=paymentDays(raw);return days.length?'D:'+days.join('/'):String(raw??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();}
+export function paymentLabel(raw){if(isBancoFibra(raw))return '14 dias Banco Fibra';const days=paymentDays(raw);return days.length?(days[0]===0?'À VISTA':days.join('/')+' dias'):String(raw??'').trim();}
+export function paymentKey(raw){if(isBancoFibra(raw))return 'D:14:FIBRA';const days=paymentDays(raw);return days.length?'D:'+days.join('/'):String(raw??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();}
 export function paymentOptions(values,selected=''){
  const options=new Map();
  for(const value of values){const label=paymentLabel(value),key=paymentKey(value);if(label&&key&&!options.has(key))options.set(key,label);}
@@ -31,3 +34,18 @@ export function paymentSchedule(term,reference){
  return {dataBasePagamento,vencimentosPagamento};
 }
 export function paymentScheduleText(record={}){return (record.vencimentosPagamento||[]).map(v=>v.dias+' d: '+String(v.vencimento).split('-').reverse().join('/')).join(' • ');}
+
+export function registerSharedTerms(rows=[],terms=[]){
+ const out=[...rows];
+ for(const raw of terms){
+  const days=paymentDays(raw);
+  if(!days.length)continue;
+  const label=paymentLabel(raw),key=paymentKey(label);
+  if(out.some(x=>x.ativo!==false&&paymentKey(x.descricao)===key))continue;
+  const id='pg-prazo-'+days.join('-')+(isBancoFibra(raw)?'-fibra':'');
+  const unique=out.some(x=>x.id===id)?id+'-ativo':id;
+  if(out.some(x=>x.id===unique))throw Error('Condição desativada no catálogo. Reative-a no cadastro central.');
+  out.push({id:unique,descricao:label,ativo:true});
+ }
+ return out;
+}

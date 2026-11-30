@@ -95,3 +95,39 @@ test('boletos vinculados ao grupo de venda aparecem apenas no cliente correto',(
  assert(!one.clients[1].documents.some(x=>x.id==='bol-a'));
  assert(!buildPedidosFTDossier(data,'c2').documents.some(x=>x.id==='bol-a'));
 });
+
+
+test('destino da venda vinculada prevalece na exibição sem alterar destino da compra ou unidade fiscal',()=>{
+ const state=fixture();
+ Object.assign(state.cargas[0],{destinoTipo:'GALPÃO',destino:'FILIAL - CALDAS NOVAS/GO',unidadeId:'GO'});
+ state.vendas[0].destino='Rua da obra A, Taguatinga Sul / DF';
+ state.vendas[1].destino='Rua da obra B, Goiânia / GO';
+ const before=structuredClone(state),d=buildPedidosFTDossier(state,'c1');
+ assert.deepEqual(d.clients.map(c=>c.delivery),[
+  {addresses:['Rua da obra A, Taguatinga Sul / DF'],missing:false},
+  {addresses:['Rua da obra B, Goiânia / GO'],missing:false}
+ ]);
+ assert.equal(d.carga.destino,'FILIAL - CALDAS NOVAS/GO');
+ assert.equal(d.carga.unidadeId,'GO');
+ assert.deepEqual(state,before);
+});
+test('não inventa endereço quando a venda não tem destino; deduplica produtos para a mesma entrega',()=>{
+ const state=fixture();
+ state.vendas[0].destino='Rua A';
+ Object.assign(state.vendas[1],{clienteId:'a',destino:'Rua A'});
+ let d=buildPedidosFTDossier(state,'c1');
+ assert.deepEqual(d.clients[0].delivery,{addresses:['Rua A'],missing:false});
+ state.vendas[1].destino='A DEFINIR';
+ d=buildPedidosFTDossier(state,'c1');
+ assert.deepEqual(d.clients[0].delivery,{addresses:['Rua A'],missing:true});
+});
+
+test('mudança no cadastro não oculta a exigência de liberação já registrada na carga',()=>{
+ const data=fixture();
+ data.fornecedores[0].condicaoPaletes='SEM_PALETES';
+ data.cargas[0].regraPallets='Solicitar pallets com liberação do vendedor';
+ const d=buildPedidosFTDossier(data,'c1');
+ assert.equal(d.pallets.status,'DIVERGÊNCIA COM CADASTRO');
+ assert.equal(d.pallets.needsRelease,true);
+ assert.equal(d.pallets.rule,data.cargas[0].regraPallets);
+});

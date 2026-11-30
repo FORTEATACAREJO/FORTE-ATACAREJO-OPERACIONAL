@@ -32,6 +32,18 @@ function pertainsToLoad(item,c,order){
  return Boolean(order&&item.compraFornecedorId===order.id);
 }
 
+// O endereço de entrega vem da venda registrada, não do cadastro do comprador.
+export function deliveryDestinations(sales){
+ const destinations=new Map();
+ let missing=false;
+ for(const sale of sales){
+  const address=typeof sale.destino==='string'?sale.destino.trim():'';
+  const key=address.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ').toUpperCase();
+  if(!key||key==='A DEFINIR'||key==='NAO INFORMADO'||key==='PENDENTE'){missing=true;continue;}
+  if(!destinations.has(key))destinations.set(key,address);
+ }
+ return {addresses:[...destinations.values()],missing};
+}
 export function buildPedidosFTDossier(state,cargaId){
  const c=rows(state,'cargas').find(x=>x.id===cargaId);
  if(!c)return null;
@@ -42,7 +54,7 @@ export function buildPedidosFTDossier(state,cargaId){
   v.cargaId===c.id||(!v.cargaId&&(c.vendaIds||[]).includes(v.id))
  ));
  const items=order?.itens?.length?order.itens:c.itensPedido?.length?c.itensPedido:c.itens||[];
- const reconciliation=quantityReconciliation(items,sold);
+ const reconciliation=quantityReconciliation(items,c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!sold.length?items:sold);
  const finance=financialSummary({carga:c,order,sales:sold});
  const docs=rows(state,'documentos').filter(d=>pertainsToLoad(d,c,order));
  const chats=rows(state,'comunicacoes').filter(j=>pertainsToLoad(j,c,order));
@@ -51,7 +63,8 @@ export function buildPedidosFTDossier(state,cargaId){
  for(const v of sold){
   const id=String(v.clienteId||v.cliente||v.id);
   const match=rows(state,'clientes').find(x=>x.id===v.clienteId);
-  if(!clients.has(id))clients.set(id,{id,nome:match?.nomeFantasia||match?.fantasia||match?.nome||v.cliente||'Cliente',cidade:match?.cidade||'',uf:match?.uf||'',items:[],documents:[],salesGroups:[]});
+  if(!clients.has(id))clients.set(id,{id,nome:match?.nomeFantasia||match?.fantasia||match?.nome||v.cliente||'Cliente',cidade:match?.cidade||'',uf:match?.uf||'',items:[],documents:[],salesGroups:[],deliverySales:[]});
+  clients.get(id).deliverySales.push(v);
   const group=v.grupoPedidoId||v.id;
   if(!clients.get(id).salesGroups.some(g=>g.id===group))clients.get(id).salesGroups.push({id:group,numero:v.numeroVenda||group,formaPagamento:v.formaPagamento||'',prazo:v.condicaoPagamento||''});
   clients.get(id).items.push({id:v.id,produto:v.produto,produtoId:v.produtoId,qtd:numeric(v.qtd),precoUnitario:v.precoUnitario,condicaoPagamento:v.condicaoPagamento||v.formaPagamento||'',numeroVenda:v.numeroVenda,ordemCompraCliente:v.ordemCompraCliente||'',itemOrdemCompraCliente:v.itemOrdemCompraCliente??null});
@@ -62,9 +75,10 @@ export function buildPedidosFTDossier(state,cargaId){
   else if(d.vendaId){const match=[...clients.values()].find(x=>x.items.some(i=>i.id===d.vendaId)||x.salesGroups.some(g=>g.id===d.vendaId));if(match)match.documents.push(d);}
  }
  const preferenceRule=supplierPalletRule(supplier);
- const rule=preferenceRule||c.regraPallets||order?.regraPallets||'';
+ const recordedRule=c.regraPallets||order?.regraPallets;
+ const rule=recordedRule||preferenceRule||'';
  const pallets=typeof c.palletQuantidade==='number'?c.palletQuantidade:typeof order?.palletQuantidade==='number'?order.palletQuantidade:null;
- const palletMismatch=Boolean(preferenceRule&&c.regraPallets&&preferenceRule!==c.regraPallets);
+ const palletMismatch=Boolean(preferenceRule&&recordedRule&&preferenceRule!==recordedRule);
  const requested=rule.startsWith('Solicitar');
  const evidence=c.liberacaoPalletsFornecedor?.evidencia||order?.liberacaoPalletsFornecedor?.evidencia||null;
  const palletStatus=!preferenceRule?'PREFERÊNCIA NÃO CONFIGURADA':palletMismatch?'DIVERGÊNCIA COM CADASTRO':requested&&!evidence?'AGUARDANDO LIBERAÇÃO':pallets==null?'QUANTIDADE NÃO CONFERIDA':'REGRA CADASTRADA';
@@ -77,7 +91,7 @@ export function buildPedidosFTDossier(state,cargaId){
  for(const h of c.historicoOperacao||[])add(h.at,'Operação atualizada','CARGA');
  timeline.sort((a,b)=>Date.parse(b.when)-Date.parse(a.when));
  return {
-  carga:c,order,supplier,driver,items,sales:sold,clients:[...clients.values()],
+  carga:c,order,supplier,driver,items,sales:sold,clients:[...clients.values()].map(({deliverySales,...client})=>({...client,delivery:deliveryDestinations(deliverySales)})),
   documents:docs,communications:chats,returns,reconciliation,finance,
   pallets:{rule,label:palletLabel(rule),quantity:pallets,status:palletStatus,needsRelease:requested&&!evidence},
   timeline:timeline.slice(0,30)
