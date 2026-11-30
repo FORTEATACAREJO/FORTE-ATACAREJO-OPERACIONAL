@@ -2,7 +2,7 @@ import {freightReceipt} from './freight-receipts.mjs';
 import {findFreightRate,resolveFreightRate} from './freight-rates.mjs';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { applyWorkflow, matchingSupplierInvoices, supplierProducts } from './domain.mjs';
-import {previewSupplierInvoice} from '../gmail-central/supplier-invoice-preview.mjs';
+import {previewSupplierInvoice,supplierInvoiceReferenceFilter} from '../gmail-central/supplier-invoice-preview.mjs';
 import { palletReleaseNeeded,mayReadDriverPayment } from './complements.mjs';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type','Content-Type':'application/json'};
 Deno.serve(async(req)=>{
@@ -168,11 +168,12 @@ Deno.serve(async(req)=>{
   if(['SUPPLIER_CREATE','SUPPLIER_EDIT'].includes(b.action)&&b.gmailInvoiceSourceId){
    if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))throw Error('Consulta de NF restrita à administração.');
    const supplier=(row.estado.fornecedores||[]).find(x=>x.id===b.fornecedorId),unit=(row.estado.unidades||[]).find(x=>x.id===b.unidadeId);
-   const q=await stateClient.from('gmail_hub_sources').select('id,dossier_id,kind,allowed,metadata').eq('empresa_id',p.empresa_id).eq('kind','XML_NFE').eq('allowed',true).contains('metadata',{supplier_order_references:[String(b.numeroPedidoFornecedor||'').trim()]}).limit(100);
+   const q=await stateClient.from('gmail_hub_sources').select('id,dossier_id,kind,allowed,metadata').eq('empresa_id',p.empresa_id).eq('kind','XML_NFE').eq('allowed',true).or(supplierInvoiceReferenceFilter(b.numeroPedidoFornecedor)).limit(100);
    if(q.error)throw Error('Consulta fiscal indisponível.');
    const preview=previewSupplierInvoice(q.data,{number:b.numeroPedidoFornecedor,issuer:supplier?.cnpj,buyer:unit?.cnpj,products:supplierProducts(row.estado,b.fornecedorId)});
    if(preview.status!=='FOUND'||preview.sourceId!==b.gmailInvoiceSourceId)throw Error('NF não identificada de forma única. Consulte o Gmail novamente.');
    if(b.itens?.length!==preview.items.length||preview.items.some(x=>!b.itens.some(i=>i.produtoId===x.produtoId&&Number(i.qtd)===x.qtd)))throw Error('Os produtos ou quantidades mudaram. Consulte a NF novamente ou use preenchimento manual.');
+   b.numeroPedidoFornecedor=preview.supplierOrderNumber;
    b.internalSupplierInvoice=preview;
   }
   const out=applyWorkflow(row.estado,b,p,{id:crypto.randomUUID(),at:new Date().toISOString()});
