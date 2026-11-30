@@ -20,13 +20,14 @@ function editable(s,rows){
  if(rows.some(v=>terminalSale(v)||v.cargaId||v.nf||v.numeroNF||v.numeroNotaFiscal||v.chaveNfe||v.nfeId)||list(s,'boletosClientes').some(t=>(ids.includes(t.vendaId)||groups.includes(t.vendaId))&&(t.nossoNumero||t.idCobranca))||list(s,'contasReceber').some(t=>(ids.includes(t.vendaId)||groups.includes(t.vendaId))&&(t.idCobranca||t.nossoNumero||Number(t.valorRecebido)>0)))fail('Venda com carga, documento fiscal ou cobrança exige revisão antes de alterar ou excluir.');
 }
 export function linkSales(s,c,ids){
- if(c.finalizadaEm||c.status==='CANCELADA')fail('Carga indisponível.');
+ if(c.finalizadaEm||c.status==='CANCELADA'||c.estoqueConsolidado)fail('Carga indisponível.');
+ if(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')fail('Carga exclusiva do Galpão de Caldas Novas: não vincule clientes.');
  const rows=selectedSales(s,ids);if(rows.some(v=>v.cargaId&&v.cargaId!==c.id))fail('Venda vinculada a outra carga.');
  const future=[...new Set([...(c.vendaIds||[]),...rows.map(v=>v.id)])];
  const allocated=list(s,'vendas').filter(v=>future.includes(v.id)&&!terminalSale(v));
  if(allocated.some(v=>!(c.itens||[]).some(i=>i.produtoId===v.produtoId)))fail('Produto da venda não consta na carga.');
  for(const i of c.itens||[]){if(allocated.filter(v=>v.produtoId===i.produtoId).reduce((a,v)=>a+Number(v.qtd),0)>Number(i.qtd))fail('Quantidade de venda maior que a quantidade deste produto na carga.');}
- c.vendaIds=future;c.qtdSemDestino=Number(c.qtd||0)-allocated.reduce((a,v)=>a+Number(v.qtd),0);
+ if(c.destinacaoExclusiva){c.destinoTipo='VENDA DIRETA';c.destino='VENDA DIRETA — CLIENTES VINCULADOS';}c.vendaIds=future;c.qtdSemDestino=Number(c.qtd||0)-allocated.reduce((a,v)=>a+Number(v.qtd),0);
  rows.forEach(v=>Object.assign(v,{cargaId:c.id,destinoPainel:'CARGA DIRETA'}));for(const d of list(s,'documentos'))if(d.vendaId&&rows.some(v=>d.vendaId===v.id||d.vendaId===v.grupoPedidoId))d.cargaId=c.id;return rows;
 }
 export function unlinkSale(s,c,saleId,p,{id,at,motivo}){
