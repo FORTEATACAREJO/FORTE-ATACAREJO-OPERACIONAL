@@ -47,3 +47,25 @@ test('non-Master sessions never receive the vault toolbar button',async()=>{
   installVaultButton({client:{functions:{invoke:async()=>({error:new Error('Forbidden')})}},adminBox,onOpen(){}});
   await tick();assert.equal(adminBox.querySelector('button').hidden,true);
 });
+
+test('Votorantim setup prefills only metadata and never saves before password entry',async()=>{
+  const dom=new JSDOM('<div id="host"></div>');globalThis.document=dom.window.document;
+  const host=document.querySelector('#host'),calls=[];
+  const client={functions:{invoke:async(_, {body})=>{calls.push(body);return {data:body.action==='LIST'?{entries:[],audit:[]}:{saved:true}};}}};
+  await renderIntegrationVault({client,host,app:'vendas'});
+  const form=host.querySelector('form');
+  assert.equal(form.elements.provider.value,'other');
+  assert.equal(form.elements.reference.value,'votorantim_caldas_novas');
+  assert.equal(form.elements.label.value,'VOTORANTIM — Caldas Novas/GO');
+  assert.equal(form.elements.secret.value,'');
+  assert.equal(form.checkValidity(),false);
+  assert.equal(calls.some(c=>c.action==='SAVE'),false);
+  host.querySelector('[data-vault-new]').click();
+  assert.equal(form.elements.reference.value,'');
+  host.querySelector('[data-vault-votorantim]').click();
+  assert.equal(form.elements.reference.value,'votorantim_caldas_novas');
+  form.elements.secret.value='FIXTURE-ONLY';
+  await form.onsubmit({preventDefault(){}});
+  assert.equal(calls.find(c=>c.action==='SAVE').reference,'votorantim_caldas_novas');
+  assert.equal(form.elements.secret.value,'');
+});
