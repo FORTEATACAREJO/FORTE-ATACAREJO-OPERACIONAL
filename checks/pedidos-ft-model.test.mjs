@@ -121,3 +121,13 @@ test('não inventa endereço quando a venda não tem destino; deduplica produtos
  d=buildPedidosFTDossier(state,'c1');
  assert.deepEqual(d.clients[0].delivery,{addresses:['Rua A'],missing:true});
 });
+
+test('mudança no cadastro não oculta a exigência de liberação já registrada na carga',()=>{
+ const data=fixture();
+ data.fornecedores[0].condicaoPaletes='SEM_PALETES';
+ data.cargas[0].regraPallets='Solicitar pallets com liberação do vendedor';
+ const d=buildPedidosFTDossier(data,'c1');
+ assert.equal(d.pallets.status,'DIVERGÊNCIA COM CADASTRO');
+ assert.equal(d.pallets.needsRelease,true);
+ assert.equal(d.pallets.rule,data.cargas[0].regraPallets);
+});
