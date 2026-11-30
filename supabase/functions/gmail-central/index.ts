@@ -10,7 +10,7 @@ import {parseNfe,parsePdfText,supplierDecision,matchDossier,validatePush,pushRea
 import {CENTRAL_EMAIL,partsOf,decodeBytes,describeDocument,historyMessages} from './domain.mjs';
 import {parseCiplan,safeCandidates} from './supplier-confirmation.mjs';
 import {applyWorkflow,supplierProducts} from '../orders-workflow/domain.mjs';
-import {discoverSupplierInvoice} from './supplier-invoice-preview.mjs';
+import {discoverSupplierInvoice,supplierInvoiceReferences,supplierInvoiceReferenceFilter} from './supplier-invoice-preview.mjs';
 import {supplierConfirmationChannel} from '../orders-workflow/communications.mjs';
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
 const env=(s:string)=>Deno.env.get(s)||'',url=env('SUPABASE_URL'),callback=url+'/functions/v1/gmail-central/callback',pushURL=url+'/functions/v1/gmail-central/push';
@@ -172,13 +172,17 @@ Deno.serve(async req=>{
   const rules=ok(await db.from('gmail_hub_supplier_rules').select('*').eq('empresa_id',empresa).eq('active',true)).filter((r:any)=>suppliers.some((f:any)=>cnpj(f.cnpj)===cnpj(r.cnpj)));
   const pairs=suppliers.filter((f:any)=>rules.some((r:any)=>cnpj(r.cnpj)===cnpj(f.cnpj))).flatMap((f:any)=>units.map((u:any)=>({number,issuer:cnpj(f.cnpj),buyer:cnpj(u.cnpj),fornecedorId:f.id,unidadeId:u.id,products:supplierProducts(state,f.id)})));
   if(!pairs.length)throw Error('Nenhum fornecedor homologado ou unidade compradora válida para a consulta.');
-  const read=async()=>discoverSupplierInvoice(ok(await db.from('gmail_hub_sources').select('id,dossier_id,kind,allowed,metadata').eq('empresa_id',empresa).eq('kind','XML_NFE').eq('allowed',true).contains('metadata',{supplier_order_references:[number]}).limit(100)),pairs);
-  const queries=orderDocumentQueries({references:[number],senders:rules.flatMap((r:any)=>r.senders||[]),domains:rules.flatMap((r:any)=>r.domains||[]),createdAt:new Date(Date.now()-30*86400000).toISOString()});
-  const result=await worker({empresa,queries});if(result.busy)return reply({error:'Central Gmail ocupada. Tente novamente.'},409);if(result.pending)return reply({error:'Autorize a conta Google da central Gmail antes de consultar.'},400);
-  const preview=await read();
+  const read=async()=>discoverSupplierInvoice(ok(await db.from('gmail_hub_sources').select('id,dossier_id,kind,allowed,metadata').eq('empresa_id',empresa).eq('kind','XML_NFE').eq('allowed',true).or(supplierInvoiceReferenceFilter(number)).limit(100)),pairs);
+  const queries=orderDocumentQueries({references:supplierInvoiceReferences(number),senders:rules.flatMap((r:any)=>r.senders||[]),domains:rules.flatMap((r:any)=>r.domains||[]),createdAt:new Date(Date.now()-30*86400000).toISOString()});
+  let preview=await read(),incomplete=false;
+  if(preview.status==='NOT_FOUND'){
+   const result=await worker({empresa,queries});if(result.busy)return reply({error:'Central Gmail ocupada. Tente novamente.'},409);if(result.pending)return reply({error:'Autorize a conta Google da central Gmail antes de consultar.'},400);
+   incomplete=!!result.incomplete;
+   preview=await read();
+  }
   const buyer=pairs.find((p:any)=>p.fornecedorId===preview.fornecedorId&&p.unidadeId===preview.unidadeId)?.buyer;
   const documents=preview.dossierId?ok(await db.from('gmail_hub_sources').select('id,filename,kind,metadata').eq('empresa_id',empresa).eq('allowed',true).eq('dossier_id',preview.dossierId).in('kind',['XML_NFE','DANFE','BOLETO']).limit(100)).filter((d:any)=>d.kind==='XML_NFE'?d.id===preview.sourceId:d.kind==='DANFE'?d.metadata?.key===preview.key:d.metadata?.valid===true&&String(d.metadata?.payer_cnpj)===buyer&&preview.installments?.some((i:any)=>i.due===d.metadata?.due&&i.amount_cents===d.metadata?.amount_cents)).map((d:any)=>({kind:d.kind,filename:d.filename})):[];
-  return reply({...preview,documents,incomplete:!!result.incomplete});
+  return reply({...preview,documents,incomplete});
  }
  if(body.action==='IMPORT_ORDER_DOCUMENTS'){
   if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Importação restrita à administração de Vendas.'},403);
