@@ -3,6 +3,7 @@ export function loadSaleProducts(state,loadId){
  const load=(state.cargas||[]).find(c=>c.id===loadId);
  if(!load||load.finalizadaEm||load.status==='CANCELADA')throw Error('OS indisponível para nova venda.');
  const purchase=(state.comprasFornecedor||[]).find(o=>o.id===load.compraFornecedorId||o.cargaId===load.id);
+ if(load.destinacaoExclusiva&&load.destinoTipo==='GALPÃO')throw Error('Carga exclusiva do galpão. Não permite vendas a clientes.');
  if(purchase?.status==='CANCELADO')throw Error('Compra cancelada.');
  const items=purchase?.itens?.length?purchase.itens:load.itensPedido?.length?load.itensPedido:load.itens||[];
  const ids=new Set(items.map(i=>i.produtoId).filter(Boolean));
