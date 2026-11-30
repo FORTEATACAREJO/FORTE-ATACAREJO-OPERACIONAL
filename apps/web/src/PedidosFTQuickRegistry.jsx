@@ -5,7 +5,7 @@ import SupplierPaymentPreferences from './SupplierPaymentPreferences.jsx';
 import {supplierWithSelectedTerms,supplierSelectedDueDays,supplierRegisteredTerms,formatSupplierDueDays,sharedPaymentTerms,customerRegisteredTerms,parseCustomSupplierDueDays,CLIENT_PAYMENT_METHODS} from './supplier-terms-selection.mjs';
 const DriverDirectory=lazy(()=>import('./DriverDirectory.jsx'));
 import {SUPPLIER_PALLET_OPTIONS} from './supplier-pallet-preferences.mjs';
-import {customerAddressError,normalizeCustomerAddress,CUSTOMER_UFS} from './customer-address.js';
+import {validCustomerDocument,normalizeCustomerAddress,CUSTOMER_UFS} from './customer-address.js';
 import './pedidos-ft-quick-registry.css';
 import {customerDisplayName,customerMatches} from './customer-search.mjs';
 
@@ -34,6 +34,8 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
  const [editing,setEditing]=useState(mode==='edit'||mode==='new');
  const selected=collection.find(r=>r.id===recordId);
  const [draft,setDraft]=useState(()=>mode==='new'?{ativo:true}:{...(selected||{})});
+ const [negotiatedPrices,setNegotiatedPrices]=useState({});
+ const saleProducts=(data.produtos||[]).filter(p=>p.ativo!==false&&(!request.productIds||request.productIds.includes(p.id)));
  const [error,setError]=useState('');
  const [recordQuery,setRecordQuery]=useState('');
  const [busy,setBusy]=useState(false);
@@ -93,13 +95,17 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
    }else{
     if(Array.isArray(item.prazosPagamento))item.prazosPagamento=customerRegisteredTerms(item);
     item=normalizeCustomerAddress(item);
-    const err=customerAddressError(item);if(err)throw Error(err);
+    if(item.documento&&!validCustomerDocument(item.documento))throw Error('Confira o CPF/CNPJ informado.');
+    if(item.cep&&(!/^\d{8}$/.test(item.cep)||item.cep==='00000000'))throw Error('Confira o CEP informado.');
+    if(item.uf&&!CUSTOMER_UFS.includes(item.uf))throw Error('Confira a UF informada.');
    }
    const key=kind==='clientes'?digits(item.documento):digits(item.cnpj);
    if(collection.some(r=>r.id!==recordId&&key&&digits(kind==='clientes'?r.documento:r.cnpj)===key))throw Error('Já existe outro cadastro com este CPF/CNPJ.');
    if(collection.some(r=>r.id!==recordId&&String(r.nome||'').trim().toLowerCase()===item.nome.toLowerCase()))throw Error('Já existe outro cadastro com este nome.');
    const savedId=recordId||'cad-'+crypto.randomUUID();
-   await onSave(kind,{...item,id:savedId},selected||null);
+   const prices=kind==='clientes'?Object.entries(negotiatedPrices).filter(([,v])=>String(v).trim()).map(([produtoId,value])=>({produtoId,precoFinal:Number(String(value).replace(',','.'))})):[];
+   if(prices.some(p=>!Number.isFinite(p.precoFinal)||p.precoFinal<=0||!saleProducts.some(x=>x.id===p.produtoId)))throw Error('Confira os preços negociados.');
+   await onSave(kind,{...item,id:savedId},selected||null,prices);
    if(kind==='fornecedores'&&recordId&&item.condicaoPagamento!==formatSupplierDueDays(supplierSelectedDueDays(selected||{})))onChooseTerm?.(savedId,item.condicaoPagamento);
    onClose();
   }catch(err){setError(err.message||'Não foi possível salvar o cadastro.');}finally{setBusy(false);}
@@ -145,6 +151,10 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
       <SupplierPaymentPreferences catalogState={data} supplier={draft} registered={selected} onChange={setDraft} onRegisterTerm={term=>onRegisterTerm?.(selected?.id,term)} onChooseTerm={term=>onChooseTerm?.(selected?.id,term)}/>
       <SupplierProductCatalog supplier={draft} catalogState={data} onChange={setDraft}/>
     </>}
+    {kind==='clientes'&&<fieldset className="ow-supplier-section">
+     <legend>Produtos e preços negociados</legend>
+     {saleProducts.map(product=><label key={product.id}>{product.nome} — preço unitário (R$)<input inputMode="decimal" value={negotiatedPrices[product.id]??''} placeholder={(data.precosClientes||[]).find(p=>p.clienteId===recordId&&p.produtoId===product.id&&p.ativo!==false)?.precoFinal??''} onChange={e=>setNegotiatedPrices(old=>({...old,[product.id]:e.target.value}))}/></label>)}
+    </fieldset>}
     {kind==='clientes'&&<fieldset className="ow-supplier-section">
      <legend>Condições de pagamento negociadas</legend>
      <p>Marque apenas os prazos acordados com este cliente. Cada combinação é uma condição completa.</p>
