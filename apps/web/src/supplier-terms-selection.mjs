@@ -84,7 +84,7 @@ export function parseCustomSupplierDueDays(input){
 
 // Catálogo geral de prazos: os vínculos comerciais permanecem em cada cadastro.
 export const CLIENT_PAYMENT_METHODS=['PIX','CARTÃO','BOLETO'];
-export const SUPPLIER_INITIAL_TERMS=['À VISTA','7 dias','10 dias','12 dias','14 dias','28 dias','7/14/21 dias','7/14/21/28 dias'];
+export const SUPPLIER_INITIAL_TERMS=['À VISTA','7 dias','10 dias','12 dias','14 dias','14 dias Banco Fibra','28 dias','7/14/21 dias','7/14/21/28 dias'];
 export const CLIENT_INITIAL_TERMS=['À VISTA','5 dias','7 dias','10 dias','12 dias','14 dias','7/14/21 dias','7/14/21/28 dias','7/14/21/28/35 dias','7/14/21/28/35/42 dias','5/10/15/20/25/30/35/40 dias'];
 export function sharedPaymentTerms(state={},kind='fornecedores'){
  const defaults=kind==='clientes'?CLIENT_INITIAL_TERMS:SUPPLIER_INITIAL_TERMS;
