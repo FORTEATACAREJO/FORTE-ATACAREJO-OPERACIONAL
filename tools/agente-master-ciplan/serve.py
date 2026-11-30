@@ -2,7 +2,7 @@
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from runner import probe
+from runner import probe, failure
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -22,6 +22,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     try:
         print(json.dumps(probe()), flush=True)
-    except Exception:
-        print('{"status":"FALHA_PREFLIGHT","compras_habilitadas":false}', flush=True)
+    except Exception as exc:
+        print(json.dumps(failure(exc)), flush=True)
     HTTPServer(('0.0.0.0', int(os.environ.get('PORT', '10000'))), Handler).serve_forever()
