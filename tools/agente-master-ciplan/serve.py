@@ -1,8 +1,29 @@
 """Public health only. No external execution endpoint or credentials."""
 import json
 import os
+import psycopg
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from runner import probe, failure, PORTALS
+
+def vault_status():
+    if not os.getenv('CIPLAN_VAULT_PASSWORD'):
+        return 'NAO_CONFIGURADO'
+    try:
+        with psycopg.connect(
+            host=os.environ['CIPLAN_VAULT_HOST'],
+            dbname='postgres',
+            user=os.environ['CIPLAN_VAULT_USER'],
+            password=os.environ['CIPLAN_VAULT_PASSWORD'],
+            sslmode='verify-full',
+            sslrootcert='system',
+            connect_timeout=8,
+        ) as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("select nullif(btrim(private.fc_agente_ciplan_credencial()), '') is not null")
+                return 'CREDENCIAL_DISPONIVEL' if cursor.fetchone()[0] else 'CREDENCIAL_INDISPONIVEL'
+    except (KeyError, psycopg.Error):
+        return 'FALHA_COFRE'
+
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -20,6 +41,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 if __name__ == '__main__':
+    print(json.dumps({'fornecedor': 'ciplan', 'etapa': 'cofre', 'status': vault_status()}), flush=True)
     for supplier, login in [('ciplan', False), ('votorantim', False), ('votorantim', True)]:
         try:
             result = probe(supplier=supplier, login=login)
