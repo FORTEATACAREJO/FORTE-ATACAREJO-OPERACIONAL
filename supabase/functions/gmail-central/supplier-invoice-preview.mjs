@@ -22,7 +22,7 @@ export async function loadSupplierInvoiceSources(db,empresa,number){
  if(!keys.length)return direct.data;
  const linked=await sources().eq('kind','XML_NFE').in('metadata->>key',keys).limit(100);
  if(linked.error)throw Error('Consulta fiscal indisponível.');
- const withEvidence=linked.data.filter(s=>eligible.some(d=>d.dossier_id===s.dossier_id&&d.metadata.key===s.metadata.key)).map(s=>({...s,metadata:{...s.metadata,ciplan_sap_confirmed:original}}));
+ const withEvidence=linked.data.filter(s=>eligible.some(d=>d.dossier_id===s.dossier_id&&d.metadata.key===s.metadata.key)).map(s=>({...s,metadata:{...s.metadata,ciplan_sap_confirmed:original,vehicle_plate:s.metadata.vehicle_plate||eligible.find(d=>d.dossier_id===s.dossier_id&&d.metadata.key===s.metadata.key)?.metadata.vehicle_plate}}));
  return [...direct.data,...withEvidence];
 }
 export function previewSupplierInvoice(sources,{number,issuer,buyer,products}){
@@ -38,7 +38,7 @@ export function previewSupplierInvoice(sources,{number,issuer,buyer,products}){
   const p=found[0],existing=items.get(p.id)||{produtoId:p.id,produto:p.nome,marca:p.marca,qtd:0,totalFiscalCentavos:0};
   existing.qtd+=line.quantity;existing.totalFiscalCentavos+=Number(line.total_cents||0);items.set(p.id,existing);
  }
- return {status:unmatched.length||!items.size?'REVIEW':'FOUND',supplierOrderNumber:String(number).trim(),sourceId:src.id,dossierId:src.dossier_id,key:m.key,invoiceNumber:m.number,totalFiscalCentavos:m.total_cents,issuedAt:m.issued_at,items:[...items.values()],unmatched,installments:m.installments||[],vehiclePlate:/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(m.vehicle_plate||'')?m.vehicle_plate:'',issuerCity:m.issuer_city||'',issuerUf:m.issuer_uf||''};
+ return {status:unmatched.length||!items.size?'REVIEW':'FOUND',supplierOrderNumber:String(number).trim(),sourceId:src.id,dossierId:src.dossier_id,key:m.key,invoiceNumber:m.number,totalFiscalCentavos:m.total_cents,issuedAt:m.issued_at,items:[...items.values()].map(i=>({...i,custoUnitario:i.totalFiscalCentavos/100/i.qtd})),unmatched,installments:m.installments||[],vehiclePlate:/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(m.vehicle_plate||'')?m.vehicle_plate:'',issuerCity:m.issuer_city||'',issuerUf:m.issuer_uf||''};
 }
 
 // Evaluate only authorized issuer/buyer pairs, never choose among multiple identities.
