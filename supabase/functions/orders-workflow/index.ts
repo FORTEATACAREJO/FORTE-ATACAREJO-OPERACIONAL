@@ -1,7 +1,8 @@
 import {freightReceipt} from './freight-receipts.mjs';
 import {findFreightRate,resolveFreightRate} from './freight-rates.mjs';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
-import { applyWorkflow, matchingSupplierInvoices } from './domain.mjs';
+import { applyWorkflow, matchingSupplierInvoices, supplierProducts } from './domain.mjs';
+import {previewSupplierInvoice} from '../gmail-central/supplier-invoice-preview.mjs';
 import { palletReleaseNeeded,mayReadDriverPayment } from './complements.mjs';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type','Content-Type':'application/json'};
 Deno.serve(async(req)=>{
@@ -19,7 +20,7 @@ Deno.serve(async(req)=>{
   const b=await req.json();
   // Apenas o backend autenticado define a fonte do veículo. Nunca confiar em
   // um suposto snapshot interno enviado pelo navegador.
-  delete b.internalFleetVehicle;
+  delete b.internalFleetVehicle;delete b.internalSupplierInvoice;
   if(b.action==='IMPORT_DRIVERS'){
    const response=await fetch(Deno.env.get('SUPABASE_URL')+'/functions/v1/sync-frete-drivers',{method:'POST',headers:{Authorization:auth,apikey:Deno.env.get('SUPABASE_ANON_KEY')!,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(25000)});
    const result=await response.json();return Response.json(result,{status:response.status,headers:cors});
@@ -159,6 +160,16 @@ Deno.serve(async(req)=>{
    }else if(b.veiculoId){
     throw new Error('O vínculo do motorista com o veículo foi encerrado. Atualize a tela e selecione novamente.');
    }
+  }
+  if(['SUPPLIER_CREATE','SUPPLIER_EDIT'].includes(b.action)&&b.gmailInvoiceSourceId){
+   if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))throw Error('Consulta de NF restrita à administração.');
+   const supplier=(row.estado.fornecedores||[]).find(x=>x.id===b.fornecedorId),unit=(row.estado.unidades||[]).find(x=>x.id===b.unidadeId);
+   const q=await stateClient.from('gmail_hub_sources').select('id,dossier_id,kind,allowed,metadata').eq('empresa_id',p.empresa_id).eq('kind','XML_NFE').eq('allowed',true).contains('metadata',{supplier_order_references:[String(b.numeroPedidoFornecedor||'').trim()]}).limit(100);
+   if(q.error)throw Error('Consulta fiscal indisponível.');
+   const preview=previewSupplierInvoice(q.data,{number:b.numeroPedidoFornecedor,issuer:supplier?.cnpj,buyer:unit?.cnpj,products:supplierProducts(row.estado,b.fornecedorId)});
+   if(preview.status!=='FOUND'||preview.sourceId!==b.gmailInvoiceSourceId)throw Error('NF não identificada de forma única. Consulte o Gmail novamente.');
+   if(b.itens?.length!==preview.items.length||preview.items.some(x=>!b.itens.some(i=>i.produtoId===x.produtoId&&Number(i.qtd)===x.qtd)))throw Error('Os produtos ou quantidades mudaram. Consulte a NF novamente ou use preenchimento manual.');
+   b.internalSupplierInvoice=preview;
   }
   const out=applyWorkflow(row.estado,b,p,{id:crypto.randomUUID(),at:new Date().toISOString()});
   if(!out.replayed){const {data:saved,error}=await stateClient.rpc('fc_gravar_workflow',{p_empresa:p.empresa_id,p_actor:user.id,p_versao:row.versao,p_estado:out.state});if(error||saved!==row.versao+1){if(!error||error.code==='40001')return Response.json({error:'Outra pessoa atualizou os dados. Atualize e tente novamente.'},{status:409,headers:cors});throw new Error(error.message);}}
