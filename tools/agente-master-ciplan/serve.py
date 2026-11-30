@@ -1,6 +1,7 @@
-"""Public health only. No external execution endpoint or credentials."""
+"""Public demo and health only. No execution endpoint or credentials."""
 import json
 import os
+from pathlib import Path
 import psycopg
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from runner import probe, failure, PORTALS
@@ -39,6 +40,18 @@ def vault_status():
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == '/':
+            body = Path(__file__).with_name('console.html').read_bytes()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            self.send_header('Referrer-Policy', 'no-referrer')
+            self.send_header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path != '/healthz':
             self.send_error(404)
             return
