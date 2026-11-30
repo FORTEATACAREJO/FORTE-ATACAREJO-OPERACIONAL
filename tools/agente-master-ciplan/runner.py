@@ -1,4 +1,4 @@
-"""CIPLAN browser preflight: no credentials, no order actions."""
+"""Supplier browser preflight: no credentials, no order actions."""
 import argparse
 import json
 import os
@@ -14,20 +14,27 @@ def failure(exc):
     reason = str(exc) if isinstance(exc, ProbeFailure) else 'ERRO_EXECUTOR'
     return {'status': 'FALHA_PREFLIGHT', 'motivo': reason, 'compras_habilitadas': False}
 
-HOST = 'crm.ciplan.com.br'
+PORTALS = {
+    'ciplan': 'crm.ciplan.com.br',
+    'votorantim': 'loja.juntossomosmais.com.br',
+}
+HOST = PORTALS['ciplan']
 URL = 'https://' + HOST + '/'
 
 
-def allowed(url):
+def allowed(url, supplier='ciplan'):
     try:
         p = urlsplit(url)
-        return (p.scheme == 'https' and p.hostname == HOST and p.port in (None, 443)
+        return (p.scheme == 'https' and p.hostname == PORTALS.get(supplier) and p.port in (None, 443)
                 and p.username is None and p.password is None)
     except ValueError:
         return False
 
 
-def probe(fixture=False):
+def probe(fixture=False, supplier='ciplan'):
+    if supplier not in PORTALS:
+        raise ProbeFailure('FORNECEDOR_NAO_CONFIGURADO')
+    url = 'https://' + PORTALS[supplier] + '/'
     with sync_playwright() as pw:
         options = {'headless': True}
         if os.getenv('CHROMIUM_EXECUTABLE'):
@@ -40,7 +47,7 @@ def probe(fixture=False):
             context = browser.new_context(service_workers='block', accept_downloads=False)
             blocked_navigation = []
             def route(r):
-                if not allowed(r.request.url) or r.request.method not in ('GET', 'HEAD'):
+                if not allowed(r.request.url, supplier) or r.request.method not in ('GET', 'HEAD'):
                     if r.request.is_navigation_request():
                         blocked_navigation.append(True)
                     return r.abort()
@@ -51,12 +58,12 @@ def probe(fixture=False):
                 page.set_content('<form><input type=email><input type=password></form>')
             else:
                 try:
-                    response = page.goto(URL, wait_until='domcontentloaded', timeout=20000)
+                    response = page.goto(url, wait_until='domcontentloaded', timeout=20000)
                 except PlaywrightTimeout:
                     raise ProbeFailure('TEMPO_LIMITE_NAVEGACAO') from None
                 except Exception:
                     raise ProbeFailure('REDIRECIONAMENTO_BLOQUEADO' if blocked_navigation else 'ERRO_REDE_OU_TLS') from None
-                if blocked_navigation or not allowed(page.url):
+                if blocked_navigation or not allowed(page.url, supplier):
                     raise ProbeFailure('REDIRECIONAMENTO_BLOQUEADO')
                 if not response:
                     raise ProbeFailure('SEM_RESPOSTA_HTTP')
@@ -76,18 +83,24 @@ def self_test():
         assert not allowed(bad)
     assert failure(ProbeFailure('TEMPO_LIMITE_NAVEGACAO'))['motivo'] == 'TEMPO_LIMITE_NAVEGACAO'
     assert failure(ValueError('dados privados'))['motivo'] == 'ERRO_EXECUTOR'
-    result = probe(fixture=True)
-    assert result['campos_email'] == result['campos_senha'] == 1
-    assert not result['login_validado'] and not result['compras_habilitadas']
+    for supplier, host in PORTALS.items():
+        assert allowed('https://' + host, supplier)
+        assert not allowed('https://' + host + '.evil.invalid', supplier)
+        assert not allowed('https://evil.invalid', supplier)
+        result = probe(fixture=True, supplier=supplier)
+        assert result['campos_email'] == result['campos_senha'] == 1
+        assert not result['login_validado'] and not result['compras_habilitadas']
+    assert not allowed('https://' + PORTALS['votorantim'], 'ciplan')
     return {'status': 'TESTES_OK', 'compras_habilitadas': False}
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--self-test', action='store_true')
+    parser.add_argument('--supplier', choices=tuple(PORTALS), default='ciplan')
     args = parser.parse_args()
     try:
-        print(json.dumps(self_test() if args.self_test else probe()))
+        print(json.dumps(self_test() if args.self_test else probe(supplier=args.supplier)))
     except Exception as exc:
         print(json.dumps(failure(exc)))
         raise SystemExit(1)
