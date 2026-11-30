@@ -131,7 +131,7 @@ export function supplierOrderDocument(jsPDF,order){
  y=section('Condições comerciais e entrega',y);
  const fields=[
   ['Prazo negociado',terms(order),'Modalidade de frete',mode(order)],
-  ['Paletização',pallets(order),'Destino previsto',missing(order.destino)],
+  ['Paletização',pallets(order),order.destinacaoExclusiva?'Unidade compradora':'Destino previsto',missing(order.destinacaoExclusiva?order.unidade:order.destino)],
   ['Motorista e veículo',carrierText(order),'Local de carregamento',missing(order.localCarregamento||order.origem)]
  ];
  for(const [a,b,c,d] of fields){field(a,b,16,y+3,82);field(c,d,108,y+3,86);y+=12;}
