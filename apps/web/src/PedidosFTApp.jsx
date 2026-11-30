@@ -21,7 +21,7 @@ export default function PedidosFTApp({profile,grants}){
   if(allowed)refresh().catch(error=>setNotice(error.message));
  },[allowed,refresh]);
 
- const saveRegistry=useCallback(async(kind,item,original)=>{
+ const saveRegistry=useCallback(async(kind,item,original,prices=[])=>{
   if(!['fornecedores','clientes'].includes(kind))throw Error('Cadastro não permitido neste atalho.');
   const latest=await loadCloudState();
   if(!latest)throw Error('Base indisponível. Nenhum cadastro foi modificado.');
@@ -34,6 +34,10 @@ export default function PedidosFTApp({profile,grants}){
   if(kind==='fornecedores'&&!validSupplierCatalog(item.produtosNegociados||[],latest,item.id))throw Error('Produto não vinculado ao catálogo deste fornecedor ou custo inválido. Atualize o cadastro.');
   const terms=kind==='fornecedores'?supplierRegisteredTerms(item):customerRegisteredTerms(item);
   const next={...latest,pagamentos:registerSharedTerms(latest.pagamentos||[],terms),[kind]:original?records.map(r=>r.id===item.id?item:r):[...records,item]};
+  if(kind==='clientes'&&prices.length){
+   if(prices.some(p=>!(latest.produtos||[]).some(x=>x.id===p.produtoId&&x.ativo!==false)||!Number.isFinite(p.precoFinal)||p.precoFinal<=0))throw Error('Confira produtos e preços na base atual.');
+   next.precosClientes=[...(latest.precosClientes||[]).filter(p=>p.clienteId!==item.id||!prices.some(x=>x.produtoId===p.produtoId)),...prices.map(p=>({...p,id:'pc-'+crypto.randomUUID(),clienteId:item.id,ativo:true}))];
+  }
   const saved=await saveCloudState(next);
   if(!saved)throw Error('Servidor não confirmou o cadastro.');
   setData(applyAuthUser(saved));
