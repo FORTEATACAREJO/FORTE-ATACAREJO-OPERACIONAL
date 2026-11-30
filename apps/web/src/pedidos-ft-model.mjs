@@ -42,7 +42,7 @@ export function buildPedidosFTDossier(state,cargaId){
   v.cargaId===c.id||(!v.cargaId&&(c.vendaIds||[]).includes(v.id))
  ));
  const items=order?.itens?.length?order.itens:c.itensPedido?.length?c.itensPedido:c.itens||[];
- const reconciliation=quantityReconciliation(items,sold);
+ const reconciliation=quantityReconciliation(items,c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!sold.length?items:sold);
  const finance=financialSummary({carga:c,order,sales:sold});
  const docs=rows(state,'documentos').filter(d=>pertainsToLoad(d,c,order));
  const chats=rows(state,'comunicacoes').filter(j=>pertainsToLoad(j,c,order));
