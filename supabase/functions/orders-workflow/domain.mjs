@@ -133,6 +133,11 @@ export function applyWorkflow(original,b,p,{id,at}){
  const confirmCapacity=(m,weight)=>{const check=requireCapacity(m,weight,b.capacityConfirmation,{request:b.action.startsWith('SUPPLIER_')});capacityDecision={...check,actor:p.user_id,at};return capacityDecision;};
  const purchase=()=>arr(s,'comprasFornecedor').find(x=>x.id===b.id&&(b.action==='SUPPLIER_CANCEL'||x.status!=='CANCELADO'))||fail('Pedido não localizado.');
  const load=()=>arr(s,'cargas').find(x=>x.id===b.cargaId&&x.status!=='CANCELADA')||fail('Carga não localizada.');
+ const creditRequest=b.action==='SALE_CREATE'&&b.creditRequestId?arr(s,'solicitacoesCredito').find(r=>r.id===b.creditRequestId&&r.status==='PENDENTE'):null;
+ if(b.action==='SALE_CREATE'&&b.creditRequestId){
+  if(p.perfil!=='MASTER'||!creditRequest||b.novoLimiteCredito==null)fail('Solicitação de crédito indisponível para aprovação.');
+  b={...creditRequest.venda,action:'SALE_CREATE',requestId:b.requestId,novoLimiteCredito:b.novoLimiteCredito};
+ }
  const external=b.action==='EXTERNAL_ACCEPT'?arr(s,'vendasExternas').find(v=>v.id===b.vendaId):null;
  if(b.action==='EXTERNAL_ACCEPT'){
   if(!privileged(p)&&p.permissoes?.aprovarVendasExternas!==true)fail('Sem permissão para aprovar vendas externas.');
@@ -256,7 +261,25 @@ export function applyWorkflow(original,b,p,{id,at}){
   if(b.osVendaId&&!external)checkLoadSaleProducts(s,b.osVendaId,b.itens);
   const customer=byId(s,'clientes',b.clienteId,'Cliente'),seller=external?{id:external.vendedorId||'',nome:external.vendedorNome||external.vendedor||'VENDEDOR EXTERNO'}:byId(s,'usuarios',b.vendedorId,'Vendedor');if(!b.itens?.length)fail('Inclua produtos.');if(!['PIX','DINHEIRO','TRANSFERÊNCIA','CARTÃO','BOLETO','A PRAZO'].includes(b.formaPagamento))fail('Selecione o recebimento.');const prazo=text(b.condicaoPagamento,'condição de pagamento'),destino=text(b.destino,'endereço ou obra'),rate=num(b.fretePorTon||0,'frete por tonelada',true);const group=id,number=next(s,'nextVendaSeq',`VEN-${at.slice(0,4)}-`,'vendas','numeroVenda');
   const rows=b.itens.map((i,index)=>{const prod=byId(s,'produtos',i.produtoId,'Produto');if(norm(i.marca)!==norm(prod.marca)||!prod.marca)fail('Selecione a marca antes do produto.');if(!isResaleProduct(prod))fail('Produto não classificado para revenda.');const qtd=integer(i.qtd,'Quantidade'),price=num(i.precoUnitario,'preço unitário'),expected=salePrice(s,customer.id,prod.id);if((expected<=0||cents(price)!==cents(expected))&&!privileged(p)&&p.permissoes?.editarPreco!==true)fail('Preço diferente do cadastro exige autorização.');const pesoKg=qtd*num(prod.pesoKg,'peso cadastrado');return {id:`${id}-${index}`,grupoPedidoId:group,numeroVenda:number,...customerPurchaseOrder(b.ordemCompraCliente,i.itemOrdemCompraCliente),clienteId:customer.id,cliente:customer.nome,clienteEmail:customer.email||'',clienteWhatsapp:customer.whatsapp||customer.telefone||'',vendedorId:seller.id,vendedorNome:seller.nome,produtoId:prod.id,produto:prod.nome,marca:prod.marca,unidadeMedida:prod.unidadeMedida||prod.unidade||'sacos',qtd,pesoKg,precoUnitario:price,totalVenda:cents(qtd*price),fretePorTon:rate,freteValor:cents(pesoKg/1000*rate),freteIncluso:!!b.freteIncluso,totalGeral:cents(qtd*price+(b.freteIncluso?0:pesoKg/1000*rate)),formaPagamento:b.formaPagamento,condicaoPagamento:prazo,destino,status:'APROVADO',origemComercial:'VR',workflowInterno:true,destinoPainel:'AGUARDANDO ROTEAMENTO',criadoEm:at,dataOperacao:at.slice(0,10)};});
-  if(['BOLETO','A PRAZO'].includes(b.formaPagamento)){const total=rows.reduce((a,v)=>a+v.totalGeral,0),used=arr(s,'contasReceber').filter(x=>x.clienteId===customer.id&&!/LIQUIDADO|PAGO|RECEBIDO/.test(norm(x.status))).reduce((a,x)=>a+Number(x.saldoAberto??x.valor??0),0)+arr(s,'vendas').filter(v=>v.clienteId===customer.id&&!['CANCELADA','ENTREGUE'].includes(v.status)&&['BOLETO','A PRAZO'].includes(v.formaPagamento)&&!arr(s,'contasReceber').some(t=>t.vendaId===v.id)).reduce((a,v)=>a+Number(v.totalGeral||v.totalVenda||Number(v.qtd)*Number(v.precoUnitario)),0);if(total>Math.max(0,Number(customer.limiteCredito||0)-used))fail('Pedido excede o crédito disponível do cliente.');}
+  if(['BOLETO','A PRAZO'].includes(b.formaPagamento)){const total=rows.reduce((a,v)=>a+v.totalGeral,0),used=arr(s,'contasReceber').filter(x=>x.clienteId===customer.id&&!/LIQUIDADO|PAGO|RECEBIDO/.test(norm(x.status))).reduce((a,x)=>a+Number(x.saldoAberto??x.valor??0),0)+arr(s,'vendas').filter(v=>v.clienteId===customer.id&&!['CANCELADA','ENTREGUE'].includes(v.status)&&['BOLETO','A PRAZO'].includes(v.formaPagamento)&&!arr(s,'contasReceber').some(t=>t.vendaId===v.id)).reduce((a,v)=>a+Number(v.totalGeral||v.totalVenda||Number(v.qtd)*Number(v.precoUnitario)),0);const minimum=cents(used+total);
+  const currentLimit=Number(customer.limiteCredito||0);
+  if(b.novoLimiteCredito!=null){
+   if(p.perfil!=='MASTER'||external)fail('Somente o MASTER pode alterar o limite de crédito.');
+   const limit=cents(num(b.novoLimiteCredito,'novo limite de crédito'));
+   if(limit<minimum)fail('Limite insuficiente. Mínimo para esta venda: R$ '+minimum.toFixed(2)+'.');
+   customer.limiteCredito=limit;
+   customer.historicoLimiteCredito=[...(customer.historicoLimiteCredito||[]),{at,actor:p.user_id,anterior:currentLimit,novo:limit,vendaId:group}];
+   if(creditRequest)Object.assign(creditRequest,{status:'APROVADA',aprovadaEm:at,aprovadaPor:p.user_id,vendaId:group});
+  }else if(total>Math.max(0,currentLimit-used)){
+   if(b.solicitarCredito!==true||external)fail('Pedido excede o crédito disponível do cliente.');
+   const fields=['clienteId','vendedorId','destino','fretePorTon','freteIncluso','formaPagamento','condicaoPagamento','ordemCompraCliente','osVendaId'];
+   const venda=Object.fromEntries(fields.filter(field=>b[field]!==undefined).map(field=>[field,b[field]]));
+   venda.itens=b.itens.map(({produtoId,marca,qtd,precoUnitario,itemOrdemCompraCliente})=>({produtoId,marca,qtd,precoUnitario,...(itemOrdemCompraCliente===undefined?{}:{itemOrdemCompraCliente})}));
+   const existing=arr(s,'solicitacoesCredito').find(r=>r.status==='PENDENTE'&&r.solicitante===p.user_id&&JSON.stringify(r.venda)===JSON.stringify(venda));
+   if(existing)return {state:original,result:{creditRequested:true,id:existing.id},replayed:true};
+   return {state:{...original,solicitacoesCredito:[...arr(original,'solicitacoesCredito'),{id,status:'PENDENTE',cliente:customer.nome,solicitante:p.user_id,at,minimum,venda}]},result:{creditRequested:true,id},replayed:false};
+  }
+ }
   if(external){rows.forEach(v=>Object.assign(v,{origemComercial:'VX',vendaExternaId:external.id}));Object.assign(external,{status:'EM ATENDIMENTO',vendaInternaId:group,destinoPainel:'CARGA DIRETA',aprovadaEm:at,aprovadaPor:p.user_id});}s.vendas=[...arr(s,'vendas'),...rows];if(b.osVendaId&&!external){const c=arr(s,'cargas').find(c=>c.id===b.osVendaId);if(c?.destinacaoExclusiva)linkSales(s,c,[group]);}queueCustomer(s,rows,'PEDIDO',id,at);result={id:group,numero:number};
  }else if(b.action==='LOAD_ASSIGN'){
   const c=load();if(c.finalizadaEm||c.fretePublicadaId||c.ordemEnviadaEm)fail('Carga já enviada ou finalizada: revise a operação antes de alterar motorista e condições.');
