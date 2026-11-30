@@ -20,10 +20,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 if __name__ == '__main__':
-    for supplier in PORTALS:
+    for supplier, login in [('ciplan', False), ('votorantim', False), ('votorantim', True)]:
         try:
-            result = probe(supplier=supplier)
+            result = probe(supplier=supplier, login=login)
         except Exception as exc:
             result = failure(exc)
-        print(json.dumps({'fornecedor': supplier, **result}), flush=True)
+        print(json.dumps({'fornecedor': supplier, 'etapa': 'login' if login else 'portal', **result}), flush=True)
     HTTPServer(('0.0.0.0', int(os.environ.get('PORT', '10000'))), Handler).serve_forever()
