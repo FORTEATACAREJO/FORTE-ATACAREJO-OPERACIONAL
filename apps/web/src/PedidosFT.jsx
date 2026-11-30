@@ -57,9 +57,11 @@ function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,on
  const channel=supplierConfirmationChannel(supplier),channelLabel=channel==='EMAIL'?'E-mail':channel==='WHATSAPP'?'WhatsApp':'Não definido';
  const contact=channel==='EMAIL'?String(supplier?.emailPedidos||supplier?.email||'').trim():channel==='WHATSAPP'?phone(supplier?.whatsapp||supplier?.telefone):'';
  const [searching,setSearching]=useState(false),[matches,setMatches]=useState(null),[searchError,setSearchError]=useState(''),[linked,setLinked]=useState(false);
- async function search(){setSearching(true);setMatches(null);setSearchError('');setLinked(false);try{const result=await onSearch();const candidates=result.candidates||[];if(candidates.length===1){await onLink(candidates[0].messageId);setLinked(true);}else setMatches(candidates);}catch(e){setSearchError(e.message||'Não foi possível pesquisar no Gmail.');}finally{setSearching(false);}}
+ const automaticAttempt=useRef(false),confirmationLock=useRef(false);
+ async function search(){if(confirmationLock.current)return;confirmationLock.current=true;setSearching(true);setMatches(null);setSearchError('');setLinked(false);try{const result=await onSearch();const candidates=result.candidates||[];if(candidates.length===1){await onLink(candidates[0].messageId);setLinked(true);}else setMatches(candidates);}catch(e){setSearchError(e.message||'Não foi possível pesquisar no Gmail.');}finally{confirmationLock.current=false;setSearching(false);}}
  async function link(match){setSearching(true);setSearchError('');try{await onLink(match.messageId);setLinked(true);setMatches(null);}catch(e){setSearchError(e.message||'Não foi possível vincular. Pesquise novamente.');}finally{setSearching(false);}}
  const [removeOpen,setRemoveOpen]=useState(false),[reason,setReason]=useState('');
+ useEffect(()=>{if(automaticAttempt.current||value||!canConfirm||busy||searching||channel!=='EMAIL'||order?.fornecedorId!=='f-ciplan'||!onSearch||!onLink||order?.historico?.some(h=>h.acao==='EXCLUSÃO DO VÍNCULO DO PEDIDO DO FORNECEDOR'))return;automaticAttempt.current=true;void search();},[value,canConfirm,busy,searching,channel,order?.id,onSearch,onLink]);
  if(value||!canConfirm)return <div><Field label="Número do pedido do fornecedor" value={value||'Aguardando retorno do fornecedor'}/><Field label="Canal de confirmação" value={channelLabel}/>{value&&order?.evidenciaRetorno&&<Field label="Referência da confirmação" value={order.evidenciaRetorno}/>}
  {value&&onUnlink&&<><button type="button" className="ft-outline" disabled={busy||searching} onClick={()=>{setRemoveOpen(v=>!v);setReason('');setSearchError('');}}>Excluir vínculo do número</button>
  {removeOpen&&<section className="ft-card" aria-label="Excluir vínculo do pedido do fornecedor"><p>O número será liberado para outra carga. A OS e seu histórico serão preservados.</p><label>Motivo da exclusão<textarea value={reason} onChange={e=>setReason(e.target.value)} disabled={busy||searching}/></label>
@@ -220,7 +222,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {items.map((item,i)=><div className="ft-line" key={item.produtoId||i}><span>{text(item.produto)}</span><b>{number(item.qtd)} sacos</b></div>)}
    {!items.length&&<p className="ft-hint">Nenhum produto na carga.</p>}
    <div className="ft-subsection"><div className="ft-subsection-heading"><h4>Paletes da carga</h4><Pill tone={needsPalletAttention?'warn':'good'}>{pallets.label}</Pill></div>
-   <Field label="Regra de paletes definida em" value={supplier?.condicaoPaletes?'Cadastro do fornecedor':'Condição do pedido — conferir fornecedor'}/>
+   <Field label="Regra de paletes definida em" value={(c.regraPallets||order?.regraPallets)?'Condição registrada no pedido ou na carga':supplier?.condicaoPaletes?'Cadastro do fornecedor':'Condição do pedido — conferir fornecedor'}/>
    <Field label="Quantidade registrada" value={pallets.quantity===null?'Pendente':number(pallets.quantity)+' paletes'}/>
    <Field label="Situação" value={pallets.status}/>
    {pallets.needsRelease&&onReleasePallets&&<button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={()=>onReleasePallets(c.id)}>Registrar liberação do fornecedor</button>}
@@ -273,7 +275,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <Field label="Vendas de mercadorias" value={finance.receitaVendas===null?'Pendente':money(finance.receitaVendas)}/>
    <Field label="Compra do fornecedor" value={finance.custoFornecedor===null?'Pendente':money(finance.custoFornecedor)}/>
    <Field label="Diferença antes do frete" value={finance.diferencaAntesFrete===null?'Pendente':money(finance.diferencaAntesFrete)}/>
-   <Field label={finance.modalidadeFrete==='FOB'?'(-) Frete FOB da carga':'Frete CIF incluído na compra'} value={finance.freteDescontado===null?'Frete pendente de registro':money(finance.freteDescontado)}/>
+   <Field label={finance.modalidadeFrete==='FOB'?'(-) Frete FOB da carga':finance.modalidadeFrete==='CIF'?'Frete CIF incluído na compra':'Modalidade do frete'} value={finance.statusFrete==='MODALIDADE_PENDENTE'?'Pendente':finance.freteDescontado===null?'Frete pendente de registro':money(finance.freteDescontado)}/>
    <div className={'ft-financial-result'+(finance.resultadoAposFrete!==null&&finance.resultadoAposFrete<0?' ft-loss':'')}><span>RESULTADO COMERCIAL APÓS FRETE</span><strong>{finance.resultadoAposFrete===null?'PENDENTE':money(finance.resultadoAposFrete)}</strong></div>
    {finance.statusFrete==='FRETE_PENDENTE'&&<p className="ft-warning" role="status">Carga FOB: registre e confira o valor do frete da carga para calcular o resultado. Não considerar frete ausente como zero.</p>}
    {finance.statusFrete==='INCLUSO_NO_PRECO'&&<p className="ft-hint">Frete CIF já incluído no custo do fornecedor: não descontar duas vezes.</p>}
