@@ -249,3 +249,5 @@ test('OS no rodapé e xPed permitem encontrar a compra ainda sem número oficial
  assert.equal(match({...s,cargas:s.cargas.map(c=>c.id==='other'?{...c,numeroPedidoFornecedor:'41561380'}:c)}),0);
  assert.equal(match({...s,cargas:s.cargas.map(c=>c.id==='c'?{...c,numeroPedidoFornecedor:'99999'}:c)}),0);
 });
+
+test('número manual na criação grava a compra e a mesma OS, preserva zeros e bloqueia duplicidade',()=>{const out=execute(base(),{...supplier,numeroPedidoFornecedor:' 000123 '});const s=out.state;assert.equal(s.comprasFornecedor.length,1);assert.equal(s.cargas.length,1);assert.equal(s.comprasFornecedor[0].numeroPedidoFornecedor,'000123');assert.equal(s.cargas[0].numeroPedidoFornecedor,'000123');assert.equal(s.cargas[0].id,out.result.cargaId);assert.equal(s.comprasFornecedor[0].status,'AGUARDANDO NOTAS FISCAIS');assert.throws(()=>execute(s,{...supplier,numeroPedidoFornecedor:'000123'}),/já utilizado/);assert.throws(()=>execute(s,{action:'SUPPLIER_SEND',id:out.result.id,canal:'EMAIL'}),/Não reenvie/);});
