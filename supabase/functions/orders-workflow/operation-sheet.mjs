@@ -104,6 +104,7 @@ export function sheetAction(s,b,p,{id,at}){
   let cargaId=n.cargaId||b.cargaId||'',c=list(s,'cargas').find(c=>c.id===cargaId);
   if(cargaId&&!c)fail('Carga não localizada.');if(c?.finalizadaEm||c?.status==='CANCELADA')fail('Carga indisponível.');
   if(b.action==='INVOICE_STOCK'){
+   if(c?.destinacaoExclusiva||list(s,'cargas').some(x=>x.destinacaoExclusiva&&n.chave&&x.nfPreenchimento?.chave===n.chave))fail('NF de OS com destino exclusivo: confirme a entrada integral na própria OS do PEDIDOS FT.');
    if(!admin(p)&&p.permissoes?.incorporarEstoque!==true)fail('Sem permissão para incorporar estoque.');
    if(c&&(c.destinoTipo==='VENDA DIRETA'||c.vendaIds?.length||c.estoqueConsolidado||list(s,'estoqueMov').some(m=>m.cargaId===c.id&&String(m.tipo).startsWith('ENTRADA'))))fail('Carga já destinada ou incorporada.');
    s.estoqueMov=[...list(s,'estoqueMov'),...itens.map((i,index)=>({id:id+'-stock-'+index,notaFiscalId:n.id,cargaId,produtoId:i.produtoId,produto:i.produto,marca:i.marca,unidade:'FORTE ATACAREJO — ESTOQUE ÚNICO',destinoOperacional:unit.nome,tipo:'ENTRADA - NF BANCO DE NOTAS',qtd:i.qtd,quantidade:i.qtd,custoUnitario:i.custoUnitario,referencia:'NF '+n.numero,numeroNotaFiscal:n.numero,chaveNfe:n.chave,data:at.slice(0,10),dataHora:at,usuario:p.nome}))];
