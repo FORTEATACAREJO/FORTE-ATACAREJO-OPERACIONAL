@@ -57,7 +57,15 @@ Deno.serve(async(req)=>{
     if(query.error)throw Error('Central de documentos indisponível: '+query.error.message);
     xmlSources.push(...query.data);
    }
-   const invoices=matchingSupplierInvoices(row.estado,c.id,[...new Map(xmlSources.map(x=>[x.id,x])).values()]);
+   const supplier=(row.estado.fornecedores||[]).find(x=>x.id===(o?.fornecedorId||c.fornecedorId)),unit=(row.estado.unidades||[]).find(x=>x.id===c.unidadeId);
+   const number=o?.numeroPedidoFornecedor||c.numeroPedidoFornecedor;
+   const criteria={number,issuer:o?.fornecedorSnapshot?.cnpj||supplier?.cnpj,buyer:o?.cnpjComprador||unit?.cnpj,products:supplierProducts(row.estado,c.fornecedorId)};
+   const sources=number&&/^CIPLAN\b/i.test(supplier?.nome||'')?await loadSupplierInvoiceSources(stateClient,p.empresa_id,number):[];
+   const sapPreview=previewSupplierInvoice(sources,criteria);
+   const verified=sources.find(x=>sapPreview.status==='FOUND'&&x.id===sapPreview.sourceId&&x.metadata.ciplan_sap_confirmed===number);
+   const sapMatch=verified?{...verified,metadata:{...verified.metadata,order_references:[number],supplier_order_references:[number]}}:null;
+   const candidates=[...new Map([...xmlSources,...(sapMatch?[sapMatch]:[])].map(x=>[x.id,x])).values()];
+   const invoices=matchingSupplierInvoices(row.estado,c.id,candidates);
    const ids=[...new Set(invoices.map(x=>x.dossier_id))];
    if(!ids.length){
     const config=await stateClient.from('gmail_hub_config').select('status,error,refresh_secret_id').eq('empresa_id',p.empresa_id).maybeSingle();
@@ -78,8 +86,7 @@ Deno.serve(async(req)=>{
     if(!file.data?.storage_path||!file.data.hash||docs.concat(added).some(x=>x.gmailSourceId===source.id||x.hash===file.data.hash))continue;
     added.push({id:crypto.randomUUID(),cargaId:c.id,compraFornecedorId:o?.id||'',categoria:cat,tipo:cat,filename:source.filename,hash:file.data.hash,storageBucket:'forte-gmail-central',storagePath:file.data.storage_path,gmailSourceId:source.id,validationStatus:'RECEBIDO',identificacaoConfirmada:false,origem:'GMAIL — VÍNCULO AUTOMÁTICO',receivedAt:source.gmail_date||new Date().toISOString(),usuario:'GMAIL CENTRAL'});
    }
-   const supplier=(row.estado.fornecedores||[]).find(x=>x.id===(o?.fornecedorId||c.fornecedorId)),unit=(row.estado.unidades||[]).find(x=>x.id===c.unidadeId);
-   const preview=previewSupplierInvoice(invoices,{number:o?.numeroPedidoFornecedor||c.numeroPedidoFornecedor,issuer:o?.fornecedorSnapshot?.cnpj||supplier?.cnpj,buyer:o?.cnpjComprador||unit?.cnpj,products:supplierProducts(row.estado,c.fornecedorId)});
+   const preview=previewSupplierInvoice(invoices,criteria);
    const newFiscal=preview.status==='FOUND'&&!c.nfPreenchimento&&(docs.concat(added).some(d=>d.cargaId===c.id&&d.gmailSourceId===preview.sourceId));
    if(added.length||newFiscal){
     let next=structuredClone(row.estado);
