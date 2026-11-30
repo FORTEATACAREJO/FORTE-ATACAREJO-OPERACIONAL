@@ -254,3 +254,21 @@ test('número manual na criação grava a compra e a mesma OS, preserva zeros e 
 
 test('destinação exclusiva: galpão integral nunca se mistura a clientes e só recebe por confirmação',()=>{const seed=base();seed.unidades.push({id:'go',nome:'Filial Caldas Novas',cnpj:'49832961000232'});let s=execute(seed,{...supplier,destinacaoExclusiva:true,destino:'',destinoTipo:'A DEFINIR'}).state;const c=s.cargas[0].id;assert.equal(s.cargas[0].destinoTipo,'A DEFINIR');s=execute(s,{action:'LOAD_DESTINATION',cargaId:c,destinoTipo:'GALPÃO'}).state;assert.equal(s.cargas[0].qtdSemDestino,0);assert.equal(s.cargas[0].destinoEstoqueUnidadeId,'go');assert.throws(()=>execute(s,{...sale,osVendaId:c}),/galpão/i);s=execute(s,sale).state;assert.throws(()=>execute(s,{action:'SALE_LINK',cargaId:c,vendaId:s.vendas[0].grupoPedidoId}),/galpão/i);s=execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:false}).state;assert.equal((s.estoqueMov||[]).length,0);assert.throws(()=>execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}),/XML/);s.cargas[0].nfPreenchimento={chave:'1'.repeat(44),sourceId:'xml',itens:[{produtoId:'p',produto:'Cimento CSN',marca:'CSN',qtd:800,totalFiscalCentavos:1760000}]};s.documentos.push({id:'xml-doc',cargaId:c,categoria:'XML NF',gmailSourceId:'xml',validationStatus:'VALIDADO'});s=execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}).state;assert.equal(s.estoqueMov.length,1);assert.equal(s.estoqueMov[0].qtd,800);assert.equal(s.estoqueMov[0].unidadeId,'go');assert.throws(()=>execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}),/já registrada/);});
 test('venda direta na própria OS abate saldo e impede escolher galpão',()=>{const seed=base();seed.unidades.push({id:'go',nome:'Filial Caldas Novas',cnpj:'49832961000232'});let s=execute(seed,{...supplier,destinacaoExclusiva:true,destino:'',destinoTipo:'A DEFINIR'}).state;const c=s.cargas[0].id;s=execute(s,{...sale,osVendaId:c}).state;assert.equal(s.cargas[0].destinoTipo,'VENDA DIRETA');assert.equal(s.cargas[0].qtdSemDestino,0);assert.throws(()=>execute(s,{action:'LOAD_DESTINATION',cargaId:c,destinoTipo:'GALPÃO'}),/Desvincule/);assert.throws(()=>execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}),/exclusivo/);});
+
+test('venda bloqueada aguarda MASTER, que grava limite e venda na mesma operação',()=>{
+ const s=base();
+ delete s.clientes[0].limiteCredito;
+ const operator={...p,perfil:'OPERADOR_GERAL',user_id:'operator',permissoes:{editarPreco:true}};
+ const venda={...sale,formaPagamento:'BOLETO'};
+ assert.throws(()=>execute(s,{...venda,novoLimiteCredito:40000},operator),/Somente o MASTER/);
+ const request=execute(s,{...venda,solicitarCredito:true},operator);
+ assert.equal(request.state.vendas.length,0);
+ const body={action:'SALE_CREATE',creditRequestId:request.result.id,novoLimiteCredito:40000};
+ assert.throws(()=>execute(request.state,body,operator),/indisponível/);
+ assert.throws(()=>execute(request.state,{...body,novoLimiteCredito:1}),/Limite insuficiente/);
+ const approved=execute(request.state,body).state;
+ assert.equal(approved.clientes[0].limiteCredito,40000);
+ assert.equal(approved.vendas.length,1);
+ assert.equal(approved.solicitacoesCredito[0].status,'APROVADA');
+ assert.throws(()=>execute(approved,body),/indisponível/);
+});
