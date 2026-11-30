@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FORTE | Agente Master</title><style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f6;color:#172436;font:16px system-ui,sans-serif}header{background:#14283e;color:white;padding:24px 20px}header div,main{max-width:780px;margin:auto}h1{font-size:24px;margin:4px 0}h2{font-size:18px;margin:0 0 12px}p{line-height:1.5}main{padding:18px}.panel{background:white;border:1px solid #d5dfe9;border-radius:16px;padding:18px;margin-bottom:16px}.tag{font-size:12px;letter-spacing:1px;color:#bdd6ef}.notice{font-size:14px;color:#4b5c70}textarea{width:100%;min-height:170px;border:1px solid #aebdcb;border-radius:12px;padding:12px;font:inherit;resize:vertical}button{border:1px solid #aebdcb;border-radius:10px;padding:12px 16px;font:600 15px system-ui;color:#162b42;background:white;cursor:pointer}button.primary{background:#163f6b;color:white;border-color:#163f6b}button:disabled{opacity:.5;cursor:default}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.result{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.6}.total{font-size:26px;font-weight:700;color:#163f6b}label{display:block;margin-bottom:8px;font-weight:600}button:focus-visible,textarea:focus-visible{outline:3px solid #447bbb;outline-offset:2px}</style></head><body>
+<header><div><div class="tag">FORTE TECH · HOMOLOGAÇÃO</div><h1>Agente Master</h1><div>Central de comando operacional</div></div></header>
+<main><section class="panel"><h2>Novo comando</h2><p class="notice">Demonstração sem acesso aos cadastros e sem envio de pedidos. Use somente dados fictícios. O texto é processado no navegador; nada é salvo ou enviado ao servidor.</p><label for="command">Dite ou escreva a compra e as vendas</label><textarea id="command" placeholder="Comprar na CIPLAN 760 sacos de CP II e 50 sacos de Extra Forte. Motorista teste. Prazo 7/14/21. Venda 400 sacos de CP II para Cliente A a R$ 34,00."></textarea><div class="actions"><button id="voice">🎙 Ditar localmente</button><button id="sample">Carregar exemplo</button><button class="primary" id="preview">Gerar prévia</button></div><p id="voiceStatus" class="notice" role="status"></p></section>
+<section class="panel"><h2>Prévia da operação</h2><div id="total" class="total"></div><div id="result" class="result" role="status">Nenhum comando processado.</div><p class="notice">Interpretador inicial por padrões de texto, não IA. A prévia não confirma cadastros, preço da fábrica, endereço ou prazo. Não existe botão de compra real nesta versão.</p></section></main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const example="Comprar na CIPLAN 760 sacos de CP II e 50 sacos de Extra Forte. Motorista Teste. Prazo 7/14/21. Venda 400 sacos de CP II para Cliente A a R$ 34,00. Venda 360 sacos de CP II para Cliente B a R$ 35,00. Venda 50 sacos de Extra Forte para Cliente C a R$ 30,00.";
+const money=n=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(n/100);
+function parse(input){
+ const text=input.trim().slice(0,8000), errors=[];
+ const supplier=text.match(/\b(?:comprar|pedido)\s+(?:na|no|da|do)\s+(CIPLAN|CSN|VOTORANTIM|NACIONAL|CAMPE[AÃ]O|LIZ)\b/i);
+ const driver=text.match(/\bmotorista\s+([^.;\n]+)/i);
+ const term=text.match(/\bprazo\s+([\d/]+|à vista|a vista)/i);
+ const firstSale=text.search(/\bvenda\b/i), buy=text.slice(0,firstSale<0?text.length:firstSale);
+ const items=[...buy.matchAll(/\b(\d{1,7})\s+sacos?\s+(?:de\s+)?(CP\s*II|CP\s*2|Extra\s+Forte|ARI)\b/gi)].map(m=>({q:Number(m[1]),p:product(m[2])}));
+ const sales=[...text.matchAll(/\bvenda\s+(\d{1,7})\s+sacos?\s+(?:de\s+)?(CP\s*II|CP\s*2|Extra\s+Forte|ARI)\s+para\s+([^.;\n]+?)\s+a\s+(?:R\$\s*)?(\d{1,6})(?:[,.](\d{1,2}))?(?=\s|[.;]|$)/gi)].map(m=>({q:Number(m[1]),p:product(m[2]),c:m[3].trim(),price:Number(m[4])*100+Number((m[5]||"").padEnd(2,"0"))}));
+ function product(v){return /^cp/i.test(v)?"CP II":/^extra/i.test(v)?"EXTRA FORTE":"ARI"}
+ if(!supplier)errors.push("Fornecedor não identificado.");
+ if(!items.length||items.some(x=>x.q<=0))errors.push("Confira os produtos e quantidades da compra.");
+ if(!term)errors.push("Prazo de compra não identificado.");
+ if((text.match(/\bvenda\b/gi)||[]).length!==sales.length)errors.push("Uma ou mais vendas não puderam ser interpretadas.");
+ if(sales.some(x=>x.q<=0||x.price<=0))errors.push("Confira os valores e quantidades de venda.");
+ const balance=new Map();for(const x of items)balance.set(x.p,(balance.get(x.p)||0)+x.q);
+ for(const x of sales)balance.set(x.p,(balance.get(x.p)||0)-x.q);
+ if([...balance.values()].some(n=>n<0))errors.push("Venda excede quantidade comprada.");
+ if(/galp[aã]o\s+caldas\s+novas/i.test(text)&&sales.length)errors.push("Galpão não aceita carga mista com clientes.");
+ const total=sales.reduce((n,x)=>n+x.q*x.price,0);
+ return {supplier:supplier?supplier[1].toUpperCase():"Não identificado",driver:driver?driver[1]:"A vincular",term:term?term[1]:"A informar",items,sales,balance,total,errors}
+}
+function render(){const r=parse(el("command").value);el("total").textContent="Faturamento previsto: "+money(r.total);el("result").textContent=["Comprador: Forte Atacarejo Ltda.","Fornecedor: "+r.supplier,"Motorista: "+r.driver,"Prazo: "+r.term,"","Compra:",...r.items.map(x=>x.q+" sacos · "+x.p),"","Vendas:",...r.sales.map(x=>x.c+" · "+x.q+" × "+x.p+" · "+money(x.price)+" = "+money(x.q*x.price)),"","Saldo:",...[...r.balance].map(([p,q])=>p+": "+q+" sacos"),"",...(r.errors.length?r.errors:["Prévia interpretada; conferência obrigatória."]),"Pendente: vínculo aos cadastros reais, expedição, frete, prazo e endereço por cliente."].join("\n")}
+el("sample").onclick=()=>{el("command").value=example;render()};
+el("preview").onclick=render;
+el("command").oninput=()=>{el("total").textContent="";el("result").textContent="Comando alterado. Gere uma nova prévia."};
+el("voice").onclick=async()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;const status=el("voiceStatus");if(!SR||typeof SR.available!=="function"){status.textContent="Ditado local não disponível neste navegador. Use o teclado ou digite.";return}try{const available=await SR.available({langs:["pt-BR"],processLocally:true});if(available!=="available"){status.textContent="Reconhecimento local em português não instalado ou indisponível. Nenhum áudio enviado.";return}const rec=new SR();if(!("processLocally" in rec))throw Error("local");rec.processLocally=true;rec.lang="pt-BR";rec.onresult=e=>{el("command").value+=(el("command").value?" ":"")+e.results[0][0].transcript;el("command").dispatchEvent(new Event("input"))};rec.onerror=()=>{status.textContent="Falha no ditado local."};rec.onend=()=>{el("voice").disabled=false};el("voice").disabled=true;status.textContent="Ouvindo localmente…";rec.start()}catch(e){el("voice").disabled=false;status.textContent="Ditado local indisponível. Nenhum envio ao servidor."}};
+const test=parse(example);if(test.total!==2770000||test.errors.length||[...test.balance.values()].some(n=>n!==0)){el("preview").disabled=true;el("sample").disabled=true;el("result").textContent="Falha no teste interno da prévia."}
+</script></body></html>
