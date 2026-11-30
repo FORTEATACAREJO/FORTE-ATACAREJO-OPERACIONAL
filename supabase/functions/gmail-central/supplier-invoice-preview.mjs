@@ -16,5 +16,13 @@ export function previewSupplierInvoice(sources,{number,issuer,buyer,products}){
   const p=found[0],existing=items.get(p.id)||{produtoId:p.id,produto:p.nome,marca:p.marca,qtd:0,totalFiscalCentavos:0};
   existing.qtd+=line.quantity;existing.totalFiscalCentavos+=Number(line.total_cents||0);items.set(p.id,existing);
  }
- return {status:unmatched.length||!items.size?'REVIEW':'FOUND',sourceId:src.id,dossierId:src.dossier_id,key:m.key,invoiceNumber:m.number,totalFiscalCentavos:m.total_cents,issuedAt:m.issued_at,items:[...items.values()],unmatched,installments:m.installments||[]};
+ return {status:unmatched.length||!items.size?'REVIEW':'FOUND',sourceId:src.id,dossierId:src.dossier_id,key:m.key,invoiceNumber:m.number,totalFiscalCentavos:m.total_cents,issuedAt:m.issued_at,items:[...items.values()],unmatched,installments:m.installments||[],vehiclePlate:/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(m.vehicle_plate||'')?m.vehicle_plate:'',issuerCity:m.issuer_city||'',issuerUf:m.issuer_uf||''};
+}
+
+// Evaluate only authorized issuer/buyer pairs, never choose among multiple identities.
+export function discoverSupplierInvoice(sources,pairs){
+ const candidates=(pairs||[]).map(pair=>({pair,preview:previewSupplierInvoice(sources,pair)})).filter(x=>x.preview.status!=='NOT_FOUND');
+ if(!candidates.length)return {status:'NOT_FOUND'};
+ if(candidates.length!==1||candidates[0].preview.status==='AMBIGUOUS')return {status:'AMBIGUOUS'};
+ const {pair,preview}=candidates[0];return {...preview,fornecedorId:pair.fornecedorId,unidadeId:pair.unidadeId};
 }
