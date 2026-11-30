@@ -129,7 +129,7 @@ function DriverChange({carga,options=[],onSave,busy}){
  </div>}</div>;
 }
 
-export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onSendInternalDossier,onInternalRecipients,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,onAttachClientBoletos,onSyncSupplierDocs,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onSendInternalDossier,onInternalRecipients,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>(data.cargas||[]).filter(x=>x?.id).slice().reverse(),[data.cargas]);
  const [selection,setSelection]=useState(initialCargaId);
  const [loadView,setLoadView]=useState(null);
@@ -215,7 +215,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <Field label="Pagamento do fornecedor" value={order?.pagamento||c.condicaoFornecedor||'Não registrado'}/>
    <Field label="Vencimentos previstos" value={paymentScheduleText(order||c)||'Não registrados'}/>
    <Field label="Expedição (origem da carga)" value={c.localCarregamento||c.origem}/>
-   <Field label="Destino" value={c.destino}/>
+   <Field label="Unidade compradora" value={order?.unidade||c.unidade}/>
    <h4>Produtos comprados</h4>
    {items.map((item,i)=><div className="ft-line" key={item.produtoId||i}><span>{text(item.produto)}</span><b>{number(item.qtd)} sacos</b></div>)}
    {!items.length&&<p className="ft-hint">Nenhum produto na carga.</p>}
@@ -245,21 +245,24 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <p className="ft-hint">Dados de Pix permanecem protegidos no FORTE FRETE e não são exibidos nesta consulta inicial.</p>
   </Panel>
 
-  <Panel title="3. Clientes vinculados" aside={<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Nova venda</button>}>
-   {onLinkSale&&<div className="ft-client"><label>Vincular venda à OS<select aria-label="Vincular venda à OS" value={saleToLink} onChange={e=>setSaleToLink(e.target.value)}><option value="">Selecione uma venda disponível</option>{availableSales.filter(g=>g.rows.every(v=>!v.cargaId||v.cargaId===c.id)&&!g.rows.some(v=>(c.vendaIds||[]).includes(v.id)||v.cargaId===c.id)).map(g=><option key={g.id} value={g.id}>{g.numero} · {g.cliente}</option>)}</select></label><button type="button" className="ft-outline" disabled={!saleToLink||busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={async()=>{try{await onLinkSale(c.id,saleToLink);setSaleToLink('');}catch{}}}>Vincular venda selecionada</button></div>}
+  <Panel title="3. Distribuição da carga" aside={!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Nova venda</button>}>
+   <Field label="Destinação exclusiva" value={c.destinoTipo==='GALPÃO'&&c.destinacaoExclusiva?'Galpão de Caldas Novas — 100%':c.destinoTipo==='VENDA DIRETA'?'Venda direta aos clientes':'A definir / conferir'}/>
+   {onSetDestination&&<div className="ow-actions"><button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||!!c.estoqueConsolidado||!!c.ordemMotoristaEnviada||!!c.fretePublicadaId||clients.length>0} onClick={()=>{if(confirm('Destinar 100% desta carga ao Galpão de Caldas Novas, sem clientes?'))onSetDestination(c.id,'GALPÃO').catch(()=>{});}}>Galpão de Caldas Novas — 100%</button><button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||!!c.estoqueConsolidado||!!c.ordemMotoristaEnviada||!!c.fretePublicadaId} onClick={()=>onSetDestination(c.id,'VENDA DIRETA').catch(()=>{})}>Venda direta — clientes</button></div>}
+   {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&<div className="ft-client"><b>Recebimento integral no galpão</b>{items.map((i,n)=><Field key={i.produtoId||n} label={i.produto} value={number(i.qtd)+' sacos'}/>)}<p>{c.estoqueConsolidado?'Entrada integral registrada no FORTE OP.':'Importar para o estoque do FORTE OP?'}</p>{onWarehouseReceipt&&!c.estoqueConsolidado&&<div className="ow-actions"><button type="button" className="ft-primary" disabled={busy} onClick={()=>{if(confirm('Confirma recebimento físico integral de todos os produtos da NF conciliada no galpão?'))onWarehouseReceipt(c.id,true).catch(()=>{});}}>Sim — importar 100%</button><button type="button" className="ft-outline" disabled={busy} onClick={()=>onWarehouseReceipt(c.id,false).catch(()=>{})}>Não — sem entrada</button></div>}{c.recebimentoGalpao?.importar===false&&<small>Importação não confirmada.</small>}</div>}
+   {onLinkSale&&!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<div className="ft-client"><label>Vincular venda à OS<select aria-label="Vincular venda à OS" value={saleToLink} onChange={e=>setSaleToLink(e.target.value)}><option value="">Selecione uma venda disponível</option>{availableSales.filter(g=>g.rows.every(v=>!v.cargaId||v.cargaId===c.id)&&!g.rows.some(v=>(c.vendaIds||[]).includes(v.id)||v.cargaId===c.id)).map(g=><option key={g.id} value={g.id}>{g.numero} · {g.cliente}</option>)}</select></label><button type="button" className="ft-outline" disabled={!saleToLink||busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={async()=>{try{await onLinkSale(c.id,saleToLink);setSaleToLink('');}catch{}}}>Vincular venda selecionada</button></div>}
    {clients.length?clients.map(client=><div className="ft-client" key={client.id}>
     <div className="ft-client-name"><b>{client.nome}</b><small>{[client.cidade,client.uf].filter(Boolean).join(' / ')||'Cidade não cadastrada'}</small></div>
     {client.items.map((item,i)=><div className="ft-client-item" key={item.id||i}><div><span>{text(item.produto)}</span><small>{text(item.condicaoPagamento)}</small>{item.ordemCompraCliente&&<small>OC do cliente: {item.ordemCompraCliente}{item.itemOrdemCompraCliente!=null?' · item '+item.itemOrdemCompraCliente:''}</small>}</div><div className="ft-right"><b>{number(item.qtd)} sacos</b><small>{item.precoUnitario==null?'Preço não informado':money(item.precoUnitario)+' / un.'}</small></div></div>)}
     {onUnlinkSale&&client.salesGroups.map(g=><div key={g.id} className="ow-actions"><button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={async()=>{if(!confirm('Desvincular a venda '+g.numero+' desta OS? A venda será preservada e voltará a ficar disponível para outra carga.'))return;const motivo=prompt('Motivo da desvinculação:');if(!motivo||motivo.trim().length<5)return;try{await onUnlinkSale(c.id,g.id,motivo.trim());}catch{}}}>Desvincular venda — {g.numero}</button></div>)}
     {client.documents.length>0&&<small className="ft-hint">{client.documents.length} documento(s) vinculado(s)</small>}
-   </div>):<p className="ft-hint">Ainda não há clientes atribuídos a esta carga.</p>}
+   </div>):!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<p className="ft-hint">Ainda não há clientes atribuídos a esta carga.</p>}
   </Panel>
 
   <Panel title="4. Conciliação e faturamento — Juliana" aside={<Pill tone={statusTone}>{r.status}</Pill>}>
    <h4>Conciliação por produto</h4>
    <div className="ft-numbers">
     <div><small>Comprado</small><strong>{number(r.comprado)}</strong></div>
-    <div><small>Vendido</small><strong>{number(r.distribuido)}</strong></div>
+    <div><small>{c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'?'Destinado ao galpão':'Vendido'}</small><strong>{number(r.distribuido)}</strong></div>
     <div><small>Saldo</small><strong>{number(r.saldo)}</strong></div>
    </div>
    {r.details.map(item=><div className="ft-line" key={item.produtoId}><span>{item.produto}</span><b>{number(item.comprado)} / {number(item.distribuido)} • saldo {number(item.saldo)}</b></div>)}
