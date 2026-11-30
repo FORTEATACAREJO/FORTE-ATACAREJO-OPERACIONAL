@@ -5,16 +5,29 @@ const key=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpp
 const unit=v=>['SC','SACO','SACOS'].includes(key(v))?'SC':key(v);
 export function supplierInvoiceReferences(number){
  const original=String(number??'').trim();
- if(!/^[A-Za-z0-9][A-Za-z0-9 .\/-]{1,39}$/.test(original))throw Error('Informe o número oficial do pedido.');
- const protocol=ref(original).match(/^SO(\d{8})$/);
- return protocol?[original,protocol[1]]:[original];
+ if(!/^[A-Za-z0-9][A-Za-z0-9 .\/-]{1,39}$/.test(original)||/^SO\d+$/i.test(original))throw Error('Informe o número do pedido do fornecedor. Na CIPLAN, use a Ordem SAP.');
+ const short=/^0+\d+$/.test(original)?original.replace(/^0+(?=\d)/,''):original;
+ return [...new Set([original,short])];
 }
-export function supplierInvoiceReferenceFilter(number){
- return supplierInvoiceReferences(number).map(value=>'metadata.cs.'+JSON.stringify({supplier_order_references:[value]})).join(',');
+export async function loadSupplierInvoiceSources(db,empresa,number){
+ const [original,short=original]=supplierInvoiceReferences(number);
+ const sources=()=>db.from('gmail_hub_sources').select('id,dossier_id,kind,allowed,metadata').eq('empresa_id',empresa).eq('allowed',true);
+ const [direct,danfe]=await Promise.all([
+  sources().eq('kind','XML_NFE').contains('metadata',{supplier_order_references:[original]}).limit(100),
+  sources().eq('kind','DANFE').contains('metadata',{ciplan_sap_order:short}).limit(100)
+ ]);
+ if(direct.error||danfe.error)throw Error('Consulta fiscal indisponível.');
+ const eligible=danfe.data.filter(d=>d.dossier_id&&/^\d{44}$/.test(d.metadata?.key||''));
+ const keys=[...new Set(eligible.map(d=>d.metadata.key))];
+ if(!keys.length)return direct.data;
+ const linked=await sources().eq('kind','XML_NFE').in('metadata->>key',keys).limit(100);
+ if(linked.error)throw Error('Consulta fiscal indisponível.');
+ const withEvidence=linked.data.filter(s=>eligible.some(d=>d.dossier_id===s.dossier_id&&d.metadata.key===s.metadata.key)).map(s=>({...s,metadata:{...s.metadata,ciplan_sap_confirmed:original}}));
+ return [...direct.data,...withEvidence];
 }
 export function previewSupplierInvoice(sources,{number,issuer,buyer,products}){
  const invalid=/^(CHAVE_INVALIDA|CNPJ_INVALIDO|CNPJ_DESTINATARIO_NAO_CADASTRADO|IDENTIDADE_XML_DIVERGENTE|PROTOCOLO_AUTORIZACAO_DIVERGENTE|PRODUTOS_QUANTIDADES_OU_CODIGOS_INVALIDOS|VALORES_PRODUTOS_DIVERGENTES|DUPLICATAS_DIVERGENTES)$/;
- const matches=(sources||[]).filter(s=>{const m=s.metadata||{},refs=[...new Set((m.supplier_order_references||[]).map(ref).filter(Boolean))];return s.allowed===true&&s.kind==='XML_NFE'&&s.dossier_id&&/^\d{44}$/.test(m.key||'')&&m.protocol?.status==='100'&&digits(issuer).length===14&&digits(buyer).length===14&&digits(m.issuer_cnpj)===digits(issuer)&&digits(m.recipient_cnpj)===digits(buyer)&&refs.length===1&&(refs[0]===ref(number)||(/CIPLAN/.test(key(m.issuer_name))&&supplierInvoiceReferences(number).slice(1).includes(refs[0])))&&!(m.customer_order_references||[]).length&&!(m.issues||[]).some(x=>invalid.test(x));});
+ const matches=(sources||[]).filter(s=>{const m=s.metadata||{},refs=[...new Set((m.supplier_order_references||[]).map(ref).filter(Boolean))];return s.allowed===true&&s.kind==='XML_NFE'&&s.dossier_id&&/^\d{44}$/.test(m.key||'')&&m.protocol?.status==='100'&&digits(issuer).length===14&&digits(buyer).length===14&&digits(m.issuer_cnpj)===digits(issuer)&&digits(m.recipient_cnpj)===digits(buyer)&&refs.length===1&&(/CIPLAN/.test(key(m.issuer_name))?m.ciplan_sap_confirmed===String(number).trim():refs[0]===ref(number))&&!(m.customer_order_references||[]).length&&!(m.issues||[]).some(x=>invalid.test(x));});
  const unique=[...new Map(matches.map(s=>[s.metadata.key,s])).values()];
  if(!unique.length)return {status:'NOT_FOUND'};
  if(unique.length!==1)return {status:'AMBIGUOUS',count:unique.length};
@@ -25,7 +38,7 @@ export function previewSupplierInvoice(sources,{number,issuer,buyer,products}){
   const p=found[0],existing=items.get(p.id)||{produtoId:p.id,produto:p.nome,marca:p.marca,qtd:0,totalFiscalCentavos:0};
   existing.qtd+=line.quantity;existing.totalFiscalCentavos+=Number(line.total_cents||0);items.set(p.id,existing);
  }
- return {status:unmatched.length||!items.size?'REVIEW':'FOUND',supplierOrderNumber:m.supplier_order_references[0],sourceId:src.id,dossierId:src.dossier_id,key:m.key,invoiceNumber:m.number,totalFiscalCentavos:m.total_cents,issuedAt:m.issued_at,items:[...items.values()],unmatched,installments:m.installments||[],vehiclePlate:/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(m.vehicle_plate||'')?m.vehicle_plate:'',issuerCity:m.issuer_city||'',issuerUf:m.issuer_uf||''};
+ return {status:unmatched.length||!items.size?'REVIEW':'FOUND',supplierOrderNumber:String(number).trim(),sourceId:src.id,dossierId:src.dossier_id,key:m.key,invoiceNumber:m.number,totalFiscalCentavos:m.total_cents,issuedAt:m.issued_at,items:[...items.values()],unmatched,installments:m.installments||[],vehiclePlate:/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(m.vehicle_plate||'')?m.vehicle_plate:'',issuerCity:m.issuer_city||'',issuerUf:m.issuer_uf||''};
 }
 
 // Evaluate only authorized issuer/buyer pairs, never choose among multiple identities.
