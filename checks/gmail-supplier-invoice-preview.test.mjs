@@ -10,10 +10,9 @@ test('múltiplas notas diferentes não são tratadas como uma única carga',()=>
 test('descobre comprador e fornecedor somente quando a identidade é única',()=>{const pair={...criteria,fornecedorId:'f',unidadeId:'u'};const result=discoverSupplierInvoice([xml],[pair,{...pair,buyer:'49832961000151',unidadeId:'other'}]);assert.equal(result.fornecedorId,'f');assert.equal(result.unidadeId,'u');assert.equal(discoverSupplierInvoice([xml],[pair,{...pair,unidadeId:'duplicated'}]).status,'AMBIGUOUS');assert.equal(discoverSupplierInvoice([xml],[{...pair,number:'wrong'}]).status,'NOT_FOUND');});
 test('placa do XML é retornada somente no formato válido',()=>{assert.equal(previewSupplierInvoice([{...xml,metadata:{...xml.metadata,vehicle_plate:'ABC1D23'}}],criteria).vehiclePlate,'ABC1D23');assert.equal(previewSupplierInvoice([{...xml,metadata:{...xml.metadata,vehicle_plate:'INVALID'}}],criteria).vehiclePlate,'');});
 
-test('protocolo SO da CIPLAN usa o pedido oficial do XML preservando a verificação do emitente',()=>{
- const source={...xml,metadata:{...xml.metadata,issuer_name:'CIPLAN CIMENTO PLANALTO',supplier_order_references:['41561918']}};
- const result=previewSupplierInvoice([source],{...criteria,number:'SO41561918'});
- assert.equal(result.status,'FOUND');
- assert.equal(result.supplierOrderNumber,'41561918');
- assert.equal(previewSupplierInvoice([{...source,metadata:{...source.metadata,issuer_name:'Outro fornecedor'}}],{...criteria,number:'SO41561918'}).status,'NOT_FOUND');
+test('CIPLAN usa apenas a Ordem SAP comprovada',()=>{
+ const source={...xml,metadata:{...xml.metadata,issuer_name:'CIPLAN CIMENTO PLANALTO',supplier_order_references:['41561918'],ciplan_sap_confirmed:'0006020972'}};
+ assert.equal(previewSupplierInvoice([source],criteria).status,'FOUND');
+ assert.equal(previewSupplierInvoice([source],{...criteria,number:'SO41561918'}).status,'NOT_FOUND');
+ assert.equal(previewSupplierInvoice([source],{...criteria,number:'41561918'}).status,'NOT_FOUND');
 });
