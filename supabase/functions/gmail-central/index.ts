@@ -9,7 +9,8 @@ import {getDocumentProxy,extractText} from 'npm:unpdf@1.8.1';
 import {parseNfe,parsePdfText,supplierDecision,matchDossier,validatePush,pushReady,validCnpj} from './intake.mjs';
 import {CENTRAL_EMAIL,partsOf,decodeBytes,describeDocument,historyMessages} from './domain.mjs';
 import {parseCiplan,safeCandidates} from './supplier-confirmation.mjs';
-import {applyWorkflow} from '../orders-workflow/domain.mjs';
+import {applyWorkflow,supplierProducts} from '../orders-workflow/domain.mjs';
+import {previewSupplierInvoice} from './supplier-invoice-preview.mjs';
 import {supplierConfirmationChannel} from '../orders-workflow/communications.mjs';
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
 const env=(s:string)=>Deno.env.get(s)||'',url=env('SUPABASE_URL'),callback=url+'/functions/v1/gmail-central/callback',pushURL=url+'/functions/v1/gmail-central/push';
@@ -158,6 +159,24 @@ Deno.serve(async req=>{
   const saved=await db.rpc('fc_gravar_workflow',{p_empresa:empresa,p_actor:actor,p_versao:row.versao,p_estado:out.state});
   if(saved.error||saved.data!==row.versao+1)return reply({error:'Dados alterados durante a consulta. Atualize e pesquise novamente.'},409);
   return reply({ok:true,numero:match.numero,...out.result});
+ }
+ if(body.action==='PREVIEW_SUPPLIER_INVOICE'){
+  if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Consulta restrita à administração de Vendas.'},403);
+  const scoped=createClient(url,env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:auth}}});
+  const permission=await scoped.rpc('fc_operacao_autorizada');if(permission.error||permission.data!==true)return reply({error:'Acesso operacional não autorizado.'},403);
+  const state=ok(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
+  const number=String(body.numeroPedidoFornecedor||'').trim();if(!/^[A-Za-z0-9][A-Za-z0-9 .\/-]{1,39}$/.test(number))throw Error('Informe o número oficial do pedido.');
+  const supplier=(state.fornecedores||[]).find((f:any)=>f.id===body.fornecedorId&&f.ativo!==false),unit=(state.unidades||[]).find((u:any)=>u.id===body.unidadeId);
+  if(!supplier||!unit)throw Error('Selecione o fornecedor e a unidade compradora antes de buscar.');
+  const issuer=String(supplier.cnpj||'').replace(/\D/g,''),buyer=String(unit.cnpj||'').replace(/\D/g,'');if(!validCnpj(issuer)||!validCnpj(buyer))throw Error('Confira o CNPJ do fornecedor e da unidade compradora.');
+  const criteria={number,issuer,buyer,products:supplierProducts(state,supplier.id)};
+  const read=async()=>previewSupplierInvoice(ok(await db.from('gmail_hub_sources').select('id,dossier_id,kind,allowed,metadata').eq('empresa_id',empresa).eq('kind','XML_NFE').eq('allowed',true).contains('metadata',{supplier_order_references:[number]}).limit(100)),criteria);
+  const rules=ok(await db.from('gmail_hub_supplier_rules').select('*').eq('empresa_id',empresa).eq('cnpj',issuer).eq('active',true));
+  const queries=orderDocumentQueries({references:[number],senders:rules.flatMap((r:any)=>r.senders||[]),domains:rules.flatMap((r:any)=>r.domains||[]),createdAt:new Date(Date.now()-30*86400000).toISOString()});
+  const result=await worker({empresa,queries});if(result.busy)return reply({error:'Central Gmail ocupada. Tente novamente.'},409);if(result.pending)return reply({error:'Autorize a conta Google da central Gmail antes de consultar.'},400);
+  const preview=await read();
+  const documents=preview.dossierId?ok(await db.from('gmail_hub_sources').select('id,filename,kind,metadata').eq('empresa_id',empresa).eq('allowed',true).eq('dossier_id',preview.dossierId).in('kind',['XML_NFE','DANFE','BOLETO']).limit(100)).filter((d:any)=>d.kind==='XML_NFE'?d.id===preview.sourceId:d.kind==='DANFE'?d.metadata?.key===preview.key:d.metadata?.valid===true&&String(d.metadata?.payer_cnpj)===buyer&&preview.installments?.some((i:any)=>i.due===d.metadata?.due&&i.amount_cents===d.metadata?.amount_cents)).map((d:any)=>({kind:d.kind,filename:d.filename})):[];
+  return reply({...preview,documents,incomplete:!!result.incomplete});
  }
  if(body.action==='IMPORT_ORDER_DOCUMENTS'){
   if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Importação restrita à administração de Vendas.'},403);
