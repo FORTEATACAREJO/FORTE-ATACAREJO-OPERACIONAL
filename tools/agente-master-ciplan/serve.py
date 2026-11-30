@@ -21,8 +21,20 @@ def vault_status():
             with connection.cursor() as cursor:
                 cursor.execute("select nullif(btrim(private.fc_agente_ciplan_credencial()), '') is not null")
                 return 'CREDENCIAL_DISPONIVEL' if cursor.fetchone()[0] else 'CREDENCIAL_INDISPONIVEL'
-    except (KeyError, psycopg.Error):
-        return 'FALHA_COFRE'
+    except KeyError:
+        return 'FALHA_COFRE_CONFIGURACAO'
+    except psycopg.Error as exc:
+        # Never emit connection strings, exception messages or credentials.
+        state = exc.sqlstate or ''
+        if state in ('28P01', '28000'):
+            return 'FALHA_COFRE_AUTENTICACAO'
+        if state == '42501':
+            return 'FALHA_COFRE_PERMISSAO'
+        if state in ('42883', '3F000'):
+            return 'FALHA_COFRE_FUNCAO'
+        if state == '3D000':
+            return 'FALHA_COFRE_BANCO'
+        return 'FALHA_COFRE_CONEXAO_OU_TLS'
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -40,7 +52,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-if __name__ == '__main__':
+def run_preflight():
     print(json.dumps({'fornecedor': 'ciplan', 'etapa': 'cofre', 'status': vault_status()}), flush=True)
     for supplier, login in [('ciplan', False), ('votorantim', False), ('votorantim', True)]:
         try:
@@ -48,4 +60,8 @@ if __name__ == '__main__':
         except Exception as exc:
             result = failure(exc)
         print(json.dumps({'fornecedor': supplier, 'etapa': 'login' if login else 'portal', **result}), flush=True)
-    HTTPServer(('0.0.0.0', int(os.environ.get('PORT', '10000'))), Handler).serve_forever()
+if __name__ == '__main__':
+    from threading import Thread
+    server = HTTPServer(('0.0.0.0', int(os.environ.get('PORT', '10000'))), Handler)
+    Thread(target=run_preflight, daemon=True).start()
+    server.serve_forever()
