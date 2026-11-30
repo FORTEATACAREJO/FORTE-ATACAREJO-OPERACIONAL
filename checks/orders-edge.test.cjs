@@ -10,3 +10,18 @@ test('verified operation saves with a version predicate after independent author
 
 test('payment report without explicit permission returns no private details and writes nothing',async()=>{const f=fixture({p:{...profile,perfil:'VENDEDOR_INTERNO',permissoes:{vendas:true}}});const out=await f.call({action:'DRIVER_REPORT_DETAILS',cargaId:'load'});assert.equal(out.status,200);assert.equal(out.data.allowDriverPayment,false);assert.equal(out.data.payment,undefined);assert.equal(f.writes,0);});
 test('invalid loading cannot publish to Frete or perform external calls',async()=>{const f=fixture();const out=await f.call({action:'PUBLISH_FRETE',cargaId:'missing'});assert.equal(out.status,400);assert.match(out.data.error,/inválida/);assert.equal(f.writes,0);});
+
+test('Pedidos FT e FORTE OP compartilham importação Gmail e sincronização antes de navegar ao dossiê',async()=>{
+ const jsx=fs.readFileSync('apps/web/src/OrdersWorkspace.jsx','utf8');
+ const match=jsx.match(/const syncSupplierDocs=(async id=>[^\n]+);\n/);
+ assert.ok(match,'rotina compartilhada ausente');
+ const calls=[];let refreshes=0;
+ const fn=vm.runInNewContext('('+match[1]+')',{supabase:{functions:{invoke:async(name,{body})=>{calls.push([name,body.action,body.cargaId]);return {data:name==='gmail-central'?{found:2,incomplete:true}:{count:2}}}}},onRefresh:async()=>{refreshes++},Error});
+ const out=await fn('carga-1');assert.equal(out.count,2);assert.equal(out.found,2);assert.equal(out.incomplete,true);assert.equal(refreshes,1);
+ assert.deepEqual(calls,[['gmail-central','IMPORT_ORDER_DOCUMENTS','carga-1'],['orders-workflow','SUPPLIER_DOCS_SYNC','carga-1']]);
+ const save=jsx.slice(jsx.indexOf('const importDocs=!!supplier.gmailInvoiceSourceId'),jsx.indexOf(">{supplier.id?'Salvar edição do pedido'"));
+ assert.ok(save.indexOf('await syncSupplierDocs(out.cargaId)')>=0);
+ assert.ok(save.indexOf('await syncSupplierDocs(out.cargaId)')<save.indexOf('returnToDossier(1)'));
+ assert.ok(save.indexOf('setError(syncError)')>save.indexOf('returnToDossier(1)'));
+ assert.match(jsx,/onSyncSupplierDocs=\{supabase\?syncSupplierDocs:undefined\}/);
+});
