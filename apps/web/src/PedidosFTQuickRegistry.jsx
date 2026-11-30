@@ -12,7 +12,7 @@ import {customerDisplayName,customerMatches} from './customer-search.mjs';
 const fields={
  fornecedores:[
   ['nome','Fornecedor / marca'],['razaoSocial','Razão social'],['cnpj','CNPJ'],['inscricaoEstadual','Inscrição estadual'],
-  ['emailPedidos','E-mail para pedidos','email'],['whatsapp','WhatsApp'],['telefone','Telefone'],
+  ['portalPedidosUrl','Endereço HTTPS do portal de pedidos','url'],['emailPedidos','E-mail para pedidos','email'],['whatsapp','WhatsApp'],['telefone','Telefone'],
   ['emailPallets','E-mail para liberação de paletes','email'],
   ['enderecoFiscal','Endereço fiscal'],['emailFiscal','E-mail fiscal','email'],['observacoesFiscais','Observações fiscais']
  ],
