@@ -14,3 +14,28 @@ test('dossiê interno detalha preços históricos, exclui vendas canceladas e n�
  for(const expected of ['ITEM-COMPRA','12,3456','123,46','CLIENTE-TESTE','ITEM-VENDA','25,67','256,70','ITEM-SEM-CUSTO','ITEM-SEM-PRECO','Pendente','14 dias'])assert(out.includes(expected),expected);
  for(const excluded of ['CANCELADO-TESTE','OUTRA-CARGA-TESTE'])assert(!out.includes(excluded),excluded);
 });
+
+test('dossiê imprime pedido oficial, produtos separados e apenas dados vinculados à carga',()=>{
+ const carga={id:'c',codigo:'FC-000001',compraFornecedorId:'o',modalidadeFrete:'CIF',vendaIds:['v1','v2','v3']};
+ const data={
+  cargas:[carga],
+  comprasFornecedor:[{...order,cargaId:'c'}],
+  clientes:[{id:'cliente',nome:'Cliente teste'}],
+  vendas:[
+   {id:'v1',cargaId:'c',clienteId:'cliente',produtoId:'p1',produto:'Cimento de teste',qtd:1},
+   {id:'v2',cargaId:'c',clienteId:'cliente',produtoId:'p2',produto:'Argamassa de teste',qtd:2},
+   {id:'v3',cargaId:'outra',clienteId:'cliente',produtoId:'p3',produto:'VENDA DE OUTRA CARGA',qtd:1}
+  ],
+  documentos:[
+   {cargaId:'c',compraFornecedorId:'o',categoria:'PDF NF',filename:'incluir.pdf'},
+   {cargaId:'c',compraFornecedorId:'outro',categoria:'PDF NF',filename:'nao-incluir.pdf'}
+  ]
+ };
+ const output=loadReport(data,carga).output();
+ assert.match(output,/PEDIDO OFICIAL DO FORNECEDOR/);
+ assert.match(output,/OFICIAL-987/);
+ assert.match(output,/Cimento de teste/);
+ assert.match(output,/Argamassa de teste/);
+ assert.match(output,/incluir\.pdf/);
+ assert.doesNotMatch(output,/nao-incluir\.pdf|VENDA DE OUTRA CARGA/);
+});
