@@ -25,6 +25,16 @@ export async function loadSupplierInvoiceSources(db,empresa,number){
  const withEvidence=linked.data.filter(s=>eligible.some(d=>d.dossier_id===s.dossier_id&&d.metadata.key===s.metadata.key)).map(s=>({...s,metadata:{...s.metadata,ciplan_sap_confirmed:original,vehicle_plate:s.metadata.vehicle_plate||eligible.find(d=>d.dossier_id===s.dossier_id&&d.metadata.key===s.metadata.key)?.metadata.vehicle_plate}}));
  return [...direct.data,...withEvidence];
 }
+export function invoiceLineCost(line){
+ const taxes=line.taxes||{};
+ const icms=Object.values(taxes.ICMS||{});
+ const cent=value=>Math.round(Number(value??0)*100);
+ const amounts=[line.total_cents,line.freight_cents,line.insurance_cents,line.other_cents,line.returned_ipi_cents,-line.discount_cents,
+  cent(taxes.IPI?.IPITrib?.vIPI),cent(taxes.II?.vII),
+  ...icms.flatMap(t=>[cent(t.vICMSST),cent(t.vFCPST),t.indDeduzDeson==='0'?0:-cent(t.vICMSDeson)])];
+ return amounts.every(Number.isSafeInteger)?amounts.reduce((a,b)=>a+b,0):null;
+}
+
 export function previewSupplierInvoice(sources,{number,issuer,buyer,products}){
  const invalid=/^(CHAVE_INVALIDA|CNPJ_INVALIDO|CNPJ_DESTINATARIO_NAO_CADASTRADO|IDENTIDADE_XML_DIVERGENTE|PROTOCOLO_AUTORIZACAO_DIVERGENTE|PRODUTOS_QUANTIDADES_OU_CODIGOS_INVALIDOS|VALORES_PRODUTOS_DIVERGENTES|DUPLICATAS_DIVERGENTES)$/;
  const matches=(sources||[]).filter(s=>{const m=s.metadata||{},refs=[...new Set((m.supplier_order_references||[]).map(ref).filter(Boolean))];return s.allowed===true&&s.kind==='XML_NFE'&&s.dossier_id&&/^\d{44}$/.test(m.key||'')&&m.protocol?.status==='100'&&digits(issuer).length===14&&digits(buyer).length===14&&digits(m.issuer_cnpj)===digits(issuer)&&digits(m.recipient_cnpj)===digits(buyer)&&refs.length===1&&(/CIPLAN/.test(key(m.issuer_name))?m.ciplan_sap_confirmed===String(number).trim():refs[0]===ref(number))&&!(m.customer_order_references||[]).length&&!(m.issues||[]).some(x=>invalid.test(x));});
@@ -32,13 +42,15 @@ export function previewSupplierInvoice(sources,{number,issuer,buyer,products}){
  if(!unique.length)return {status:'NOT_FOUND'};
  if(unique.length!==1)return {status:'AMBIGUOUS',count:unique.length};
  const src=unique[0],m=src.metadata,items=new Map(),unmatched=[];
- for(const line of m.items||[]){
+ const costs=(m.items||[]).map(invoiceLineCost);
+ const costMismatch=!costs.length||costs.some(c=>c===null||c<0)||costs.reduce((a,b)=>a+b,0)!==m.total_cents;
+ for(const [index,line] of (m.items||[]).entries()){
   const found=(products||[]).filter(p=>[p.nome,p.nomeExatoContador].map(key).filter(Boolean).includes(key(line.description))&&unit(p.unidadeMedida||p.unidade||'sacos')===unit(line.unit));
   if(found.length!==1||!Number.isSafeInteger(line.quantity)||line.quantity<=0){unmatched.push({description:line.description,quantity:line.quantity});continue;}
   const p=found[0],existing=items.get(p.id)||{produtoId:p.id,produto:p.nome,marca:p.marca,qtd:0,totalFiscalCentavos:0};
-  existing.qtd+=line.quantity;existing.totalFiscalCentavos+=Number(line.total_cents||0);items.set(p.id,existing);
+  existing.qtd+=line.quantity;existing.totalFiscalCentavos+=costs[index]??0;items.set(p.id,existing);
  }
- return {status:unmatched.length||!items.size?'REVIEW':'FOUND',supplierOrderNumber:String(number).trim(),sourceId:src.id,dossierId:src.dossier_id,key:m.key,invoiceNumber:m.number,totalFiscalCentavos:m.total_cents,issuedAt:m.issued_at,items:[...items.values()].map(i=>({...i,custoUnitario:i.totalFiscalCentavos/100/i.qtd})),unmatched,installments:m.installments||[],vehiclePlate:/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(m.vehicle_plate||'')?m.vehicle_plate:'',issuerCity:m.issuer_city||'',issuerUf:m.issuer_uf||''};
+ return {status:costMismatch||unmatched.length||!items.size?'REVIEW':'FOUND',costMismatch,supplierOrderNumber:String(number).trim(),sourceId:src.id,dossierId:src.dossier_id,key:m.key,invoiceNumber:m.number,totalFiscalCentavos:m.total_cents,issuedAt:m.issued_at,items:[...items.values()].map(i=>({...i,custoUnitario:i.totalFiscalCentavos/100/i.qtd})),unmatched,installments:m.installments||[],vehiclePlate:/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(m.vehicle_plate||'')?m.vehicle_plate:'',issuerCity:m.issuer_city||'',issuerUf:m.issuer_uf||''};
 }
 
 // Evaluate only authorized issuer/buyer pairs, never choose among multiple identities.
