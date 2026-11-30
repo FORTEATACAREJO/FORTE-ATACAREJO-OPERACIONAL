@@ -18,6 +18,7 @@ PORTALS = {
     'ciplan': 'crm.ciplan.com.br',
     'votorantim': 'loja.juntossomosmais.com.br',
 }
+LOGIN_HOST = 'login.juntossomosmais.com.br'
 HOST = PORTALS['ciplan']
 URL = 'https://' + HOST + '/'
 
@@ -25,16 +26,18 @@ URL = 'https://' + HOST + '/'
 def allowed(url, supplier='ciplan'):
     try:
         p = urlsplit(url)
-        return (p.scheme == 'https' and p.hostname == PORTALS.get(supplier) and p.port in (None, 443)
+        return (p.scheme == 'https' and p.hostname in ({PORTALS[supplier], LOGIN_HOST} if supplier == 'votorantim' else {PORTALS.get(supplier)}) and p.port in (None, 443)
                 and p.username is None and p.password is None)
     except ValueError:
         return False
 
 
-def probe(fixture=False, supplier='ciplan'):
+def probe(fixture=False, supplier='ciplan', login=False):
     if supplier not in PORTALS:
         raise ProbeFailure('FORNECEDOR_NAO_CONFIGURADO')
-    url = 'https://' + PORTALS[supplier] + '/'
+    if login and supplier != 'votorantim':
+        raise ProbeFailure('LOGIN_NAO_CONFIGURADO')
+    url = 'https://' + (LOGIN_HOST if login else PORTALS[supplier]) + '/'
     with sync_playwright() as pw:
         options = {'headless': True}
         if os.getenv('CHROMIUM_EXECUTABLE'):
@@ -91,6 +94,9 @@ def self_test():
         assert result['campos_email'] == result['campos_senha'] == 1
         assert not result['login_validado'] and not result['compras_habilitadas']
     assert not allowed('https://' + PORTALS['votorantim'], 'ciplan')
+    assert allowed('https://' + LOGIN_HOST, 'votorantim')
+    assert not allowed('https://' + LOGIN_HOST, 'ciplan')
+    assert not allowed('https://' + LOGIN_HOST + '.evil.invalid', 'votorantim')
     return {'status': 'TESTES_OK', 'compras_habilitadas': False}
 
 
@@ -98,9 +104,10 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--supplier', choices=tuple(PORTALS), default='ciplan')
+    parser.add_argument('--login', action='store_true')
     args = parser.parse_args()
     try:
-        print(json.dumps(self_test() if args.self_test else probe(supplier=args.supplier)))
+        print(json.dumps(self_test() if args.self_test else probe(supplier=args.supplier, login=args.login)))
     except Exception as exc:
         print(json.dumps(failure(exc)))
         raise SystemExit(1)
