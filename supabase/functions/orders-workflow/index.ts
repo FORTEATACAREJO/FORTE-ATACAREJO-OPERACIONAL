@@ -78,8 +78,12 @@ Deno.serve(async(req)=>{
     if(!file.data?.storage_path||!file.data.hash||docs.concat(added).some(x=>x.gmailSourceId===source.id||x.hash===file.data.hash))continue;
     added.push({id:crypto.randomUUID(),cargaId:c.id,compraFornecedorId:o?.id||'',categoria:cat,tipo:cat,filename:source.filename,hash:file.data.hash,storageBucket:'forte-gmail-central',storagePath:file.data.storage_path,gmailSourceId:source.id,validationStatus:'RECEBIDO',identificacaoConfirmada:false,origem:'GMAIL — VÍNCULO AUTOMÁTICO',receivedAt:source.gmail_date||new Date().toISOString(),usuario:'GMAIL CENTRAL'});
    }
-   if(added.length){
-    let next=row.estado;
+   const supplier=(row.estado.fornecedores||[]).find(x=>x.id===(o?.fornecedorId||c.fornecedorId)),unit=(row.estado.unidades||[]).find(x=>x.id===c.unidadeId);
+   const preview=previewSupplierInvoice(invoices,{number:o?.numeroPedidoFornecedor||c.numeroPedidoFornecedor,issuer:o?.fornecedorSnapshot?.cnpj||supplier?.cnpj,buyer:o?.cnpjComprador||unit?.cnpj,products:supplierProducts(row.estado,c.fornecedorId)});
+   const newFiscal=preview.status==='FOUND'&&!c.nfPreenchimento&&(docs.concat(added).some(d=>d.cargaId===c.id&&d.gmailSourceId===preview.sourceId));
+   if(added.length||newFiscal){
+    let next=structuredClone(row.estado);
+    if(newFiscal){const fiscal={chave:preview.key,numero:preview.invoiceNumber,totalCentavos:preview.totalFiscalCentavos,emitidaEm:preview.issuedAt,sourceId:preview.sourceId,itens:preview.items,parcelas:preview.installments||[],conferenciaPendente:true};const current=next.cargas.find(x=>x.id===c.id);current.nfPreenchimento=fiscal;const purchase=(next.comprasFornecedor||[]).find(x=>x.id===o?.id);if(purchase)purchase.nfPreenchimento=structuredClone(fiscal);}
     // A reference read from a fully matched XML is eligible for the same
     // authoritative confirmation workflow used by manual and Gmail entry.
     const official=[...new Set(invoices.filter(x=>added.some(d=>d.gmailSourceId===x.id)).flatMap(x=>x.metadata?.supplier_order_references||[]).map(v=>String(v).trim()).filter(Boolean))];
