@@ -47,3 +47,37 @@ test('non-Master sessions never receive the vault toolbar button',async()=>{
   installVaultButton({client:{functions:{invoke:async()=>({error:new Error('Forbidden')})}},adminBox,onOpen(){}});
   await tick();assert.equal(adminBox.querySelector('button').hidden,true);
 });
+
+
+test('five supplier presets display protected records and fill only missing credentials',async()=>{
+  const dom=new JSDOM('<div id="host"></div>');globalThis.document=dom.window.document;
+  const host=document.querySelector('#host'),calls=[];
+  let entries=['ciplan','votorantim'].map((name,i)=>({id:String(i),provider:'other',reference:name+'_caldas_novas',label:name,version:1,archived:false}));
+  const client={functions:{invoke:async(_, {body})=>{calls.push(body);if(body.action==='SAVE')entries.push({id:'new',provider:body.provider,reference:body.reference,label:body.label,version:1,archived:false});return {data:body.action==='LIST'?{entries,audit:[]}:{saved:true}};}}};
+  await renderIntegrationVault({client,host,app:'vendas'});
+  const panel=host.querySelector('[data-vault-supplier-list]');
+  assert.equal(panel.querySelectorAll('article').length,5);
+  assert.equal(panel.querySelectorAll('button').length,3);
+  assert.equal(panel.querySelectorAll('[data-vault-supplier-select="0"],[data-vault-supplier-select="1"]').length,0);
+  const form=host.querySelector('form');
+  for(const [i,reference,label] of [[2,'csn_caldas_novas','CSN'],[3,'nacional_campeao_caldas_novas','NACIONAL / CAMPEÃO'],[4,'liz_caldas_novas','LIZ']]){
+    panel.querySelector('[data-vault-supplier-select="'+i+'"]').click();
+    assert.equal(form.elements.provider.value,'other');
+    assert.equal(form.elements.reference.value,reference);
+    assert.equal(form.elements.label.value,label+' — Caldas Novas/GO');
+    assert.equal(form.elements.secret.value,'');
+    assert.equal(form.checkValidity(),false);
+  }
+  assert.equal(calls.some(c=>c.action==='SAVE'),false);
+  panel.querySelector('[data-vault-supplier-select="2"]').click();
+  form.elements.secret.value='FIXTURE-ONLY';
+  await form.onsubmit({preventDefault(){}});
+  assert.equal(calls.find(c=>c.action==='SAVE').reference,'csn_caldas_novas');
+  assert.equal(calls.find(c=>c.action==='SAVE').version,0);
+  assert.equal(form.elements.secret.value,'');
+  assert.equal(panel.querySelectorAll('button').length,2);
+  assert.equal(panel.querySelector('[data-vault-supplier-select="2"]'),null);
+  host.querySelector('[data-vault-new]').click();
+  assert.equal(form.elements.reference.disabled,false);
+  assert.equal(form.elements.reference.value,'');
+});

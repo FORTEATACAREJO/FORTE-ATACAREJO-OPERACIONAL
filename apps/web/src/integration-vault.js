@@ -1,4 +1,11 @@
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const supplierPresets = Object.freeze([
+  {name:'CIPLAN',reference:'ciplan_caldas_novas'},
+  {name:'VOTORANTIM',reference:'votorantim_caldas_novas'},
+  {name:'CSN',reference:'csn_caldas_novas'},
+  {name:'NACIONAL / CAMPEÃO',reference:'nacional_campeao_caldas_novas'},
+  {name:'LIZ',reference:'liz_caldas_novas'}
+]);
 const providers = {whatsapp:'WhatsApp / Meta',gmail:'Gmail / Google',itau:'Itaú',fiscal:'Serviço fiscal',other:'Outro serviço'};
 
 export async function vaultCall(client, action, data = {}) {
@@ -37,6 +44,7 @@ export async function renderIntegrationVault({client, host, app, onClose}) {
   <h2>Cofre de integrações</h2><p>Administração exclusiva do Master · ${esc(app)}</p>
   <p class="vault-notice">Guarde tokens, chaves e senhas de serviços. Os valores ficam criptografados no servidor e não são exibidos após salvar. Este cofre pertence a este sistema. Credenciais já configuradas nas integrações continuam nos seus cofres atuais. Guardar aqui não ativa nem altera uma conexão automaticamente.</p>
   <p data-vault-status role="status" aria-live="polite">Conferindo acesso…</p><div data-vault-body hidden>
+  <div data-vault-supplier hidden class="vault-notice"><h3>Portais dos fornecedores — Caldas Novas/GO</h3><p>Escolha o fornecedor e informe somente a senha. A conexão ao portal será homologada separadamente.</p><div data-vault-supplier-list></div><div class="vault-actions"><button type="button" data-vault-new>OUTRA CREDENCIAL</button></div></div>
   <h3 data-vault-title>Adicionar credencial</h3><form data-vault-form autocomplete="off">
   <label>Integração<select name="provider">${Object.entries(providers).map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select></label>
   <label>Referência da credencial<input name="reference" required pattern="[a-z0-9][a-z0-9_-]{1,63}" minlength="2" maxlength="64" placeholder="Ex.: token_producao" autocapitalize="none" spellcheck="false"></label>
@@ -50,7 +58,21 @@ export async function renderIntegrationVault({client, host, app, onClose}) {
   const output = host.querySelector('[data-vault-status]');
   const body = host.querySelector('[data-vault-body]');
   let entries = [], editing = null, busy = false, closed = false;
+  const supplierPanel = host.querySelector('[data-vault-supplier]');
+  const isOperational = app === 'vendas';
   const clear = () => { form.reset(); editing = null; form.elements.provider.disabled = false; form.elements.reference.disabled = false; host.querySelector('[data-vault-title]').textContent = 'Adicionar credencial'; host.querySelector('[data-vault-cancel]').hidden = true; };
+  const prefillSupplier = preset => {
+    if (!isOperational || entries.some(entry => entry.provider === 'other' && entry.reference === preset.reference)) return;
+    clear();
+    form.elements.provider.value = 'other';
+    form.elements.reference.value = preset.reference;
+    form.elements.label.value = preset.name + ' — Caldas Novas/GO';
+    form.elements.provider.disabled = true;
+    form.elements.reference.disabled = true;
+    host.querySelector('[data-vault-title]').textContent = 'Configurar ' + preset.name + ' — informe a senha';
+    form.elements.secret.focus();
+  };
+  host.querySelector('[data-vault-new]').onclick = clear;
   const close = () => { closed = true; form.elements.secret.value = ''; host.innerHTML = ''; onClose?.(); };
   host.querySelector('[data-vault-close]').onclick = close;
   host.querySelector('[data-vault-cancel]').onclick = clear;
@@ -60,6 +82,15 @@ export async function renderIntegrationVault({client, host, app, onClose}) {
     if (closed || !host.isConnected) return;
     entries = result.entries || [];
     body.hidden = false;
+    supplierPanel.hidden = !isOperational;
+    if (isOperational) {
+      host.querySelector('[data-vault-supplier-list]').innerHTML = supplierPresets.map((preset,i) => {
+        const entry = entries.find(e => e.provider === 'other' && e.reference === preset.reference);
+        const status = !entry ? 'Aguardando senha' : entry.archived ? 'Arquivada' : entry.expires_at && Date.parse(entry.expires_at) <= Date.now() ? 'Validade expirada' : 'Senha guardada — conexão não verificada';
+        return `<article><strong>${esc(preset.name)}</strong><p>${esc(status)}</p>${entry?'':'<button type="button" data-vault-supplier-select="'+i+'">INFORMAR SENHA</button>'}</article>`;
+      }).join('');
+      host.querySelectorAll('[data-vault-supplier-select]').forEach(button => button.onclick = () => prefillSupplier(supplierPresets[Number(button.dataset.vaultSupplierSelect)]));
+    }
     host.querySelector('[data-vault-list]').innerHTML = entries.length ? entries.map((entry, i) => `<article><strong>${esc(entry.label)}</strong><p>${esc(providers[entry.provider] || entry.provider)} · ${esc(entry.reference)}<br>Valor: protegido · Versão ${entry.version}<br>Situação: ${entry.archived ? 'Arquivada' : entry.expires_at && Date.parse(entry.expires_at) <= Date.now() ? 'Validade expirada' : 'Guardada — conexão não verificada'}<br>Validade: ${esc(entry.expires_on ? entry.expires_on.split('-').reverse().join('/') : 'Sem validade informada')}<br>Atualização: ${esc(stamp(entry.updated_at))}</p><button type="button" data-vault-edit="${i}" ${entry.archived?'hidden':''}>SUBSTITUIR CREDENCIAL</button><button type="button" data-vault-toggle="${i}">${entry.archived?'RESTAURAR':'ARQUIVAR'}</button></article>`).join('') : '<p>Nenhuma credencial cadastrada neste cofre.</p>';
     const events = {CREATED:'Credencial cadastrada',REPLACED:'Credencial substituída',ARCHIVED:'Credencial arquivada',RESTORED:'Credencial restaurada',LIST:'Cofre consultado',READ_SYSTEM:'Credencial usada no servidor'};
     host.querySelector('[data-vault-audit]').innerHTML = (result.audit || []).map(event=>`<article><strong>${esc(events[event.action]||event.action)}</strong><p>${esc(stamp(event.created_at))}${event.reference?'<br>'+esc(event.reference):''}<br>${event.actor_id?'Master · '+esc(event.actor_id):'Serviço interno'}</p></article>`).join('') || '<p>Nenhum evento registrado.</p>';
