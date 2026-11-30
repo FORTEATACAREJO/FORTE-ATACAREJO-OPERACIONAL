@@ -2,7 +2,7 @@
 import json
 import os
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from runner import probe, failure
+from runner import probe, failure, PORTALS
 
 class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
@@ -20,8 +20,10 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 if __name__ == '__main__':
-    try:
-        print(json.dumps(probe()), flush=True)
-    except Exception as exc:
-        print(json.dumps(failure(exc)), flush=True)
+    for supplier in PORTALS:
+        try:
+            result = probe(supplier=supplier)
+        except Exception as exc:
+            result = failure(exc)
+        print(json.dumps({'fornecedor': supplier, **result}), flush=True)
     HTTPServer(('0.0.0.0', int(os.environ.get('PORT', '10000'))), Handler).serve_forever()
