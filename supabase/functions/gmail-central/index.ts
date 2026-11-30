@@ -175,7 +175,7 @@ Deno.serve(async req=>{
   const read=async()=>discoverSupplierInvoice(await loadSupplierInvoiceSources(db,empresa,number),pairs);
   const queries=orderDocumentQueries({references:supplierInvoiceReferences(number),senders:rules.flatMap((r:any)=>r.senders||[]),domains:rules.flatMap((r:any)=>r.domains||[]),createdAt:new Date(Date.now()-30*86400000).toISOString()});
   let preview=await read(),incomplete=false;
-  if(preview.status==='NOT_FOUND'){
+  if(preview.status==='NOT_FOUND'||preview.costMismatch){
    const result=await worker({empresa,queries});if(result.busy)return reply({error:'Central Gmail ocupada. Tente novamente.'},409);if(result.pending)return reply({error:'Autorize a conta Google da central Gmail antes de consultar.'},400);
    preview=await read();
    incomplete=!!result.incomplete&&preview.status==='NOT_FOUND';
