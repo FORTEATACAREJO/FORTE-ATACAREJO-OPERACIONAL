@@ -206,12 +206,23 @@ Deno.serve(async req=>{
   const pairs=suppliers.filter((f:any)=>rules.some((r:any)=>cnpj(r.cnpj)===cnpj(f.cnpj))).flatMap((f:any)=>units.map((u:any)=>({number,issuer:cnpj(f.cnpj),buyer:cnpj(u.cnpj),fornecedorId:f.id,unidadeId:u.id,products:supplierProducts(state,f.id)})));
   if(!pairs.length){if(orderConfirmation)return reply({status:'NOT_FOUND',orderConfirmation,confirmationWarning:'Confirme a unidade compradora e a homologação fiscal do fornecedor antes de consultar a NF.'});throw Error('Nenhum fornecedor homologado ou unidade compradora válida para a consulta.');}
   const read=async()=>discoverSupplierInvoice(await loadSupplierInvoiceSources(db,empresa,number),pairs);
-  const queries=orderDocumentQueries({references:supplierInvoiceReferences(number),senders:rules.flatMap((r:any)=>r.senders||[]),domains:rules.flatMap((r:any)=>r.domains||[]),createdAt:new Date(Date.now()-30*86400000).toISOString()});
+
   let preview=await read(),incomplete=false;
   if(preview.status==='NOT_FOUND'||preview.costMismatch){
-   const result=await worker({empresa,queries});if(result.busy)return reply({error:'Central Gmail ocupada. Tente novamente.'},409);if(result.pending)return reply({error:'Autorize a conta Google da central Gmail antes de consultar.'},400);
-   preview=await read();
-   incomplete=!!result.incomplete&&preview.status==='NOT_FOUND';
+   try{
+  const queries=orderDocumentQueries({references:supplierInvoiceReferences(number),senders:rules.flatMap((r:any)=>r.senders||[]),domains:rules.flatMap((r:any)=>r.domains||[]),createdAt:new Date(Date.now()-30*86400000).toISOString()});
+    const result=await worker({empresa,queries});
+    if(result.busy)throw Error('Central Gmail ocupada. Tente novamente.');
+    if(result.pending)throw Error('Autorize a conta Google da central Gmail antes de consultar.');
+    preview=await read();
+    incomplete=!!result.incomplete&&preview.status==='NOT_FOUND';
+   }catch(e){
+    if(!orderConfirmation)throw e;
+    // Uma falha fiscal não apaga uma confirmação comercial já verificada.
+    incomplete=true;
+    confirmationWarning='Confirmação localizada; consulta fiscal indisponível ou parcial. Repita após o faturamento.';
+    preview={status:'NOT_FOUND'};
+   }
   }
   const buyer=pairs.find((p:any)=>p.fornecedorId===preview.fornecedorId&&p.unidadeId===preview.unidadeId)?.buyer;
   const documents=preview.dossierId?ok(await db.from('gmail_hub_sources').select('id,filename,kind,metadata').eq('empresa_id',empresa).eq('allowed',true).eq('dossier_id',preview.dossierId).in('kind',['XML_NFE','DANFE','BOLETO']).limit(100)).filter((d:any)=>d.kind==='XML_NFE'?d.id===preview.sourceId:d.kind==='DANFE'?d.metadata?.key===preview.key:d.metadata?.valid===true&&String(d.metadata?.payer_cnpj)===buyer&&preview.installments?.some((i:any)=>i.due===d.metadata?.due&&i.amount_cents===d.metadata?.amount_cents)).map((d:any)=>({kind:d.kind,filename:d.filename})):[];
