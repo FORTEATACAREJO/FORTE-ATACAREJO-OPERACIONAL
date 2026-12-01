@@ -1,0 +1,12 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {commercialDraft} from '../supabase/functions/orders-workflow/commercial-draft.mjs';
+const c={number:'0001234567',items:[{quantity:'800,000 S50.',description:'CIMENTO TESTE 50 KG'}],payment:'10 DDL.',origin:'VCB - FABRICA SOBRADINHO.',loading:'02.12.2026 entre -.',freight:'FOB'};
+const p={id:'p1',nome:'CIMENTO TESTE 50KG',marca:'TESTE'};
+const draft=(confirmation=c,products=[p],freight='FOB')=>commercialDraft(confirmation,products,[{nome:'Sobradinho/DF'}],['10 dias'],freight);
+test('SAP: 800,000 S50 representa 800 sacos; preenche somente correspondências únicas',()=>{const r=draft();assert.equal(r.allItemsMatched,true);assert.equal(r.items[0].qtd,'800');assert.equal(r.pagamento,'10 dias');assert.equal(r.origem,'Sobradinho/DF');assert.equal(r.dataCarregamento,'2026-12-02');});
+test('não escolhe entre dois produtos de mesmo nome',()=>assert.equal(draft(c,[p,{...p,id:'p2'}]).allItemsMatched,false));
+test('não confunde outra marca',()=>assert.equal(draft(c,[{...p,nome:'CIMENTO OUTRA MARCA 50 KG'}]).allItemsMatched,false));
+test('não aceita sacos fracionários',()=>assert.equal(draft({...c,items:[{...c.items[0],quantity:'800,500 S50.'}]}).allItemsMatched,false));
+test('frete divergente exige conferência',()=>assert.equal(draft(c,[p],'CIF').allItemsMatched,false));
+test('sem itens não pode preencher',()=>assert.equal(draft({...c,items:[]}).allItemsMatched,false));
