@@ -12,7 +12,10 @@ class ProbeFailure(Exception):
 
 def failure(exc):
     reason = str(exc) if isinstance(exc, ProbeFailure) else 'ERRO_EXECUTOR'
-    return {'status': 'FALHA_PREFLIGHT', 'motivo': reason, 'compras_habilitadas': False}
+    result = {'status': 'FALHA_PREFLIGHT', 'motivo': reason, 'compras_habilitadas': False}
+    if reason == 'HTTP_403':
+        result['acao'] = 'CONFIRMAR_ACESSO_AUTORIZADO_COM_FORNECEDOR'
+    return result
 
 PORTALS = {
     'ciplan': 'crm.ciplan.com.br',
@@ -20,7 +23,7 @@ PORTALS = {
 }
 LOGIN_HOST = 'login.juntossomosmais.com.br'
 HOST = PORTALS['ciplan']
-URL = 'https://' + HOST + '/'
+URL = 'https://' + HOST + '/orders/sale-order'
 
 
 def allowed(url, supplier='ciplan'):
@@ -37,7 +40,7 @@ def probe(fixture=False, supplier='ciplan', login=False):
         raise ProbeFailure('FORNECEDOR_NAO_CONFIGURADO')
     if login and supplier != 'votorantim':
         raise ProbeFailure('LOGIN_NAO_CONFIGURADO')
-    url = 'https://' + (LOGIN_HOST if login else PORTALS[supplier]) + '/'
+    url = URL if supplier == 'ciplan' else 'https://' + (LOGIN_HOST if login else PORTALS[supplier]) + '/'
     with sync_playwright() as pw:
         options = {'headless': True}
         if os.getenv('CHROMIUM_EXECUTABLE'):
@@ -82,6 +85,7 @@ def probe(fixture=False, supplier='ciplan', login=False):
 
 def self_test():
     assert allowed(URL)
+    assert urlsplit(URL).path == '/orders/sale-order'
     for bad in ('http://'+HOST, 'https://'+HOST+'.evil.invalid', 'https://'+HOST+'@evil.invalid', 'https://'+HOST+':444', 'https://user@'+HOST):
         assert not allowed(bad)
     assert failure(ProbeFailure('TEMPO_LIMITE_NAVEGACAO'))['motivo'] == 'TEMPO_LIMITE_NAVEGACAO'
