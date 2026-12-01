@@ -73,9 +73,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def run_preflight():
     print(json.dumps({'fornecedor': 'ciplan', 'etapa': 'cofre', 'status': vault_status()}), flush=True)
-    # Compare standard browser engines once, without credentials or modifications to identity.
+    # Complete the compatibility comparison using official Google Chrome only.
     # A refusal remains a refusal; do not use any successful probe to enable purchasing.
-    for supplier, login, engine in [('ciplan', False, 'chromium'), ('ciplan', False, 'firefox'), ('ciplan', False, 'webkit'), ('votorantim', False, 'chromium'), ('votorantim', True, 'chromium')]:
+    for supplier, login, engine in [('ciplan', False, 'chrome')]:
         try:
             result = probe(supplier=supplier, login=login, engine=engine)
         except Exception as exc:
