@@ -32,6 +32,7 @@ jobs:
           node checks/load-sale-products.mjs
           node --test checks/commercial-draft.test.mjs
           node checks/votorantim-buyer.mjs
+          node checks/driver-ai-fields.mjs
       - run: npm ci --prefix qa
       - name: Instalar Chromium de teste
         working-directory: qa
