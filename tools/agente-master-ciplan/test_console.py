@@ -1,0 +1,21 @@
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(headless=True)
+    page = browser.new_page(viewport={"width": 390, "height": 844})
+    page.goto(Path(__file__).with_name("console.html").as_uri())
+    page.locator("#sample").click()
+    assert "920 SACOS" in page.locator("#result").inner_text()
+    assert "40.000 KG" in page.locator("#result").inner_text()
+    assert "14 D: 14/12/2026" in page.locator("#result").inner_text()
+    assert page.locator("#approve").is_enabled()
+    page.locator("#approve").click()
+    assert "Nenhum pedido" in page.locator("#approvalStatus").inner_text()
+    assert page.locator("#approve").is_disabled()
+    page.locator("#expedition").fill("Outro local")
+    assert page.locator("#approval").is_hidden()
+    page.locator("#expedition").fill("")
+    page.locator("#preview").click()
+    assert page.locator("#approve").is_disabled()
+    browser.close()
+print("TESTES_CONSOLE_OK")
