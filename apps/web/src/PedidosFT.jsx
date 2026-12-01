@@ -63,7 +63,7 @@ function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,on
  async function link(match){setSearching(true);setSearchError('');try{await onLink(match.messageId);setLinked(true);setMatches(null);}catch(e){setSearchError(e.message||'Não foi possível vincular. Pesquise novamente.');}finally{setSearching(false);}}
  const [removeOpen,setRemoveOpen]=useState(false),[reason,setReason]=useState('');
  useEffect(()=>{if(automaticAttempt.current||value||!canConfirm||busy||searching||channel!=='EMAIL'||order?.fornecedorId!=='f-ciplan'||!onSearch||!onLink||order?.historico?.some(h=>h.acao==='EXCLUSÃO DO VÍNCULO DO PEDIDO DO FORNECEDOR'))return;automaticAttempt.current=true;void search();},[value,canConfirm,busy,searching,channel,order?.id,onSearch,onLink]);
- if(value||!canConfirm)return <div><Field label="Número do pedido do fornecedor" value={value||'Aguardando retorno do fornecedor'}/><Field label="Canal de confirmação" value={channelLabel}/>{value&&order?.evidenciaRetorno&&<Field label="Referência da confirmação" value={order.evidenciaRetorno}/>}
+ if(value||!canConfirm)return <div><Field label="OS / número oficial do fornecedor" value={value||'Aguardando retorno do fornecedor'}/><Field label="Canal de confirmação" value={channelLabel}/>{value&&order?.evidenciaRetorno&&<Field label="Referência da confirmação" value={order.evidenciaRetorno}/>}
  {value&&onUnlink&&<><button type="button" className="ft-outline" disabled={busy||searching} onClick={()=>{setRemoveOpen(v=>!v);setReason('');setSearchError('');}}>Excluir vínculo do número</button>
  {removeOpen&&<section className="ft-card" aria-label="Excluir vínculo do pedido do fornecedor"><p>O número será liberado para outra carga. A OS e seu histórico serão preservados.</p><label>Motivo da exclusão<textarea value={reason} onChange={e=>setReason(e.target.value)} disabled={busy||searching}/></label>
  <button type="button" className="ft-outline" disabled={busy||searching||reason.trim().length<5} onClick={async()=>{setSearching(true);setSearchError('');try{await onUnlink(value,reason.trim());setRemoveOpen(false);setReason('');setLinked(false);setMatches(null);setNumber('');setEvidence('');}catch(e){setSearchError(e.message||'Não foi possível excluir o vínculo.');}finally{setSearching(false);}}}>Confirmar exclusão do vínculo</button>
@@ -74,6 +74,8 @@ function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,on
   if(busy||!number.trim()||!evidence.trim())return;
   try{await onConfirm(number.trim(),evidence.trim());}catch{ /* OrdersWorkspace apresenta o erro e mantém a entrada. */ }
  }}>
+  <Field label="OS / número oficial do fornecedor" value="Aguardando retorno do fornecedor"/>
+  <p className="ft-hint">O número oficial deve ser preenchido automaticamente quando o retorno for confirmado. Registro manual disponível como contingência.</p>
   <Field label="Canal de confirmação" value={channelLabel}/>
   <Field label="Contato cadastrado" value={contact||'Não cadastrado'}/>
   {channel==='WHATSAPP'&&<p className="ft-hint">Aguardando resposta do fornecedor pelo WhatsApp. O número será vinculado quando a mensagem identificar esta OS ou responder ao pedido original.</p>}
@@ -190,7 +192,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    setLoadView(null);
   }}/>
  </section>;
- if(!d)return <section className="ft-app" aria-label="PEDIDOS FT"><header className="ft-top"><FtTitle subtitle="Criação e acompanhamento de pedidos"/><FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={setLoadView}/></header><PedidosFTAgentEntry data={data} fleetLinks={fleetLinks} fleetVehicles={fleetVehicles} busy={busy}/><Panel title="Nenhuma carga localizada"><p>Cadastre um pedido ao fornecedor para iniciar o primeiro dossiê.</p><button type="button" className="ft-primary" onClick={()=>go('novo-fornecedor')}>Criar pedido ao fornecedor</button></Panel></section>;
+ if(!d)return <section className="ft-app" aria-label="PEDIDOS FT"><header className="ft-top"><FtTitle subtitle="Criação e acompanhamento de pedidos"/><FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={setLoadView}/></header><PedidosFTAgentEntry data={data} fleetLinks={fleetLinks} fleetVehicles={fleetVehicles} busy={busy}/><Panel title="Nenhuma carga localizada"><p>Cadastre um pedido ao fornecedor para iniciar o primeiro dossiê.</p><button type="button" className="ft-primary" onClick={()=>go('novo-fornecedor')}>Novo pedido manual</button></Panel></section>;
  const {carga:c,order,supplier,driver,clients,reconciliation:r,finance,pallets,documents,items,timeline}=d;
  const savedPlates=(c?.placas||[]).filter(Boolean);
  const currentLink=fleetLinks.find(link=>link.fim_em==null&&link.motorista_operacional_id===(c?.motoristaId||driver?.id));
@@ -205,12 +207,16 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  return <section className="ft-app ft-overview" aria-label="PEDIDOS FT">
   <header className="ft-top">
    <FtTitle subtitle="Criação e acompanhamento de pedidos"/>
-   <div className="ft-top-actions"><button type="button" className="ft-primary ft-create-btn" onClick={()=>go('novo-fornecedor')}>Novo pedido ao fornecedor</button><FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
+   <div className="ft-top-actions"><FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
   </header>
   <PedidosFTAgentEntry data={data} fleetLinks={fleetLinks} fleetVehicles={fleetVehicles} busy={busy}/>
+  <button type="button" className="ft-outline ft-create-btn" onClick={()=>go('novo-fornecedor')}>Novo pedido manual</button>
   <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · {pendingLoads.filter(l=>l.keys.some(k=>!['finalizada','cancelada'].includes(k))).length} carga(s) a conferir</summary><button type="button" className="ft-text-button" onClick={()=>{setPendingFilter('');setLoadView('cargas');}}>Todas as cargas</button><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div><small>Uma carga pode ter mais de uma pendência. Selecione uma etapa para abrir a carga e o campo correspondente.</small></details>
   <div className="ft-picker"><label htmlFor="ft-carga">Nossa OS</label><select id="ft-carga" aria-label="Selecionar carga do PEDIDOS FT" value={cargaId} onChange={e=>{setSelection(e.target.value);onSelectCarga?.(e.target.value);}}>{cargas.map(x=>{const linked=(data.comprasFornecedor||[]).find(o=>o.id===x.compraFornecedorId||o.cargaId===x.id);return <option key={x.id} value={x.id}>{linked?.numero||x.numeroOS||'OS não vinculada'}</option>;})}</select>
    <SupplierOrderNumber key={c.id} supplier={supplier} order={order} onRefreshConfirmation={onRefreshConfirmation} value={c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor} canConfirm={!!order?.id&&!!onConfirmSupplierOrder&&!c.finalizadaEm&&c.status!=='CANCELADA'&&order.status!=='CANCELADO'} busy={busy} onConfirm={(numero,evidencia)=>onConfirmSupplierOrder(order.id,numero,evidencia)} onSearch={onSearchSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchSupplierOrder(order.id):undefined} onLink={onLinkSupplierOrder?messageId=>onLinkSupplierOrder(order.id,messageId):undefined} onUnlink={onUnlinkSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')&&!c.finalizadaEm&&!c.fretePublicadaId&&!c.ordemEnviadaEm?(numero,motivo)=>onUnlinkSupplierOrder(order?.id,c.id,numero,motivo):undefined}/>
+   <section aria-label="OS do cliente"><h4>OS / ordem de compra do cliente</h4>
+    {clients.length?clients.map(client=>{const refs=[...new Set(client.items.map(i=>String(i.ordemCompraCliente||'').trim()).filter(Boolean))];return <Field key={client.id} label={client.nome} value={refs.join(' / ')||'Não informada'}/>;}):<p className="ft-hint">Sem cliente vinculado. Preenchido conforme as vendas vinculadas à nossa OS.</p>}
+   </section>
   </div>
 
   <nav className="ft-step-nav" aria-label="Etapas da OS">{['Compra e paletes','Motorista','Destino e clientes','Conciliação e faturamento','Fechamento','Histórico'].map((label,i)=><button type="button" className="ft-outline" key={label} onClick={()=>jump(i+1)}><span>{i+1}</span> {label}</button>)}</nav>
