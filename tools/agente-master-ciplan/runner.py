@@ -35,7 +35,12 @@ def allowed(url, supplier='ciplan'):
         return False
 
 
-def probe(fixture=False, supplier='ciplan', login=False):
+BROWSERS = ('chromium', 'firefox', 'webkit')
+
+
+def probe(fixture=False, supplier='ciplan', login=False, engine='chromium'):
+    if engine not in BROWSERS:
+        raise ProbeFailure('NAVEGADOR_NAO_CONFIGURADO')
     if supplier not in PORTALS:
         raise ProbeFailure('FORNECEDOR_NAO_CONFIGURADO')
     if login and supplier != 'votorantim':
@@ -43,10 +48,10 @@ def probe(fixture=False, supplier='ciplan', login=False):
     url = URL if supplier == 'ciplan' else 'https://' + (LOGIN_HOST if login else PORTALS[supplier]) + '/'
     with sync_playwright() as pw:
         options = {'headless': True}
-        if os.getenv('CHROMIUM_EXECUTABLE'):
+        if engine == 'chromium' and os.getenv('CHROMIUM_EXECUTABLE'):
             options['executable_path'] = os.environ['CHROMIUM_EXECUTABLE']
         try:
-            browser = pw.chromium.launch(**options)
+            browser = getattr(pw, engine).launch(**options)
         except Exception:
             raise ProbeFailure('FALHA_INICIAR_NAVEGADOR') from None
         try:
@@ -97,6 +102,10 @@ def self_test():
         result = probe(fixture=True, supplier=supplier)
         assert result['campos_email'] == result['campos_senha'] == 1
         assert not result['login_validado'] and not result['compras_habilitadas']
+    for engine in BROWSERS[1:]:
+        result = probe(fixture=True, engine=engine)
+        assert result['campos_email'] == result['campos_senha'] == 1
+        assert not result['compras_habilitadas']
     assert not allowed('https://' + PORTALS['votorantim'], 'ciplan')
     assert allowed('https://' + LOGIN_HOST, 'votorantim')
     assert not allowed('https://' + LOGIN_HOST, 'ciplan')
@@ -109,9 +118,10 @@ if __name__ == '__main__':
     parser.add_argument('--self-test', action='store_true')
     parser.add_argument('--supplier', choices=tuple(PORTALS), default='ciplan')
     parser.add_argument('--login', action='store_true')
+    parser.add_argument('--browser', choices=BROWSERS, default='chromium')
     args = parser.parse_args()
     try:
-        print(json.dumps(self_test() if args.self_test else probe(supplier=args.supplier, login=args.login)))
+        print(json.dumps(self_test() if args.self_test else probe(supplier=args.supplier, login=args.login, engine=args.browser)))
     except Exception as exc:
         print(json.dumps(failure(exc)))
         raise SystemExit(1)
