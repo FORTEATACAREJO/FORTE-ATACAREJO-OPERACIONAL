@@ -199,6 +199,34 @@ Deno.serve(async req=>{
     else if(candidates.length>1||list.nextPageToken)confirmationWarning='Mais de uma confirmação possível. Confira o Gmail antes de vincular.';
    }catch{confirmationWarning='Não foi possível consultar a confirmação comercial no Gmail.';}
   }
+  // CIPLAN already has a strict, separately tested confirmation parser.
+  if(selected&&selected.id==='f-ciplan'&&/^\d{5,20}$/.test(number)){
+   try{
+    const t=await token(c),profile=await api(t,'/profile');
+    if(String(profile.emailAddress).toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
+    const q=new URLSearchParams({q:'from:BR_Svc_RelaySAP@ciplan.com.br subject:"Ciplan - Pedido de Venda '+number+'" -in:spam -in:trash -in:sent',maxResults:'10'});
+    const list=await api(t,'/messages?'+q);
+    const candidates:any[]=[];
+    for(const m of (list.messages||[]).slice(0,10)){
+     const full=await api(t,'/messages/'+encodeURIComponent(m.id)+'?format=full');
+     const h=Object.fromEntries((full.payload?.headers||[]).map((v:any)=>[String(v.name).toLowerCase(),String(v.value||'')]));
+     if(!full.internalDate||!Number.isFinite(Number(full.internalDate)))continue;
+     const parts:string[]=[];
+     function collectCiplan(part:any){if(!part)return;if(!part.filename&&['text/plain','text/html'].includes(part.mimeType)&&part.body?.data&&part.body.data.length<=500000)parts.push(new TextDecoder().decode(decodeBytes(part.body.data)));for(const child of part.parts||[])collectCiplan(child);}
+     collectCiplan(full.payload);
+     for(const raw of parts){
+      const plain=raw.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/\s+/g,' ');
+      if(!/\bFORTE\s+ATACAREJO\s+LTDA\b/i.test(plain))continue;
+      const parsed=parseCiplan({subject:h.subject,from:h.from,body:raw,receivedAt:new Date(Number(full.internalDate)).toISOString(),messageId:full.id});
+      if(!parsed||parsed.numero!==number)continue;
+      candidates.push({number,buyer:'FORTE ATACAREJO LTDA',items:parsed.itens.map((i:any)=>({quantity:String(i.qtd)+' SC',description:i.produto})),payment:parsed.prazo+' dias',origin:'',loading:'',freight:parsed.frete,messageId:parsed.messageId,mailbox:CENTRAL_EMAIL});
+      break;
+     }
+    }
+    if(candidates.length===1&&!list.nextPageToken)orderConfirmation=candidates[0];
+    else if(candidates.length>1||list.nextPageToken)confirmationWarning='Mais de uma confirmação possível. Confira o Gmail antes de vincular.';
+   }catch{confirmationWarning='Não foi possível consultar a confirmação comercial CIPLAN no Gmail.';}
+  }
   const cnpj=(v:any)=>String(v||'').replace(/\D/g,'');
   const suppliers=(state.fornecedores||[]).filter((f:any)=>f.ativo!==false&&(!body.fornecedorId||f.id===body.fornecedorId)&&validCnpj(cnpj(f.cnpj)));
   const units=(state.unidades||[]).filter((u:any)=>(!body.unidadeId||u.id===body.unidadeId)&&validCnpj(cnpj(u.cnpj)));
@@ -212,8 +240,8 @@ Deno.serve(async req=>{
    try{
   const queries=orderDocumentQueries({references:supplierInvoiceReferences(number),senders:rules.flatMap((r:any)=>r.senders||[]),domains:rules.flatMap((r:any)=>r.domains||[]),createdAt:new Date(Date.now()-30*86400000).toISOString()});
     const result=await worker({empresa,queries});
-    if(result.busy)throw Error('Central Gmail ocupada. Tente novamente.');
-    if(result.pending)throw Error('Autorize a conta Google da central Gmail antes de consultar.');
+    if(result.busy){if(!orderConfirmation)return reply({error:'Central Gmail ocupada. Tente novamente.'},409);throw Error('Central Gmail ocupada. Tente novamente.');}
+    if(result.pending){if(!orderConfirmation)return reply({error:'Autorize a conta Google da central Gmail antes de consultar.'},400);throw Error('Autorize a conta Google da central Gmail antes de consultar.');}
     preview=await read();
     incomplete=!!result.incomplete&&preview.status==='NOT_FOUND';
    }catch(e){
@@ -221,7 +249,7 @@ Deno.serve(async req=>{
     // Uma falha fiscal não apaga uma confirmação comercial já verificada.
     incomplete=true;
     confirmationWarning='Confirmação localizada; consulta fiscal indisponível ou parcial. Repita após o faturamento.';
-    preview={status:'NOT_FOUND'};
+    return reply({status:'NOT_FOUND',documents:[],incomplete,orderConfirmation,confirmationWarning});
    }
   }
   const buyer=pairs.find((p:any)=>p.fornecedorId===preview.fornecedorId&&p.unidadeId===preview.unidadeId)?.buyer;
