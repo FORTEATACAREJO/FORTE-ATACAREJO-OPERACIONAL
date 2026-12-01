@@ -10,6 +10,7 @@ import {parseNfe,parsePdfText,supplierDecision,matchDossier,validatePush,pushRea
 import {CENTRAL_EMAIL,partsOf,decodeBytes,describeDocument,historyMessages} from './domain.mjs';
 import {parseCiplan,safeCandidates} from './supplier-confirmation.mjs';
 import {applyWorkflow,supplierProducts} from '../orders-workflow/domain.mjs';
+import {buyerAllowedForSupplier} from '../orders-workflow/votorantim-buyer.mjs';
 import {discoverSupplierInvoice,supplierInvoiceReferences,loadSupplierInvoiceSources} from './supplier-invoice-preview.mjs';
 import {supplierConfirmationChannel} from '../orders-workflow/communications.mjs';
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
@@ -231,7 +232,7 @@ Deno.serve(async req=>{
   const suppliers=(state.fornecedores||[]).filter((f:any)=>f.ativo!==false&&(!body.fornecedorId||f.id===body.fornecedorId)&&validCnpj(cnpj(f.cnpj)));
   const units=(state.unidades||[]).filter((u:any)=>(!body.unidadeId||u.id===body.unidadeId)&&validCnpj(cnpj(u.cnpj)));
   const rules=ok(await db.from('gmail_hub_supplier_rules').select('*').eq('empresa_id',empresa).eq('active',true)).filter((r:any)=>suppliers.some((f:any)=>cnpj(f.cnpj)===cnpj(r.cnpj)));
-  const pairs=suppliers.filter((f:any)=>rules.some((r:any)=>cnpj(r.cnpj)===cnpj(f.cnpj))).flatMap((f:any)=>units.map((u:any)=>({number,issuer:cnpj(f.cnpj),buyer:cnpj(u.cnpj),fornecedorId:f.id,unidadeId:u.id,products:supplierProducts(state,f.id)})));
+  const pairs=suppliers.filter((f:any)=>rules.some((r:any)=>cnpj(r.cnpj)===cnpj(f.cnpj))).flatMap((f:any)=>units.filter((u:any)=>buyerAllowedForSupplier(f.id,u)).map((u:any)=>({number,issuer:cnpj(f.cnpj),buyer:cnpj(u.cnpj),fornecedorId:f.id,unidadeId:u.id,products:supplierProducts(state,f.id)})));
   if(!pairs.length){if(orderConfirmation)return reply({status:'NOT_FOUND',orderConfirmation,confirmationWarning:'Confirme a unidade compradora e a homologação fiscal do fornecedor antes de consultar a NF.'});throw Error('Nenhum fornecedor homologado ou unidade compradora válida para a consulta.');}
   const read=async()=>discoverSupplierInvoice(await loadSupplierInvoiceSources(db,empresa,number),pairs);
 
