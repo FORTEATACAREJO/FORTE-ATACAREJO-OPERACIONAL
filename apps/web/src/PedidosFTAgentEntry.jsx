@@ -69,7 +69,10 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
    {!review&&<><ul>{errors.map(e=><li key={e}>{e}</li>)}</ul><button type="button" className="ft-primary" disabled={busy||!!errors.length} onClick={prepare}>Enviar ao Agente</button></>}
    {review&&<section aria-label="Prévia exata do pedido ao fornecedor" className="ft-client">
     <h4>Prévia ao fornecedor — simulação</h4>
-    <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(review.external,null,2)}</pre>
+    {Object.entries({Fornecedor:review.external.fornecedor,Comprador:review.external.comprador,CNPJ:review.external.cnpj,'Código do cliente':review.external.codigo,Data:review.external.data.split('-').reverse().join('/'),Pagamento:review.external.pagamento,Vencimentos:paymentScheduleText({vencimentosPagamento:review.external.vencimentos}),Expedição:review.external.expedicao,Frete:review.external.frete}).map(([label,value])=><div className="ft-line" key={label}><span>{label}</span><b>{value}</b></div>)}
+    {review.external.produtos.map(p=><div className="ft-line" key={p.id}><span>{p.produto} — {p.pesoKg} kg</span><b>{fmt(p.qtd)} sacos</b></div>)}
+    <p><b>{fmt(review.external.totalSacos)} sacos · {fmt(review.external.pesoTotalKg)} kg</b></p>
+    {review.external.motorista&&<><p>Motorista: {review.external.motorista}</p><p>Placas: {review.external.placas.join(' / ')}</p>{review.external.provisorio&&<p className="ft-warning">Dados provisórios — substituir antes da expedição; uso condicionado ao aceite do fornecedor.</p>}</>}
     <h4>Registro interno — não transmitido</h4><p>{review.internal.motorista} · {review.internal.placas.join(' / ')}</p>
     {!approved?<><p>Autoriza o envio simulado desta versão?</p><button type="button" className="ft-primary" onClick={()=>setApproved(true)}>APROVADO — SIMULAR ENVIO</button></>:<p role="status">Aprovação simulada. Nenhum dado transmitido ao fornecedor.</p>}
     <button type="button" className="ft-outline" onClick={()=>{setReview(null);setApproved(false);}}>Corrigir pedido</button>
