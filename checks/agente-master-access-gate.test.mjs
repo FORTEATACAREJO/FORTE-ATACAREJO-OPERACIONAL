@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {createAgentAccessGate} from '../packages/core/agente-master-access-gate.mjs';
+function fixture(){
+ const now=1000;
+ const p={issuer:'https://identity.example.test',audience:'https://gateway.example.test',clientId:'forte-agent-test',subject:'gestor-test',sessionId:'sessao-test',sessionActive:true,exp:1100};
+ const c={id:'consentimento-test',subject:p.subject,sessionId:p.sessionId,clientId:p.clientId,empresaId:'empresa-a',status:'ACTIVE',revokedAt:null,expiresAt:1090,scopes:['frota:read','frota:preview']};
+ const g={subject:p.subject,sessionId:p.sessionId,empresaId:c.empresaId,module:'vendas',active:true,statusAprovacao:'APROVADO',trocarSenha:false,allowed:true,isAdmin:true};
+ const request={bearerToken:'token-sintetico',operation:'frota.troca.previa',empresaId:'empresa-a'};
+ const state={p,c,g,request,now,verifyCalls:0,consentCalls:0,grantCalls:0};
+ state.config={issuer:p.issuer,audience:p.audience,clientId:p.clientId,clock:()=>state.now,verifyAccessToken:async token=>{state.verifyCalls++;if(token!=='token-sintetico')throw Error('invalid');return state.p;},loadConsent:async()=>{state.consentCalls++;return state.c;},loadLiveGrant:async()=>{state.grantCalls++;return state.g;}};
+ return state;
+}
+test("prévia válida nunca autoriza escrita",async()=>assert.equal(await (async()=>{const f=fixture(),r=await createAgentAccessGate(f.config)(f.request);return r.ok&&r.mayWrite===false&&r.mode==='READ_ONLY'&&!JSON.stringify(r).includes(f.request.bearerToken);})(),true));
+test("consulta com escopo de leitura sem exigir administrador",async()=>assert.equal(await (async()=>{const f=fixture();f.request.operation='frota.consultar';f.g.isAdmin=false;f.c.scopes=['frota:read'];return (await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("sem token",async()=>assert.equal(await (async()=>{const f=fixture();delete f.request.bearerToken;return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("token inválido",async()=>assert.equal(await (async()=>{const f=fixture();f.request.bearerToken='invalid';return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("emissor errado",async()=>assert.equal(await (async()=>{const f=fixture();f.p.issuer='outro';return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("audiência errada",async()=>assert.equal(await (async()=>{const f=fixture();f.p.audience='outro';return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("cliente OAuth errado",async()=>assert.equal(await (async()=>{const f=fixture();f.p.clientId='outro';return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("sessão encerrada",async()=>assert.equal(await (async()=>{const f=fixture();f.p.sessionActive=false;return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("token vencido",async()=>assert.equal(await (async()=>{const f=fixture();f.p.exp=f.now;return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("empresa divergente",async()=>assert.equal(await (async()=>{const f=fixture();f.request.empresaId='empresa-b';return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("sem consentimento",async()=>assert.equal(await (async()=>{const f=fixture();f.c=null;return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("consentimento revogado entre chamadas",async()=>assert.equal(await (async()=>{const f=fixture(),gate=createAgentAccessGate(f.config);if(!(await gate(f.request)).ok)return false;f.c.revokedAt=f.now;return !(await gate(f.request)).ok&&f.consentCalls===2;})(),true));
+test("consentimento expirado",async()=>assert.equal(await (async()=>{const f=fixture();f.c.expiresAt=f.now;return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("escopo insuficiente",async()=>assert.equal(await (async()=>{const f=fixture();f.c.scopes=['frota:read'];return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("sessão do consentimento diferente",async()=>assert.equal(await (async()=>{const f=fixture();f.c.sessionId='outra';return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("gestor inativo",async()=>assert.equal(await (async()=>{const f=fixture();f.g.active=false;return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("permissão atual removida",async()=>assert.equal(await (async()=>{const f=fixture(),gate=createAgentAccessGate(f.config);if(!(await gate(f.request)).ok)return false;f.g.allowed=false;return !(await gate(f.request)).ok&&f.grantCalls===2;})(),true));
+test("prévia exige administrador",async()=>assert.equal(await (async()=>{const f=fixture();f.g.isAdmin=false;return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("troca real não disponível",async()=>assert.equal(await (async()=>{const f=fixture();f.request.operation='frota.troca.executar';return !(await createAgentAccessGate(f.config)(f.request)).ok&&f.verifyCalls===0;})(),true));
+test("pagamento não disponível",async()=>assert.equal(await (async()=>{const f=fixture();f.request.operation='financeiro.pagamento';return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("operação herdada do protótipo rejeitada",async()=>assert.equal(await (async()=>{const f=fixture();f.request.operation='constructor';return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("erro do serviço de identidade bloqueia",async()=>assert.equal(await (async()=>{const f=fixture();f.config.verifyAccessToken=async()=>{throw Error('off');};return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
+test("expiração durante consulta bloqueia",async()=>assert.equal(await (async()=>{const f=fixture();f.config.loadLiveGrant=async()=>{f.now=1090;return f.g;};return !(await createAgentAccessGate(f.config)(f.request)).ok;})(),true));
