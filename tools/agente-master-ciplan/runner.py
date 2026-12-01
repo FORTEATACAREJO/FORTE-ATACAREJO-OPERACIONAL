@@ -35,7 +35,7 @@ def allowed(url, supplier='ciplan'):
         return False
 
 
-BROWSERS = ('chromium', 'firefox', 'webkit')
+BROWSERS = ('chromium', 'firefox', 'webkit', 'chrome')
 
 
 def probe(fixture=False, supplier='ciplan', login=False, engine='chromium'):
@@ -51,7 +51,10 @@ def probe(fixture=False, supplier='ciplan', login=False, engine='chromium'):
         if engine == 'chromium' and os.getenv('CHROMIUM_EXECUTABLE'):
             options['executable_path'] = os.environ['CHROMIUM_EXECUTABLE']
         try:
-            browser = getattr(pw, engine).launch(**options)
+            if engine == 'chrome':
+                browser = pw.chromium.launch(channel='chrome', **options)
+            else:
+                browser = getattr(pw, engine).launch(**options)
         except Exception:
             raise ProbeFailure('FALHA_INICIAR_NAVEGADOR') from None
         try:
