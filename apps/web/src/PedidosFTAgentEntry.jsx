@@ -15,7 +15,7 @@ export function transportPreview(freight,ciplan,transport){
  return freight==='FOB'&&!ciplan?{motorista:transport.motorista,placas:[...transport.placas],provisorio:transport.provisorio}:{};
 }
 export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles=[],busy=false}){
- const [open,setOpen]=useState(false),[form,setForm]=useState(initial),[review,setReview]=useState(null),[approved,setApproved]=useState(false);
+ const [open,setOpen]=useState(true),[form,setForm]=useState(initial),[review,setReview]=useState(null),[approved,setApproved]=useState(false);
  const suppliers=(data.fornecedores||[]).filter(s=>s.id&&s.ativo!==false);
  const units=(data.unidades||[]).filter(u=>u.id&&u.ativo!==false&&u.cnpj);
  const supplier=suppliers.find(s=>s.id===form.supplier),unit=units.find(u=>u.id===form.unit);
@@ -46,8 +46,8 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
   setReview({external,internal:{motorista:transport.motorista,placas:[...transport.placas],provisorio:transport.provisorio}});setApproved(false);
  }
  return <section className="ft-card" aria-label="Agente Master — compras">
-  <div className="ft-card-heading"><h3>AGENTE MASTER — NOVO PEDIDO</h3><button type="button" className={open?'ft-outline':'ft-primary'} disabled={busy} aria-expanded={open} onClick={()=>open?close():setOpen(true)}>{open?'Recolher':'Abrir Agente Master'}</button></div>
-  <p className="ft-hint">Compras por seleção, conferência e aprovação. Demonstração: sem envio ao portal, sem criação de OS e sem chamada ao agente externo.</p>
+  <div className="ft-card-heading"><h3>AGENTE MASTER — PEDIDO AO FORNECEDOR</h3><button type="button" className={open?'ft-outline':'ft-primary'} disabled={busy} aria-expanded={open} onClick={()=>open?close():setOpen(true)}>{open?'Recolher formulário':'Abrir formulário do agente'}</button></div>
+  <p className="ft-hint">Preencha aqui o pedido por seleção e clique em Enviar ao Agente. Após a prévia e aprovação, a versão operacional deverá recuperar o número oficial do fornecedor e vinculá-lo à nossa OS automaticamente. Demonstração: sem envio ao portal, criação de OS ou chamada externa.</p>
   {open&&<div>
    <label>Fornecedor<select value={form.supplier} disabled={!!review} onChange={e=>{const id=e.target.value;update({supplier:id,items:[],origin:'',term:''});}}><option value="">Selecione</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select></label>
    <label>Comprador<select value="FORTE ATACAREJO LTDA" disabled={!!review} onChange={()=>{}}><option>FORTE ATACAREJO LTDA</option></select></label>
