@@ -63,7 +63,7 @@ function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,on
  async function link(match){setSearching(true);setSearchError('');try{await onLink(match.messageId);setLinked(true);setMatches(null);}catch(e){setSearchError(e.message||'Não foi possível vincular. Pesquise novamente.');}finally{setSearching(false);}}
  const [removeOpen,setRemoveOpen]=useState(false),[reason,setReason]=useState('');
  useEffect(()=>{if(automaticAttempt.current||value||!canConfirm||busy||searching||channel!=='EMAIL'||order?.fornecedorId!=='f-ciplan'||!onSearch||!onLink||order?.historico?.some(h=>h.acao==='EXCLUSÃO DO VÍNCULO DO PEDIDO DO FORNECEDOR'))return;automaticAttempt.current=true;void search();},[value,canConfirm,busy,searching,channel,order?.id,onSearch,onLink]);
- if(value||!canConfirm)return <div><Field label="OS / número oficial do fornecedor" value={value||'Aguardando retorno do fornecedor'}/><Field label="Canal de confirmação" value={channelLabel}/>{value&&order?.evidenciaRetorno&&<Field label="Referência da confirmação" value={order.evidenciaRetorno}/>}
+ if(value||!canConfirm)return <div><Field label="Pedido do fornecedor" value={value||'Aguardando retorno do fornecedor'}/><Field label="Canal de confirmação" value={channelLabel}/>{value&&order?.evidenciaRetorno&&<Field label="Referência da confirmação" value={order.evidenciaRetorno}/>}
  {value&&onUnlink&&<><button type="button" className="ft-outline" disabled={busy||searching} onClick={()=>{setRemoveOpen(v=>!v);setReason('');setSearchError('');}}>Excluir vínculo do número</button>
  {removeOpen&&<section className="ft-card" aria-label="Excluir vínculo do pedido do fornecedor"><p>O número será liberado para outra carga. A OS e seu histórico serão preservados.</p><label>Motivo da exclusão<textarea value={reason} onChange={e=>setReason(e.target.value)} disabled={busy||searching}/></label>
  <button type="button" className="ft-outline" disabled={busy||searching||reason.trim().length<5} onClick={async()=>{setSearching(true);setSearchError('');try{await onUnlink(value,reason.trim());setRemoveOpen(false);setReason('');setLinked(false);setMatches(null);setNumber('');setEvidence('');}catch(e){setSearchError(e.message||'Não foi possível excluir o vínculo.');}finally{setSearching(false);}}}>Confirmar exclusão do vínculo</button>
@@ -74,8 +74,8 @@ function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,on
   if(busy||!number.trim()||!evidence.trim())return;
   try{await onConfirm(number.trim(),evidence.trim());}catch{ /* OrdersWorkspace apresenta o erro e mantém a entrada. */ }
  }}>
-  <Field label="OS / número oficial do fornecedor" value="Aguardando retorno do fornecedor"/>
-  <p className="ft-hint">O número oficial deve ser preenchido automaticamente quando o retorno for confirmado. Registro manual disponível como contingência.</p>
+  <Field label="Pedido do fornecedor" value="Aguardando retorno do fornecedor"/>
+  <p className="ft-hint">O número do pedido do fornecedor será preenchido automaticamente quando o retorno for confirmado (pedido SAP na CIPLAN). Nossa OS e o pedido do fornecedor acompanham a carga até o fechamento. Registro manual disponível como contingência.</p>
   <Field label="Canal de confirmação" value={channelLabel}/>
   <Field label="Contato cadastrado" value={contact||'Não cadastrado'}/>
   {channel==='WHATSAPP'&&<p className="ft-hint">Aguardando resposta do fornecedor pelo WhatsApp. O número será vinculado quando a mensagem identificar esta OS ou responder ao pedido original.</p>}
