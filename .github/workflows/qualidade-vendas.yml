@@ -30,6 +30,7 @@ jobs:
           node checks/supplier-confirmation.mjs
           node checks/official-number.mjs
           node checks/load-sale-products.mjs
+          node --test checks/commercial-draft.test.mjs
       - run: npm ci --prefix qa
       - name: Instalar Chromium de teste
         working-directory: qa
