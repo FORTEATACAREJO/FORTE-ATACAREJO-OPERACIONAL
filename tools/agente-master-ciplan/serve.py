@@ -73,12 +73,14 @@ class Handler(BaseHTTPRequestHandler):
 
 def run_preflight():
     print(json.dumps({'fornecedor': 'ciplan', 'etapa': 'cofre', 'status': vault_status()}), flush=True)
-    for supplier, login in [('ciplan', False), ('votorantim', False), ('votorantim', True)]:
+    # Compare standard browser engines once, without credentials or modifications to identity.
+    # A refusal remains a refusal; do not use any successful probe to enable purchasing.
+    for supplier, login, engine in [('ciplan', False, 'chromium'), ('ciplan', False, 'firefox'), ('ciplan', False, 'webkit'), ('votorantim', False, 'chromium'), ('votorantim', True, 'chromium')]:
         try:
-            result = probe(supplier=supplier, login=login)
+            result = probe(supplier=supplier, login=login, engine=engine)
         except Exception as exc:
             result = failure(exc)
-        print(json.dumps({'fornecedor': supplier, 'etapa': 'login' if login else 'portal', **result}), flush=True)
+        print(json.dumps({'fornecedor': supplier, 'navegador': engine, 'etapa': 'login' if login else 'portal', **result}), flush=True)
 if __name__ == '__main__':
     from threading import Thread
     server = HTTPServer(('0.0.0.0', int(os.environ.get('PORT', '10000'))), Handler)
