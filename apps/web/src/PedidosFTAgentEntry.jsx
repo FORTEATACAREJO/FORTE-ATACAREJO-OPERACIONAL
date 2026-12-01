@@ -1,0 +1,80 @@
+import {useState} from 'react';
+import {supplierProducts,supplierTerms,supplierExpeditions} from '../../../supabase/functions/orders-workflow/domain.mjs';
+import {supplierBuyerCode} from '../../../supabase/functions/orders-workflow/supplier-buyer-codes.mjs';
+import {supplierFreightMode} from '../../../supabase/functions/orders-workflow/supplier-freight-mode.mjs';
+import {paymentBaseDate,paymentSchedule,paymentScheduleText} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
+import {activeVehicleForDriver} from './frota-vinculos.mjs';
+import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
+
+const fmt=n=>Number(n).toLocaleString('pt-BR');
+const ficticio={motorista:'FICTÍCIO',placas:['ABC1234'],provisorio:true};
+const initial=()=>({supplier:'',unit:'',date:paymentBaseDate(new Date()),term:'',origin:'',driver:'FICTICIO',items:[]});
+const qtyOptions=Array.from({length:2000},(_,i)=>i+1);
+const isCiplan=s=>/CIPLAN/i.test(String(s?.nome||s?.id||''));
+export function transportPreview(freight,ciplan,transport){
+ return freight==='FOB'&&!ciplan?{motorista:transport.motorista,placas:[...transport.placas],provisorio:transport.provisorio}:{};
+}
+export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles=[],busy=false}){
+ const [open,setOpen]=useState(false),[form,setForm]=useState(initial),[review,setReview]=useState(null),[approved,setApproved]=useState(false);
+ const suppliers=(data.fornecedores||[]).filter(s=>s.id&&s.ativo!==false);
+ const units=(data.unidades||[]).filter(u=>u.id&&u.ativo!==false&&u.cnpj);
+ const supplier=suppliers.find(s=>s.id===form.supplier),unit=units.find(u=>u.id===form.unit);
+ const code=supplierBuyerCode(supplier,unit);
+ const ciplan=isCiplan(supplier),freight=ciplan?'CIF':supplierFreightMode(supplier);
+ const products=supplier?supplierProducts(data,supplier.id):[];
+ const terms=supplier?supplierTerms(data,supplier.id):[];
+ const origins=supplier?supplierExpeditions(data,supplier.id):[];
+ const drivers=(data.motoristas||[]).filter(isDriverDraftSelectable);
+ const driver=drivers.find(d=>d.id===form.driver);
+ const vehicle=driver&&activeVehicleForDriver({links:fleetLinks,vehicles:fleetVehicles,driverId:driver.id})?.vehicle;
+ const legacy=driver?[driver.placa1,driver.placa2,driver.placa3,driver.placa4].filter(Boolean):[];
+ const plates=vehicle?.placa?[vehicle.placa,...(vehicle.placas_carretas?.length?vehicle.placas_carretas:legacy[0]===vehicle.placa?legacy.slice(1):[])]:legacy;
+ const transport=form.driver==='FICTICIO'?ficticio:{motorista:driver?.nome||'',placas:plates,provisorio:false};
+ const lines=form.items.map(i=>{const p=products.find(p=>p.id===i.id);return {id:i.id,produto:p?.nome||'',pesoKg:Number(p?.pesoKg||0),qtd:Number(i.qtd)};});
+ const total=lines.reduce((a,b)=>a+b.qtd,0),weight=lines.reduce((a,b)=>a+b.qtd*b.pesoKg,0);
+ const schedule=paymentSchedule(form.term,form.date);
+ const errors=[];
+ if(!supplier||!unit||!code)errors.push('Selecione fornecedor, CNPJ e código cadastrado.');
+ if(!freight||!origins.some(o=>o.nome===form.origin)||!terms.includes(form.term)||!schedule.vencimentosPagamento.length)errors.push('Confira frete, expedição, data e pagamento.');
+ if(!lines.length||lines.some(l=>!l.produto||!Number.isInteger(l.qtd)||l.qtd<=0||l.pesoKg<=0))errors.push('Selecione produtos, quantidades e pesos cadastrados.');
+ if(!transport.motorista||!transport.placas[0])errors.push('Selecione motorista com veículo vinculado ou FICTÍCIO.');
+ const update=patch=>{setForm(f=>({...f,...patch}));setReview(null);setApproved(false);};
+ const close=()=>{setOpen(false);setReview(null);setApproved(false);};
+ function prepare(){
+  if(errors.length||busy||review)return;
+  const external={fornecedor:supplier.nome,comprador:'FORTE ATACAREJO LTDA',cnpj:unit.cnpj,codigo:code,data:form.date,pagamento:form.term,vencimentos:schedule.vencimentosPagamento,expedicao:form.origin,frete:freight,produtos:lines,totalSacos:total,pesoTotalKg:weight,...transportPreview(freight,ciplan,transport)};
+  setReview({external,internal:{motorista:transport.motorista,placas:[...transport.placas],provisorio:transport.provisorio}});setApproved(false);
+ }
+ return <section className="ft-card" aria-label="Agente Master — compras">
+  <div className="ft-card-heading"><h3>AGENTE MASTER — NOVO PEDIDO</h3><button type="button" className={open?'ft-outline':'ft-primary'} disabled={busy} aria-expanded={open} onClick={()=>open?close():setOpen(true)}>{open?'Recolher':'Abrir Agente Master'}</button></div>
+  <p className="ft-hint">Compras por seleção, conferência e aprovação. Demonstração: sem envio ao portal, sem criação de OS e sem chamada ao agente externo.</p>
+  {open&&<div>
+   <label>Fornecedor<select value={form.supplier} disabled={!!review} onChange={e=>{const id=e.target.value;update({supplier:id,items:[],origin:'',term:''});}}><option value="">Selecione</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select></label>
+   <label>Comprador<select value="FORTE ATACAREJO LTDA" disabled={!!review} onChange={()=>{}}><option>FORTE ATACAREJO LTDA</option></select></label>
+   <label>Código no fornecedor<select value={code} disabled={!!review} onChange={()=>{}}><option value={code}>{code||'A confirmar no cadastro do fornecedor'}</option></select></label>
+   <label>Empresa / CNPJ<select value={form.unit} disabled={!!review} onChange={e=>update({unit:e.target.value})}><option value="">Selecione</option>{units.map(u=><option key={u.id} value={u.id}>{u.nome} — {u.cnpj}</option>)}</select></label>
+   <label>Data do pedido<input type="date" value={form.date} disabled={!!review} onChange={e=>update({date:e.target.value})}/></label>
+   <label>Pagamento<select value={form.term} disabled={!!review} onChange={e=>update({term:e.target.value})}><option value="">Selecione</option>{terms.map(t=><option key={t} value={t}>{t}</option>)}</select></label>
+   <p>Vencimentos previstos: {paymentScheduleText(schedule)||'A definir'}</p>
+   <label>Expedição<select value={form.origin} disabled={!!review} onChange={e=>update({origin:e.target.value})}><option value="">Selecione</option>{origins.map(o=><option key={o.nome} value={o.nome}>{o.nome}</option>)}</select></label>
+   <label>Frete<select value={freight} disabled={!!review} onChange={()=>{}}><option value={freight}>{freight||'A confirmar no cadastro'}</option></select></label>
+   <h4>Produtos comprados</h4>
+   {form.items.map((i,index)=><div className="ft-client" key={index}><label>Produto {index+1}<select value={i.id} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,id:e.target.value}:x)})}><option value="">Selecione</option>{products.filter(p=>p.id===i.id||!form.items.some(x=>x.id===p.id)).map(p=><option key={p.id} value={p.id}>{p.nome} — {p.pesoKg} kg</option>)}</select></label><label>Quantidade (sacos)<select value={i.qtd} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,qtd:Number(e.target.value)}:x)})}>{qtyOptions.map(q=><option key={q} value={q}>{fmt(q)}</option>)}</select></label><button type="button" className="ft-outline" disabled={!!review} onClick={()=>update({items:form.items.filter((_,j)=>j!==index)})}>Excluir produto</button></div>)}
+   <button type="button" className="ft-outline" disabled={!!review||form.items.length>=products.length} onClick={()=>update({items:[...form.items,{id:'',qtd:100}]})}>+ Incluir produto</button>
+   <p><strong>{fmt(total)} sacos · {fmt(weight)} kg</strong></p>
+   <h4>Motorista e veículo</h4>
+   <label>Motorista<select value={form.driver} disabled={!!review} onChange={e=>update({driver:e.target.value})}><option value="FICTICIO">FICTÍCIO — a contratar</option>{drivers.map(d=><option key={d.id} value={d.id}>{d.nome}</option>)}</select></label>
+   <p>Placa do cavalo: <b>{transport.placas[0]||'A vincular'}</b></p><p>Carretas: {transport.placas.slice(1).join(' / ')||'—'}</p>
+   <p className="ft-hint">{ciplan||freight==='CIF'?'Motorista e placas exclusivos do registro interno.':transport.provisorio?'FOB: dados provisórios; substituir após contratação e somente usar se o fornecedor aceitar.':'FOB: dados do transporte seguem na prévia externa.'}</p>
+   {!review&&<><ul>{errors.map(e=><li key={e}>{e}</li>)}</ul><button type="button" className="ft-primary" disabled={busy||!!errors.length} onClick={prepare}>Enviar ao Agente</button></>}
+   {review&&<section aria-label="Prévia exata do pedido ao fornecedor" className="ft-client">
+    <h4>Prévia ao fornecedor — simulação</h4>
+    <pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(review.external,null,2)}</pre>
+    <h4>Registro interno — não transmitido</h4><p>{review.internal.motorista} · {review.internal.placas.join(' / ')}</p>
+    {!approved?<><p>Autoriza o envio simulado desta versão?</p><button type="button" className="ft-primary" onClick={()=>setApproved(true)}>APROVADO — SIMULAR ENVIO</button></>:<p role="status">Aprovação simulada. Nenhum dado transmitido ao fornecedor.</p>}
+    <button type="button" className="ft-outline" onClick={()=>{setReview(null);setApproved(false);}}>Corrigir pedido</button>
+    <button type="button" className="ft-outline" onClick={()=>{setForm(initial());setReview(null);setApproved(false);}}>Cancelar pedido</button>
+   </section>}
+  </div>}
+ </section>;
+}
