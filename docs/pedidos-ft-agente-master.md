@@ -1,12 +1,14 @@
 # AGENTE MASTER — PEDIDOS FT
 
 ## Ordem da tela inicial
-1. Formulário do agente aberto por padrão.
-2. Novo pedido manual (fluxo existente).
-3. Central de pendências.
-4. Nossa OS (identificador interno, imutável).
-5. Pedido do fornecedor (numeroPedidoFornecedor): número oficial retornado pelo fornecedor, incluindo número do pedido SAP na CIPLAN; não confundir com OS, SO, cotação ou protocolo.
+1. Nossa OS (identificador interno, imutável), imediatamente abaixo do cabeçalho.
+2. Pedido do fornecedor (numeroPedidoFornecedor): número oficial retornado pelo fornecedor, incluindo número do pedido SAP na CIPLAN; não confundir com OS, SO, cotação ou protocolo. Exibir junto da Nossa OS, antes do agente.
+3. Formulário do agente aberto por padrão.
+4. Novo pedido manual (fluxo existente).
+5. Central de pendências.
 6. OS / ordem de compra do cliente (ordemCompraCliente por venda vinculada; pode haver várias por carga).
+
+Os números superiores identificam a carga selecionada. Uma compra nova em preparação não deve herdar os números da carga selecionada. Sem carga ou confirmação, mostrar o estado de espera; nunca gerar número fictício como referência oficial.
 
 ## Contrato obrigatório da futura integração
 - Enviar ao Agente é apenas conferência interna, sem transmissão a fornecedor.
