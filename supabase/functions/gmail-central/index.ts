@@ -10,6 +10,7 @@ import {parseNfe,parsePdfText,supplierDecision,matchDossier,validatePush,pushRea
 import {CENTRAL_EMAIL,partsOf,decodeBytes,describeDocument,historyMessages} from './domain.mjs';
 import {parseCiplan,safeCandidates} from './supplier-confirmation.mjs';
 import {applyWorkflow,supplierProducts} from '../orders-workflow/domain.mjs';
+import {buyerAllowedForSupplier} from '../orders-workflow/votorantim-buyer.mjs';
 import {discoverSupplierInvoice,supplierInvoiceReferences,loadSupplierInvoiceSources} from './supplier-invoice-preview.mjs';
 import {supplierConfirmationChannel} from '../orders-workflow/communications.mjs';
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
@@ -166,23 +167,95 @@ Deno.serve(async req=>{
   const permission=await scoped.rpc('fc_operacao_autorizada');if(permission.error||permission.data!==true)return reply({error:'Acesso operacional não autorizado.'},403);
   const state=ok(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
   const number=String(body.numeroPedidoFornecedor||'').trim();if(!/^[A-Za-z0-9][A-Za-z0-9 .\/-]{1,39}$/.test(number))throw Error('Informe o número oficial do pedido.');
+  // A confirmação comercial pode chegar antes do XML e sem anexos.
+  // Não a converta em NF, não vincule documentos e não adivinhe CNPJ ou SKU.
+  let orderConfirmation:any=null,confirmationWarning='';
+  const selected=(state.fornecedores||[]).find((f:any)=>f.id===body.fornecedorId&&f.ativo!==false);
+  if(selected&&/VOTORANTIM|ITA[ÚU]|TOCANTINS/i.test(String(selected.nome||''))&&/^\d{2,40}$/.test(number)){
+   try{
+    const t=await token(c),profile=await api(t,'/profile');
+    if(String(profile.emailAddress).toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
+    const q=new URLSearchParams({q:'from:VC-CRC-VotorantimCimentos@vcimentos.com subject:"Confirmação de Pedido" "'+number+'" -in:spam -in:trash -in:sent',maxResults:'10'});
+    const list=await api(t,'/messages?'+q);
+    const candidates:any[]=[];
+    for(const m of (list.messages||[]).slice(0,10)){
+     const full=await api(t,'/messages/'+encodeURIComponent(m.id)+'?format=full');
+     const h=Object.fromEntries((full.payload?.headers||[]).map((v:any)=>[String(v.name).toLowerCase(),String(v.value||'')]));
+     const sender=String(h.from||'').match(/<([^<>]+)>/)?.[1]||String(h.from||'');
+     if(sender.trim().toLowerCase()!=='vc-crc-votorantimcimentos@vcimentos.com'||String(h.subject||'').trim().toLowerCase()!=='confirmação de pedido')continue;
+     const parts:string[]=[];
+     function collectConfirmation(part:any){if(!part)return;if(!part.filename&&part.mimeType==='text/plain'&&part.body?.data&&part.body.data.length<=500000)parts.push(new TextDecoder().decode(decodeBytes(part.body.data)));for(const child of part.parts||[])collectConfirmation(child);}
+     collectConfirmation(full.payload);
+     for(const raw of parts){
+      const ref=raw.match(/pedido de compra\s*n[º°o.]?\s*(\d+)\s+foi gerado/i)?.[1];
+      const buyer=raw.match(/Raz[aã]o Social\s*-\s*([^\r\n]+)/i)?.[1]?.trim();
+      if(ref!==number||!buyer||!/^FORTE\s+ATACAREJO\s+LTDA\.?$/i.test(buyer))continue;
+      const items=[...raw.matchAll(/Quantidade:\s*([^\r\n]+)\r?\n\s*Descri[cç][aã]o do Produto:\s*([^\r\n]+)/gi)].map(x=>({quantity:x[1].trim().slice(0,80),description:x[2].trim().slice(0,200)}));
+      const field=(re:RegExp)=>raw.match(re)?.[1]?.trim().slice(0,160)||'';
+      candidates.push({number,buyer,items,payment:field(/Condi[cç][aã]o de Pagamento:\s*([^\r\n]+)/i),loading:field(/Previs[aã]o de Carregamento[^\r\n:]*:\s*([^\r\n]+)/i),origin:field(/Entrega por:\s*([^\r\n]+)/i),freight:field(/Incoterms:\s*([^\r\n]+)/i),messageId:full.id,mailbox:CENTRAL_EMAIL});
+      break;
+     }
+    }
+    if(candidates.length===1&&!list.nextPageToken)orderConfirmation=candidates[0];
+    else if(candidates.length>1||list.nextPageToken)confirmationWarning='Mais de uma confirmação possível. Confira o Gmail antes de vincular.';
+   }catch{confirmationWarning='Não foi possível consultar a confirmação comercial no Gmail.';}
+  }
+  // CIPLAN already has a strict, separately tested confirmation parser.
+  if(selected&&selected.id==='f-ciplan'&&/^\d{5,20}$/.test(number)){
+   try{
+    const t=await token(c),profile=await api(t,'/profile');
+    if(String(profile.emailAddress).toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
+    const q=new URLSearchParams({q:'from:BR_Svc_RelaySAP@ciplan.com.br subject:"Ciplan - Pedido de Venda '+number+'" -in:spam -in:trash -in:sent',maxResults:'10'});
+    const list=await api(t,'/messages?'+q);
+    const candidates:any[]=[];
+    for(const m of (list.messages||[]).slice(0,10)){
+     const full=await api(t,'/messages/'+encodeURIComponent(m.id)+'?format=full');
+     const h=Object.fromEntries((full.payload?.headers||[]).map((v:any)=>[String(v.name).toLowerCase(),String(v.value||'')]));
+     if(!full.internalDate||!Number.isFinite(Number(full.internalDate)))continue;
+     const parts:string[]=[];
+     function collectCiplan(part:any){if(!part)return;if(!part.filename&&['text/plain','text/html'].includes(part.mimeType)&&part.body?.data&&part.body.data.length<=500000)parts.push(new TextDecoder().decode(decodeBytes(part.body.data)));for(const child of part.parts||[])collectCiplan(child);}
+     collectCiplan(full.payload);
+     for(const raw of parts){
+      const plain=raw.replace(/<[^>]*>/g,' ').replace(/&nbsp;|&#160;/gi,' ').replace(/\s+/g,' ');
+      if(!/\bFORTE\s+ATACAREJO\s+LTDA\b/i.test(plain))continue;
+      const parsed=parseCiplan({subject:h.subject,from:h.from,body:raw,receivedAt:new Date(Number(full.internalDate)).toISOString(),messageId:full.id});
+      if(!parsed||parsed.numero!==number)continue;
+      candidates.push({number,buyer:'FORTE ATACAREJO LTDA',items:parsed.itens.map((i:any)=>({quantity:String(i.qtd)+' SC',description:i.produto})),payment:parsed.prazo+' dias',origin:'',loading:'',freight:parsed.frete,messageId:parsed.messageId,mailbox:CENTRAL_EMAIL});
+      break;
+     }
+    }
+    if(candidates.length===1&&!list.nextPageToken)orderConfirmation=candidates[0];
+    else if(candidates.length>1||list.nextPageToken)confirmationWarning='Mais de uma confirmação possível. Confira o Gmail antes de vincular.';
+   }catch{confirmationWarning='Não foi possível consultar a confirmação comercial CIPLAN no Gmail.';}
+  }
   const cnpj=(v:any)=>String(v||'').replace(/\D/g,'');
   const suppliers=(state.fornecedores||[]).filter((f:any)=>f.ativo!==false&&(!body.fornecedorId||f.id===body.fornecedorId)&&validCnpj(cnpj(f.cnpj)));
   const units=(state.unidades||[]).filter((u:any)=>(!body.unidadeId||u.id===body.unidadeId)&&validCnpj(cnpj(u.cnpj)));
   const rules=ok(await db.from('gmail_hub_supplier_rules').select('*').eq('empresa_id',empresa).eq('active',true)).filter((r:any)=>suppliers.some((f:any)=>cnpj(f.cnpj)===cnpj(r.cnpj)));
-  const pairs=suppliers.filter((f:any)=>rules.some((r:any)=>cnpj(r.cnpj)===cnpj(f.cnpj))).flatMap((f:any)=>units.map((u:any)=>({number,issuer:cnpj(f.cnpj),buyer:cnpj(u.cnpj),fornecedorId:f.id,unidadeId:u.id,products:supplierProducts(state,f.id)})));
-  if(!pairs.length)throw Error('Nenhum fornecedor homologado ou unidade compradora válida para a consulta.');
+  const pairs=suppliers.filter((f:any)=>rules.some((r:any)=>cnpj(r.cnpj)===cnpj(f.cnpj))).flatMap((f:any)=>units.filter((u:any)=>buyerAllowedForSupplier(f.id,u)).map((u:any)=>({number,issuer:cnpj(f.cnpj),buyer:cnpj(u.cnpj),fornecedorId:f.id,unidadeId:u.id,products:supplierProducts(state,f.id)})));
+  if(!pairs.length){if(orderConfirmation)return reply({status:'NOT_FOUND',orderConfirmation,confirmationWarning:'Confirme a unidade compradora e a homologação fiscal do fornecedor antes de consultar a NF.'});throw Error('Nenhum fornecedor homologado ou unidade compradora válida para a consulta.');}
   const read=async()=>discoverSupplierInvoice(await loadSupplierInvoiceSources(db,empresa,number),pairs);
-  const queries=orderDocumentQueries({references:supplierInvoiceReferences(number),senders:rules.flatMap((r:any)=>r.senders||[]),domains:rules.flatMap((r:any)=>r.domains||[]),createdAt:new Date(Date.now()-30*86400000).toISOString()});
+
   let preview=await read(),incomplete=false;
   if(preview.status==='NOT_FOUND'||preview.costMismatch){
-   const result=await worker({empresa,queries});if(result.busy)return reply({error:'Central Gmail ocupada. Tente novamente.'},409);if(result.pending)return reply({error:'Autorize a conta Google da central Gmail antes de consultar.'},400);
-   preview=await read();
-   incomplete=!!result.incomplete&&preview.status==='NOT_FOUND';
+   try{
+  const queries=orderDocumentQueries({references:supplierInvoiceReferences(number),senders:rules.flatMap((r:any)=>r.senders||[]),domains:rules.flatMap((r:any)=>r.domains||[]),createdAt:new Date(Date.now()-30*86400000).toISOString()});
+    const result=await worker({empresa,queries});
+    if(result.busy){if(!orderConfirmation)return reply({error:'Central Gmail ocupada. Tente novamente.'},409);throw Error('Central Gmail ocupada. Tente novamente.');}
+    if(result.pending){if(!orderConfirmation)return reply({error:'Autorize a conta Google da central Gmail antes de consultar.'},400);throw Error('Autorize a conta Google da central Gmail antes de consultar.');}
+    preview=await read();
+    incomplete=!!result.incomplete&&preview.status==='NOT_FOUND';
+   }catch(e){
+    if(!orderConfirmation)throw e;
+    // Uma falha fiscal não apaga uma confirmação comercial já verificada.
+    incomplete=true;
+    confirmationWarning='Confirmação localizada; consulta fiscal indisponível ou parcial. Repita após o faturamento.';
+    return reply({status:'NOT_FOUND',documents:[],incomplete,orderConfirmation,confirmationWarning});
+   }
   }
   const buyer=pairs.find((p:any)=>p.fornecedorId===preview.fornecedorId&&p.unidadeId===preview.unidadeId)?.buyer;
   const documents=preview.dossierId?ok(await db.from('gmail_hub_sources').select('id,filename,kind,metadata').eq('empresa_id',empresa).eq('allowed',true).eq('dossier_id',preview.dossierId).in('kind',['XML_NFE','DANFE','BOLETO']).limit(100)).filter((d:any)=>d.kind==='XML_NFE'?d.id===preview.sourceId:d.kind==='DANFE'?d.metadata?.key===preview.key:d.metadata?.valid===true&&String(d.metadata?.payer_cnpj)===buyer&&preview.installments?.some((i:any)=>i.due===d.metadata?.due&&i.amount_cents===d.metadata?.amount_cents)).map((d:any)=>({kind:d.kind,filename:d.filename})):[];
-  return reply({...preview,documents,incomplete});
+  return reply({...preview,documents,incomplete,orderConfirmation,confirmationWarning});
  }
  if(body.action==='IMPORT_ORDER_DOCUMENTS'){
   if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Importação restrita à administração de Vendas.'},403);
