@@ -25,6 +25,26 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByLabel('Selecionar carga do PEDIDOS FT',{exact:true}).locator('option').first().innerText(),'OS-000001');
  assert.equal(await page.locator('.ft-summary,.ft-protocol,.ft-status').count(),0);
  assert.equal(await page.getByLabel('Protocolo do pedido',{exact:true}).count(),0);
+ const agent=page.getByRole('region',{name:'Agente Master — compras'});
+ assert(await agent.isVisible());
+ assert(await page.locator('#ft-carga').evaluate(el=>!!(el.compareDocumentPosition(document.querySelector('[aria-label="Agente Master — compras"]'))&Node.DOCUMENT_POSITION_FOLLOWING)));
+ const beforeAgent=await page.evaluate(()=>JSON.stringify(window.fixtureState));
+ await agent.getByLabel('Fornecedor',{exact:true}).selectOption('g');
+ await agent.getByLabel('Empresa / CNPJ').selectOption('u');
+ await agent.getByLabel('Pagamento',{exact:true}).selectOption('14 dias');
+ await agent.getByLabel('Expedição',{exact:true}).selectOption('Arcos');
+ await agent.getByRole('button',{name:'+ Incluir produto',exact:true}).click();
+ await agent.getByLabel('Produto 1',{exact:true}).selectOption('q');
+ assert(await agent.getByText('ABC1234',{exact:true}).isVisible());
+ await agent.getByRole('button',{name:'Enviar ao Agente',exact:true}).click();
+ const agentPreview=agent.getByRole('region',{name:'Prévia exata do pedido ao fornecedor'});
+ assert(await agentPreview.isVisible());
+ assert.equal(await agentPreview.getByText('Motorista: FICTÍCIO',{exact:true}).count(),0);
+ await agentPreview.getByRole('button',{name:'APROVADO — SIMULAR ENVIO',exact:true}).click();
+ assert(await agentPreview.getByText('Aprovação simulada. Nenhum dado transmitido ao fornecedor.').isVisible());
+ await agentPreview.getByRole('button',{name:'Cancelar pedido',exact:true}).click();
+ assert.equal(await page.evaluate(()=>JSON.stringify(window.fixtureState)),beforeAgent);
+
  assert.equal(await page.getByRole('heading',{name:'1. Compra, fornecedor e paletes',exact:true}).count(),1);
  assert.equal(await page.locator('#ft-campo-1').getByRole('heading',{name:'Paletes da carga',exact:true}).count(),1);
  assert.equal(await page.getByRole('heading',{name:'2. Motorista e carregamento',exact:true}).count(),1);
@@ -78,7 +98,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByRole('button',{name:'Salvar motorista e condições da carga',exact:true}).count(),1,'a ordem deve abrir vinculada a mesma carga do dossiê');
  assert.equal(await page.getByLabel('Expedição (origem da carga)',{exact:true}).inputValue(),'Arcos');assert(await page.getByLabel('Expedição (origem da carga)',{exact:true}).evaluate(e=>e.readOnly));
  assert.equal(await page.getByRole('navigation',{name:'Navegação do Pedidos FT'}).count(),1);await page.getByRole('button',{name:/Voltar ao Pedidos FT/}).click();
- await page.getByRole('button',{name:'Novo pedido ao fornecedor',exact:true}).click();
+ await page.getByRole('button',{name:'Novo pedido manual',exact:true}).click();
  await page.evaluate(()=>window.disableDrivers());
  await page.getByText('Nenhum motorista habilitado para pedidos',{exact:true}).waitFor();
  assert.equal(await page.getByRole('combobox',{name:'Motorista, CPF ou placa',exact:true}).locator('option').count(),1);
@@ -117,7 +137,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await supplierConfirmation.getByRole('button',{name:'Salvar número do fornecedor'}).click();
  await page.locator('.ft-picker').getByText('0006015647',{exact:true}).waitFor();
  assert.deepEqual(await page.evaluate(()=>[window.fixtureState.cargas[0].numeroPedidoFornecedor,window.fixtureState.comprasFornecedor[0].numeroPedidoFornecedor]),['0006015647','0006015647']);
- await page.getByRole('button',{name:'Novo pedido ao fornecedor',exact:true}).click();
+ await page.getByRole('button',{name:'Novo pedido manual',exact:true}).click();
  await page.getByRole('combobox',{name:'Fornecedor',exact:true}).selectOption('g');
  assert.equal(await page.getByLabel('Condição de paletes',{exact:true}).inputValue(),'Com pallets');
  assert.equal(await page.getByLabel('Frete conforme fornecedor',{exact:true}).inputValue(),'CIF');
