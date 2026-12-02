@@ -8213,10 +8213,10 @@ function EmissorBoletosVenda({ data, onChange, canal, currentUser, onClose, init
   const [novaMulta, setNovaMulta] = useState("");
   const [jurosMes, setJurosMes] = useState(String(itau.jurosPadrao ?? 5));
   const [multa, setMulta] = useState(String(itau.multaPadrao ?? 2));
-  const [envioWhatsapp, setEnvioWhatsapp] = useState(true);
+  const [envioWhatsapp, setEnvioWhatsapp] = useState(false);
   const [envioEmail, setEnvioEmail] = useState(false);
   const [incluirNota, setIncluirNota] = useState(false);
-  const [envioAutomatico, setEnvioAutomatico] = useState(true);
+  const [envioAutomatico, setEnvioAutomatico] = useState(false);
   const [bankBusy,setBankBusy]=useState(false);
   const [bankMessage,setBankMessage]=useState('');
   const [validated,setValidated]=useState({});
@@ -8261,7 +8261,7 @@ function EmissorBoletosVenda({ data, onChange, canal, currentUser, onClose, init
     const novos = Array.from({ length:qtd }, (_,i) => {
       const d = new Date(base); d.setDate(d.getDate() + i * Number(intervalo || 30));
       const valor = i === qtd - 1 ? Number((total - valorBase * (qtd - 1)).toFixed(2)) : valorBase;
-      return { id:uid("bcli"), vendaId:venda.id, vendaIds:venda.vendaIds, numeroVenda:venda.numeroVenda, cliente:venda.cliente || venda.nomeCliente || "", clienteId:venda.clienteId || "", canal, banco:"ITAÚ", especie:itau.especiePadrao || "DM - DUPLICATA DE VENDA MERCANTIL", parcela:i+1, totalParcelas:qtd, valor, vencimento:d.toISOString().slice(0,10), jurosMes:juros, multa:multaValor, negativacao:false, protestoAutomatico:false, status:"AGUARDANDO EMISSÃO API", alteracaoLiberadaEm:new Date(Date.now()+86400000).toISOString().slice(0,10), envioWhatsapp, envioEmail, incluirNota, envioAutomatico, lembreteDiarioAposVencimento:true, criadoEm:nowISO(), criadoPor:currentUser?.nome || "USUÁRIO" };
+      return { id:uid("bcli"), vendaId:venda.id, vendaIds:venda.vendaIds, numeroVenda:venda.numeroVenda, cliente:venda.cliente || venda.nomeCliente || "", clienteId:venda.clienteId || "", canal, banco:"ITAÚ", especie:itau.especiePadrao || "DM - DUPLICATA DE VENDA MERCANTIL", parcela:i+1, totalParcelas:qtd, valor, vencimento:d.toISOString().slice(0,10), jurosMes:juros, multa:multaValor, negativacao:false, protestoAutomatico:false, status:"AGUARDANDO EMISSÃO API", alteracaoLiberadaEm:new Date(Date.now()+86400000).toISOString().slice(0,10), envioWhatsapp, envioEmail, incluirNota, envioAutomatico:envioAutomatico&&(envioWhatsapp||envioEmail), lembreteDiarioAposVencimento:true, criadoEm:nowISO(), criadoPor:currentUser?.nome || "USUÁRIO" };
     });
     onChange((d) => ({ ...d, boletosClientes:[...(d.boletosClientes || []), ...novos], bankEvents:[...(d.bankEvents || []), ...novos.map((b) => ({ id:uid("bankevt"), provedor:"ITAU", tipo:"SOLICITAÇÃO DE EMISSÃO", status:"PENDENTE", numeroVenda:b.numeroVenda, boletoId:b.id, detalhe:`PARCELA ${b.parcela}/${b.totalParcelas} • ${money(b.valor)} • VENC. ${formatDateBR(b.vencimento)}`, criadoEm:nowISO(), usuario:currentUser?.nome || "USUÁRIO" }))] }));
     alert(`${qtd} TÍTULO(S) PREPARADO(S). USE VALIDAR NO ITAÚ ANTES DE SOLICITAR O REGISTRO DEFINITIVO.`);
