@@ -239,6 +239,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  const linkedVehicle=fleetVehicles.find(vehicle=>vehicle.id===currentLink?.veiculo_id);
  const driverPlates=[driver?.placa1,driver?.placa2,driver?.placa3,driver?.placa4].filter(Boolean);
  const registeredPlates=linkedVehicle?.placa?[linkedVehicle.placa,...(linkedVehicle.placas_carretas?.length?linkedVehicle.placas_carretas:driverPlates[0]===linkedVehicle.placa?driverPlates.slice(1):[])]:driverPlates;
+ const assignedDriverName=[driver?.nome,c.motorista,c.motoristaSnapshot?.nome].find(name=>typeof name==='string'&&name.trim())?.trim();
  const displayedPlates=savedPlates.length?savedPlates:registeredPlates;
  const saleLabels=new Map(clients.flatMap(client=>[
   ...client.salesGroups.map(sale=>[sale.id,client.nome+' · '+sale.numero]),
@@ -262,6 +263,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   <nav className="ft-step-nav" aria-label="Etapas da OS">{['Compra e paletes','Motorista','Destino e clientes','Conciliação','Documentos da carga','Histórico'].map((label,i)=><button type="button" className="ft-outline" key={label} onClick={()=>jump(i+1)}><span>{i+1}</span> {label}</button>)}</nav>
   <Panel title="1. Compra, fornecedor e paletes" aside={<button type="button" className="ft-text-button" onClick={()=>go('fornecedor',1)}>Abrir compra</button>}>
    <Field label="Fornecedor" value={supplier?.nome||c.fornecedor}/>
+   {assignedDriverName&&<Field label="Motorista" value={assignedDriverName}/>}
    <Field label="Pagamento do fornecedor" value={order?.pagamento||c.condicaoFornecedor||'Não registrado'}/>
    <Field label="Vencimentos previstos" value={paymentScheduleText(order||c)||'Não registrados'}/>
    <Field label="Expedição (origem da carga)" value={c.localCarregamento||c.origem}/>
@@ -282,7 +284,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   </Panel>
 
   <Panel title="2. Motorista e carregamento" aside={<button type="button" className="ft-text-button" onClick={()=>go('ordem',2)}>Abrir ordem</button>}>
-   <Field label="Motorista" value={driver?.nome||c.motorista}/>
+   {!assignedDriverName&&<Field label="Motorista" value="A definir"/>}
    {onChangeDriver&&<DriverChange key={c.id} carga={c} options={driverOptions} onSave={onChangeDriver} busy={busy}/> }
    {driver&&onLinkVehicle&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>onLinkVehicle(driver.id)}>Vincular motorista e veículo</button>}
    {driver&&<DriverIntake key={driver.id} driver={driver}/>}
