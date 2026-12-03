@@ -246,7 +246,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  ]));
  const documentActionsLocked=busy||!!c.finalizadaEm||c.status==='CANCELADA';
  const customerDocs=documents.filter(doc=>doc.clienteId||doc.vendaId);
- const statusTone=r.status==='CONCILIADA'?'good':r.status==='DIVERGENTE'?'bad':'warn';
+ const conciliada=r.status==='CONCILIADA';
  const needsPalletAttention=pallets.status!=='REGRA CADASTRADA';
  return <section className="ft-app ft-overview" aria-label="PEDIDOS FT">
   <header className="ft-top">
@@ -297,7 +297,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   <Panel title="3. Como será feita a distribuição?" aside={(!c.destinacaoExclusiva||c.destinoTipo==="VENDA DIRETA")&&<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Adicionar cliente</button>}>
    <Field label="Distribuição" value={c.destinoTipo==='GALPÃO'&&c.destinacaoExclusiva?'Galpão de Caldas Novas — 100%':c.destinoTipo==='VENDA DIRETA'?'Venda direta aos clientes':'A definir / conferir'}/>
    {onSetDestination&&<div className="ow-actions"><button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||!!c.estoqueConsolidado||!!c.ordemMotoristaEnviada||!!c.fretePublicadaId||clients.length>0} onClick={()=>{if(confirm('Destinar 100% desta carga ao Galpão de Caldas Novas, sem clientes?'))onSetDestination(c.id,'GALPÃO').catch(()=>{});}}>Galpão de Caldas Novas — 100%</button><button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||!!c.estoqueConsolidado||!!c.ordemMotoristaEnviada||!!c.fretePublicadaId} onClick={()=>onSetDestination(c.id,'VENDA DIRETA').catch(()=>{})}>Clientes</button></div>}
-   {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&<div className="ft-client"><b>Recebimento integral no galpão</b>{items.map((i,n)=><Field key={i.produtoId||n} label={i.produto} value={number(i.qtd)+' sacos'}/>)}<p>{c.estoqueConsolidado?'Entrada integral registrada no FORTE OP.':'Importar para o estoque do FORTE OP?'}</p>{onWarehouseReceipt&&!c.estoqueConsolidado&&<div className="ow-actions"><button type="button" className="ft-primary" disabled={busy} onClick={()=>{if(confirm('Confirma recebimento físico integral de todos os produtos da NF conciliada no galpão?'))onWarehouseReceipt(c.id,true).catch(()=>{});}}>Sim — importar 100%</button><button type="button" className="ft-outline" disabled={busy} onClick={()=>onWarehouseReceipt(c.id,false).catch(()=>{})}>Não — sem entrada</button></div>}{c.recebimentoGalpao?.importar===false&&<small>Importação não confirmada.</small>}</div>}
+   {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&<div className="ft-client"><b>Recebimento integral no galpão</b><p>{c.estoqueConsolidado?'Entrada integral registrada no FORTE OP.':'Importar para o estoque do FORTE OP?'}</p>{onWarehouseReceipt&&!c.estoqueConsolidado&&<div className="ow-actions"><button type="button" className="ft-primary" disabled={busy} onClick={()=>{if(confirm('Confirma recebimento físico integral de todos os produtos da NF conciliada no galpão?'))onWarehouseReceipt(c.id,true).catch(()=>{});}}>Sim — importar 100%</button><button type="button" className="ft-outline" disabled={busy} onClick={()=>onWarehouseReceipt(c.id,false).catch(()=>{})}>Não — sem entrada</button></div>}{c.recebimentoGalpao?.importar===false&&<small>Importação não confirmada.</small>}</div>}
    {onLinkSale&&!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<div className="ft-client"><label>Vincular venda à OS<select aria-label="Vincular venda à OS" value={saleToLink} onChange={e=>setSaleToLink(e.target.value)}><option value="">Selecione uma venda disponível</option>{availableSales.filter(g=>g.rows.every(v=>!v.cargaId||v.cargaId===c.id)&&!g.rows.some(v=>(c.vendaIds||[]).includes(v.id)||v.cargaId===c.id)).map(g=><option key={g.id} value={g.id}>{g.numero} · {g.cliente}</option>)}</select></label><button type="button" className="ft-outline" disabled={!saleToLink||busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={async()=>{try{await onLinkSale(c.id,saleToLink);setSaleToLink('');}catch{}}}>Vincular venda selecionada</button></div>}
    {clients.length?clients.map(client=><div className="ft-client" key={client.id}>
     <div className="ft-client-name"><b>{client.nome}</b></div>
@@ -308,15 +308,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    </div>):!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<p className="ft-hint">Ainda não há clientes atribuídos a esta carga.</p>}
   </Panel>
 
-  <Panel title="4. Conciliação da carga" aside={<Pill tone={statusTone}>{r.status}</Pill>}>
-   <h4>Conciliação por produto</h4>
-   <div className="ft-numbers">
-    <div><small>Comprado</small><strong>{number(r.comprado)}</strong></div>
-    <div><small>{c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'?'Destinado ao galpão':'Vendido'}</small><strong>{number(r.distribuido)}</strong></div>
-    <div><small>Saldo</small><strong>{number(r.saldo)}</strong></div>
-   </div>
-   {r.details.map(item=><div className="ft-line" key={item.produtoId}><span>{item.produto}</span><b>{number(item.comprado)} / {number(item.distribuido)} • saldo {number(item.saldo)}</b></div>)}
-   <p className="ft-hint">O status verde confere a distribuição comercial por produto. Não equivale a nota fiscal autorizada ou boleto pago.</p>
+  <Panel title="4. Conciliação da carga" aside={<Pill tone={conciliada?'good':'bad'}>Conciliado? {conciliada?'Sim':'Não'}</Pill>}>
    <div className="ft-subsection"><div className="ft-subsection-heading"><h4>Resumo financeiro da carga</h4><Pill tone={finance.completo&&r.status==='CONCILIADA'?'good':'warn'}>{finance.modalidadeFrete}</Pill></div>
    <Field label="Vendas de mercadorias" value={finance.receitaVendas===null?'Pendente':money(finance.receitaVendas)}/>
    <Field label="Compra do fornecedor" value={finance.custoFornecedor===null?'Pendente':money(finance.custoFornecedor)}/>
