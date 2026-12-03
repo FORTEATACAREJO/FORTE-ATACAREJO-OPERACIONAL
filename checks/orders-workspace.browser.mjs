@@ -62,11 +62,11 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await invoice.waitFor();
  assert.equal(await invoice.count(),1);
  assert.equal(await documentPanel.getByText('nota-teste.pdf • VALIDADO',{exact:true}).count(),1);
- await documentPanel.getByText('Anexar documentos da carga',{exact:true}).click();
+ await documentPanel.locator('> details > summary:visible').filter({hasText:/^Anexar documentos da carga$/}).first().click();
  await documentPanel.getByLabel('Tipo de documento da carga',{exact:true}).selectOption('COMPROVANTE FRETE');
  assert(await documentPanel.getByLabel('Anexar COMPROVANTE FRETE',{exact:true}).isVisible());
- await documentPanel.getByText('Dossiê de faturamento — Juliana',{exact:true}).click();
- await documentPanel.getByText('Dossiê de fechamento — Pedro',{exact:true}).click();
+ await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de faturamento — Juliana$/}).first().click();
+ await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de fechamento — Pedro$/}).first().click();
  assert(await page.getByRole('button',{name:'Enviar dossiê para Pedro — WhatsApp',exact:true}).isDisabled());
  assert(await page.getByRole('button',{name:'Enviar dossiê para Juliana — WhatsApp',exact:true}).isDisabled());
  assert.equal(await page.getByRole('link',{name:'Abrir WhatsApp de Pedro'}).count(),0);
