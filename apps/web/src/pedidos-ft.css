@@ -5,6 +5,7 @@
 .ft-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.ft-summary>div{padding:12px 8px;background:#fff;border-radius:11px;border:1px solid #d4e0ea;text-align:center}.ft-summary small{font-size:10px;color:#58708e;font-weight:700;letter-spacing:.03em}.ft-summary strong{display:block;font-size:14px;margin-top:4px;overflow-wrap:anywhere}
 .ft-status{display:flex;flex-wrap:wrap;gap:7px}.ft-pill{display:inline-flex;align-items:center;border-radius:50px;padding:6px 10px;font-size:11px;font-weight:800;line-height:1.3;white-space:normal;overflow-wrap:anywhere}
 .ft-good{background:#dcfce5;color:#126335}.ft-warn{background:#fdf2c5;color:#775108}.ft-bad{background:#fee2e2;color:#991b1b}.ft-neutral{background:#dceafa;color:#154777}
+.ft-alert{padding:11px;border-radius:8px;font-size:12px}
 .ft-card{background:#fff;border:1px solid #d2dfe9;border-radius:14px;padding:15px;box-shadow:0 2px 8px #122a4012;display:flex;flex-direction:column;gap:9px}
 .ft-card-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding-bottom:9px;border-bottom:1px solid #e1eaf2}.ft-card-heading h3{font-size:17px;color:#094276;margin:0}.ft-card h4{font-size:13px;color:#094276;margin:10px 0 0}
 .ft-field{display:flex;align-items:start;justify-content:space-between;gap:10px;border-bottom:1px solid #e9f0f6;padding:5px 0}.ft-field>span{color:#56687e;flex:1 1 45%}.ft-field>b{flex:1 1 55%;text-align:right;overflow-wrap:anywhere}
@@ -19,8 +20,8 @@
 
 .ft-protocol{display:flex;flex-direction:column;gap:4px;padding:13px;background:#dfeefd;border:1px solid #b7cfe6;border-radius:13px;overflow-wrap:anywhere}.ft-protocol>span{color:#3b6086;font-size:10px;letter-spacing:.06em;font-weight:800}.ft-protocol>strong{font-size:20px;color:#084477;overflow-wrap:anywhere}.ft-protocol>small{font-size:11px;color:#59718a}
 
-.ft-financial-result{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 13px;border-radius:10px;background:#e0f5e8;color:#116235;font-weight:800;overflow-wrap:anywhere}
-.ft-financial-result>span{font-size:12px}.ft-financial-result>strong{font-size:21px}.ft-financial-result.ft-loss{background:#fee9e9;color:#a02a2a}
+.ft-financial-result{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:12px 13px;border-radius:10px;font-weight:800;overflow-wrap:anywhere}
+.ft-financial-result>span{font-size:12px}.ft-financial-result>strong{font-size:21px}
 
 .ft-title{display:flex;align-items:center;gap:12px}
 .ft-title img{display:block;flex:none;border-radius:13px;object-fit:cover}
