@@ -336,8 +336,8 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <DocList docs={documents} sales={saleLabels} onOpenDocument={onOpenDocument} onValidate={onValidateDocument&&!c.finalizadaEm&&c.status!=='CANCELADA'?doc=>onValidateDocument(c.id,doc):undefined}/>
    {renderFreightReceiptStatus?.(c)}
    {customerDocs.some(doc=>!doc.vendaId)&&<p role="alert">Há documentos sem vínculo individual de venda. Confira antes de enviar ou fechar a OS.</p>}
-   {renderLoadAttachment&&<LoadAttachment key={c.id} data={data} load={c} disabled={documentActionsLocked} renderInput={renderLoadAttachment}/>}
-   {onAttachClientBoletos&&<BillingAttachment key={c.id} clients={clients} disabled={documentActionsLocked||attachmentBusy}
+   {renderLoadAttachment&&<LoadAttachment key={c.id+":LOAD-ATTACHMENT"} data={data} load={c} disabled={documentActionsLocked} renderInput={renderLoadAttachment}/>}
+   {onAttachClientBoletos&&<BillingAttachment key={c.id+":BILLING-ATTACHMENT"} clients={clients} disabled={documentActionsLocked||attachmentBusy}
     onAttach={(files,vendaId,categoria)=>attachBilling(files,{cargaId:c.id,vendaId,categoria})}/>}
    {attachmentBusy&&<p role="status">Preparando anexos…</p>}{attachmentError&&<p role="alert">{attachmentError}</p>}{attachmentStatus&&<p role="status">{attachmentStatus}</p>}
    <details className="ft-subsection" key={c.id+":JULIANA"}><summary>Dossiê de faturamento — Juliana</summary>
