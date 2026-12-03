@@ -65,6 +65,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Anexar documentos da carga$/}).first().click();
  await documentPanel.locator('select:visible').filter({has:page.locator('option[value="COMPROVANTE FRETE"]')}).selectOption('COMPROVANTE FRETE');
  const freightUpload=documentPanel.locator('input[type=file][aria-label="Anexar COMPROVANTE FRETE"]');
+ await freightUpload.waitFor({state:'attached'});
  assert.equal(await freightUpload.count(),1);
  assert(await freightUpload.isEnabled());
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de faturamento — Juliana$/}).first().click();
