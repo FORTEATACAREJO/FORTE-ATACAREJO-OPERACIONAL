@@ -64,7 +64,9 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await documentPanel.getByText('nota-teste.pdf • VALIDADO',{exact:true}).count(),1);
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Anexar documentos da carga$/}).first().click();
  await documentPanel.locator('select:visible').filter({has:page.locator('option[value="COMPROVANTE FRETE"]')}).selectOption('COMPROVANTE FRETE');
- assert(await documentPanel.getByLabel('Anexar COMPROVANTE FRETE',{exact:true}).isVisible());
+ const freightUpload=documentPanel.locator('input[type=file][aria-label="Anexar COMPROVANTE FRETE"]');
+ assert.equal(await freightUpload.count(),1);
+ assert(await freightUpload.isEnabled());
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de faturamento — Juliana$/}).first().click();
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de fechamento — Pedro$/}).first().click();
  assert(await page.getByRole('button',{name:'Enviar dossiê para Pedro — WhatsApp',exact:true}).isDisabled());
