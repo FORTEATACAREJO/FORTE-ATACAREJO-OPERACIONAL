@@ -50,7 +50,10 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByLabel('Selecionar carga do PEDIDOS FT').locator('option:checked').innerText(),'OS-000001');
 
  assert.equal(await page.getByRole('heading',{name:'4. Conciliação da carga',exact:true}).count(),1);
- assert.equal(await page.locator('#ft-campo-4').getByRole('heading',{name:'Conciliação por produto',exact:true}).count(),1);
+ const reconciliationPanel=page.locator('#ft-campo-4');
+ assert.equal(await reconciliationPanel.locator('.ft-pill.ft-bad').getByText('Conciliado? Não',{exact:true}).count(),1);
+ assert.equal(await reconciliationPanel.getByText('Cimento CSN 50 KG',{exact:true}).count(),0);
+ assert.equal(await page.locator('#ft-campo-1').getByText('Cimento CSN 50 KG',{exact:true}).count(),1);
  assert.equal(await page.locator('#ft-campo-4').getByRole('heading',{name:'Resumo financeiro da carga',exact:true}).count(),1);
  assert.equal(await page.getByRole('heading',{name:'5. Documentos da carga'}).count(),1);
  assert.equal(await page.getByRole('heading',{name:'Resumo financeiro da carga',exact:true}).count(),1);
