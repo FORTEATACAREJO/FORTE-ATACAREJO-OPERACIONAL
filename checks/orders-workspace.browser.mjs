@@ -56,7 +56,8 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByRole('heading',{name:'Resumo financeiro da carga',exact:true}).count(),1);
  assert.equal(await page.getByText('Frete pendente de registro',{exact:true}).count(),1);
  await page.evaluate(()=>window.addLoadDocument());
- const documentPanel=page.locator('#ft-campo-5');
+ const documentPanel=page.locator('#ft-campo-5:visible');
+ assert.equal(await documentPanel.count(),1);
  const invoice=page.getByText('nota-teste.pdf • VALIDADO',{exact:true});
  await invoice.waitFor();
  assert.equal(await invoice.count(),1);
