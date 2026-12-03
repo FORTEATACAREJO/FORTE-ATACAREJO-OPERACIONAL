@@ -21,12 +21,14 @@ test('home shortcuts open each workflow and distinguish Central Forte from Whats
   const central=d.querySelector('.home-shortcuts a');
   assert.equal(central.href,'https://site-forte-atacarejo.onrender.com/central.html');
   const shortcuts=[...d.querySelectorAll('.home-shortcuts button')];
-  assert.deepEqual(shortcuts.map(x=>x.querySelector('b').textContent),['WhatsApp','Venda balcão','Novo orçamento','Nova venda','Nova compra','Nova carga','Pallets']);
+  assert.deepEqual(shortcuts.map(x=>x.querySelector('b').textContent),['WhatsApp','Venda balcão','Novo orçamento','Nova carga','Pallets']);
   assert.equal(d.querySelector('.home-unread').textContent,'99+');
   assert.equal(d.querySelector('.home-unread').getAttribute('aria-label'),'127 mensagens não lidas');
   assert.equal(dom.window.events.length,0);
-  for(const button of shortcuts)button.click();
-  assert.deepEqual(Array.from(dom.window.events),['whatsapp','balcao','orcamento','nova-venda','nova-compra','planejamento','paletes']);
+  const orderActions=[...d.querySelectorAll('.home-order-actions button')];
+  assert.deepEqual(orderActions.map(x=>x.querySelector('b').textContent),['Nova compra','Nova venda']);
+  for(const button of [...orderActions,...shortcuts])button.click();
+  assert.deepEqual(Array.from(dom.window.events),['nova-compra','nova-venda','whatsapp','balcao','orcamento','planejamento','paletes']);
   const panels=[...d.querySelectorAll('.home-panel-links button')];for(const button of panels)button.click();
   assert.deepEqual(Array.from(dom.window.events).slice(-9),['painelUnicoVendas','externas','clientes','balcao','painelCompras','paletes','painelCargas','freteSolicitacoes','group:financeiro']);
   assert.equal(d.querySelector('.home-summary strong').textContent,'1');
@@ -42,6 +44,7 @@ test('read-only and unapproved users do not gain creation shortcuts or panel sum
    assert.equal(d.querySelectorAll('.home-panel-links button').length,role==='reader'?9:0);
    assert.equal(d.querySelectorAll('.home-summary button').length,role==='reader'?2:0);
    assert.equal(d.querySelectorAll('.home-shortcuts a').length,1);
+   assert.equal(d.querySelectorAll('.home-order-actions button').length,0);
   }finally{dom.window.close();}
  }
 });

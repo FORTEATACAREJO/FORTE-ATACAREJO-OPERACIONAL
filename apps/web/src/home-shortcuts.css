@@ -48,3 +48,33 @@
 /* Os diálogos administrativos mantêm sua própria superfície dentro do menu. */
 .forte-vendas .drawer-system-actions :is(.fa-admin-panel,.forte-notification-panel){color:#172b45;text-transform:none}
 .forte-vendas .drawer-system-actions :is(.fa-admin-panel,.forte-notification-panel) button{background:#1455a3!important;color:#fff!important}
+
+.forte-home .home-order-actions {
+ display:grid;
+ grid-template-columns:repeat(2,minmax(0,1fr));
+ gap:12px;
+ margin:0 0 16px;
+}
+.forte-home .home-order-actions .home-shortcut {
+ min-height:96px;
+ padding:16px;
+ color:#fff;
+ background:#153a79;
+ border-color:#153a79;
+}
+.forte-home .home-order-actions .home-shortcut.sale {
+ background:#086047;
+ border-color:#086047;
+}
+.forte-home .home-order-actions .home-shortcut:hover {filter:brightness(1.12)}
+.forte-home .home-order-actions .home-shortcut:focus-visible {
+ outline:3px solid #397ffd;
+ outline-offset:3px;
+}
+.home-order-actions .home-shortcut-icon {background:#ffffff29;color:#fff}
+.home-order-actions .home-shortcut-copy b {font-size:17px}
+.home-order-actions .home-shortcut-copy small {font-size:13px;opacity:1}
+@media(max-width:480px){
+ .forte-home .home-order-actions {grid-template-columns:minmax(0,1fr);gap:8px}
+ .forte-home .home-order-actions .home-shortcut {min-height:64px;padding:12px}
+}
