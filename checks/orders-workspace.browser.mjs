@@ -63,7 +63,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await invoice.count(),1);
  assert.equal(await documentPanel.getByText('nota-teste.pdf • VALIDADO',{exact:true}).count(),1);
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Anexar documentos da carga$/}).first().click();
- await documentPanel.getByLabel('Tipo de documento da carga',{exact:true}).selectOption('COMPROVANTE FRETE');
+ await documentPanel.locator('select:visible').filter({has:page.locator('option[value="COMPROVANTE FRETE"]')}).selectOption('COMPROVANTE FRETE');
  assert(await documentPanel.getByLabel('Anexar COMPROVANTE FRETE',{exact:true}).isVisible());
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de faturamento — Juliana$/}).first().click();
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de fechamento — Pedro$/}).first().click();
