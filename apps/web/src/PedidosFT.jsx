@@ -16,6 +16,15 @@ const when=v=>v?new Date(v).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'
 const text=v=>v===null||v===undefined||v===''?'Não informado':String(v);
 const validMaster=user=>user?.master===true||String(user?.perfil||'').toUpperCase()==='MASTER';
 
+const osTabs=[
+ {id:'compra',label:'Compra',fields:[1]},
+ {id:'logistica',label:'Logística',fields:[2,3]},
+ {id:'financeiro',label:'Financeiro',fields:[4]},
+ {id:'docs',label:'Docs',fields:[5]},
+ {id:'historico',label:'Histórico',fields:[6]},
+];
+const tabForField=field=>osTabs.find(tab=>tab.fields.includes(field))?.id||'compra';
+
 function FtTitle({subtitle,heading}) {
  return <div className="ft-title">
   <img src="/icons/pedidos-ft-192.png" width="58" height="58" alt=""/>
@@ -100,7 +109,14 @@ function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,on
 }
 function Field({label,value}){return <div className="ft-field"><span>{label}</span><b>{text(value)}</b></div>;}
 function Pill({children,tone='neutral'}){return <span className={'ft-pill ft-'+tone}>{children}</span>;}
-function DocList({docs,sales,onOpenDocument,onValidate}){return docs.length?<ul className="ft-doc-list">{docs.map((d,i)=>{const sale=sales.get(d.vendaId);return <li key={d.id||i}><div><b>{d.categoria||'Documento'}</b>{sale&&<small>{sale}</small>}<small>{d.filename||'Arquivo sem nome'} • {d.validationStatus||'Pendente de validação'}</small></div><button type="button" className="ft-outline" disabled={!d.gmailSourceId&&!d.fileId&&(!d.storagePath||!d.storageBucket)} onClick={()=>onOpenDocument(d)}>Abrir</button>{onValidate&&(d.categoria==='COMPROVANTE FRETE'?!d.validadoFinanceiroPor:d.validationStatus!=='VALIDADO')&&<button type="button" className="ft-outline" onClick={()=>onValidate(d)}>Validar</button>}</li>;})}</ul>:<p className="ft-hint">Nenhum documento vinculado com segurança a esta carga.</p>;}
+function CopyAccessKey({value}){
+ const [status,setStatus]=useState('');
+ return <div className="ft-copy-key"><button type="button" className="ft-text-button" onClick={async()=>{
+  try{await navigator.clipboard.writeText(value);setStatus('Chave copiada');}
+  catch{setStatus('Falha ao copiar');}
+ }}>Copiar chave</button>{status&&<small role="status">{status}</small>}</div>;
+}
+function DocList({docs,sales,onOpenDocument,onValidate}){return docs.length?<ul className="ft-doc-list">{docs.map((d,i)=>{const sale=sales.get(d.vendaId);const key=d.filename?.match(/(?<!\d)\d{44}(?!\d)/)?.[0];return <li key={d.id||i}><div><b>{d.categoria||'Documento'}</b>{sale&&<small>{sale}</small>}<small>{key?d.filename.replace(key,'…'+key.slice(-6)):d.filename||'Arquivo sem nome'} • {d.validationStatus||'Pendente de validação'}</small>{key&&<CopyAccessKey value={key}/>}</div><button type="button" className="ft-outline" disabled={!d.gmailSourceId&&!d.fileId&&(!d.storagePath||!d.storageBucket)} onClick={()=>onOpenDocument(d)}>Abrir</button>{onValidate&&(d.categoria==='COMPROVANTE FRETE'?!d.validadoFinanceiroPor:d.validationStatus!=='VALIDADO')&&<button type="button" className="ft-outline" onClick={()=>onValidate(d)}>Validar</button>}</li>;})}</ul>:<p className="ft-hint">Nenhum documento vinculado com segurança a esta carga.</p>;}
 
 function InternalPackage({d,role,readDocument}){
  const [busy,setBusy]=useState(false),[status,setStatus]=useState('');
@@ -181,7 +197,8 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  useForteLayer('pedidos-ft-lista-cargas',loadView,setLoadView);
  const [pendingFilter,setPendingFilter]=useState('');
  const pendingLoads=useMemo(()=>cargas.map(c=>({id:c.id,keys:dossierPending(buildPedidosFTDossier(data,c.id))})),[data,cargas]);
- const [scrollField,setScrollField]=useState(returnField||null);
+ const [activeTab,setActiveTab]=useState(()=>tabForField(returnField));
+ const headerRef=useRef(null);
  const [saleToLink,setSaleToLink]=useState('');
  const [syncStatus,setSyncStatus]=useState('');
  const [syncBusy,setSyncBusy]=useState(false);
@@ -203,7 +220,6 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  }
  const syncLock=useRef(false);
  const activeCarga=useRef('');
- useEffect(()=>{if(!loadView&&scrollField){document.getElementById('ft-campo-'+scrollField)?.scrollIntoView?.({block:'start'});setScrollField(null);}},[loadView,scrollField,selection]);
  const loadHeading=useRef(null);
  useEffect(()=>{
   if(!loadView)return;
@@ -218,7 +234,6 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  if(!validMaster(currentUser))return <section className="ft-app"><div className="ft-guard" role="alert"><h2>PEDIDOS FT — acesso restrito</h2><p>Esta primeira etapa está disponível somente para MASTER. Os acessos de Juliana e Pedro serão liberados após criar e validar as permissões por carga no servidor.</p></div></section>;
  if(loadView==='destinatarios'&&onInternalRecipients)return <InternalRecipientsSettings invoke={onInternalRecipients} onBack={()=>setLoadView(null)}/>;
  const go=(target,field=0)=>onGo?.(target,d?.carga?.id||'',field);
- const jump=field=>document.getElementById('ft-campo-'+field)?.scrollIntoView?.({block:'start',behavior:'smooth'});
  if(loadView)return <section className="ft-app" aria-label="PEDIDOS FT">
   <header className="ft-top">
    <FtTitle heading={loadHeading} subtitle={loadView==='relatorios'?'Relatórios':'Todas as cargas'}/>
@@ -228,7 +243,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    </div>
   </header>
   <PedidosFTLoadPanel data={data} cargas={cargas} onClose={onFinalize} onPurge={onPurgeTestOrder} busy={busy} showReports={loadView==='relatorios'} pendingFilter={pendingFilter} onOpen={id=>{
-   setSelection(id);onSelectCarga?.(id);setScrollField(pendingTypes.find(t=>t[0]===pendingFilter)?.[2]||null);
+   setSelection(id);onSelectCarga?.(id);setActiveTab(tabForField(pendingTypes.find(t=>t[0]===pendingFilter)?.[2]));
    setLoadView(null);
   }}/>
  </section>;
@@ -249,17 +264,37 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  const statusTone=r.status==='CONCILIADA'?'good':r.status==='DIVERGENTE'?'bad':'warn';
  const needsPalletAttention=pallets.status!=='REGRA CADASTRADA';
  return <section className="ft-app ft-overview" aria-label="PEDIDOS FT">
-  <header className="ft-top">
-   <FtTitle subtitle="Criação e acompanhamento de pedidos"/>
-   <div className="ft-top-actions"><button type="button" className="ft-primary ft-create-btn" onClick={()=>go('novo-fornecedor')}>Novo pedido ao fornecedor</button><FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
+  <header className="ft-os-header" ref={headerRef}>
+   <div className="ft-os-toolbar">
+    <button type="button" className="ft-outline" onClick={()=>{setPendingFilter('');setLoadView('cargas');}}>← Painel</button>
+    <select id="ft-carga" aria-label="Selecionar carga do PEDIDOS FT" value={cargaId} onChange={e=>{setSelection(e.target.value);onSelectCarga?.(e.target.value);}}>{cargas.map(x=>{const linked=(data.comprasFornecedor||[]).find(o=>o.id===x.compraFornecedorId||o.cargaId===x.id);return <option key={x.id} value={x.id}>{linked?.numero||x.numeroOS||'OS não vinculada'}</option>;})}</select>
+    <Pill tone={c.finalizadaEm?'good':c.status==='CANCELADA'?'bad':statusTone}>{c.status==='CANCELADA'?'Cancelada':c.finalizadaEm?'Finalizada':r.status==='CONCILIADA'?'Conciliada':r.status==='DIVERGENTE'?'Divergente':'Pendente'}</Pill>
+    <FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/>
+   </div>
+   <div className="ft-os-context">
+    <span>Pedido fornecedor <b>{c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor||'Pendente'}</b>{[supplier?.nome||c.fornecedor,c.localCarregamento||c.origem].filter(Boolean).map((value,index)=><span key={index}> · {value}</span>)}</span>
+    <button type="button" className="ft-text-button" aria-label="Novo pedido ao fornecedor" onClick={()=>go('novo-fornecedor')}>+ Novo pedido</button>
+   </div>
+   <div className="ft-tabbar" role="tablist" aria-label="Etapas da OS" onKeyDown={event=>{
+    const index=osTabs.findIndex(tab=>tab.id===activeTab);
+    const next={ArrowLeft:(index+osTabs.length-1)%osTabs.length,ArrowRight:(index+1)%osTabs.length,Home:0,End:osTabs.length-1}[event.key];
+    if(next===undefined)return;
+    event.preventDefault();
+    const id=osTabs[next].id;
+    setActiveTab(id);
+    headerRef.current?.querySelector('#ft-tab-'+id)?.focus();
+   }}>
+    {osTabs.map(tab=><button type="button" role="tab" key={tab.id} id={'ft-tab-'+tab.id} aria-controls={'ft-panel-'+tab.id} aria-selected={activeTab===tab.id} tabIndex={activeTab===tab.id?0:-1} onClick={()=>{
+      setActiveTab(tab.id);
+      if(headerRef.current?.getBoundingClientRect().top<=1)headerRef.current.parentElement.scrollIntoView({block:'start'});
+    }}>{tab.label}{tab.id==='docs'&&' ('+documents.length+')'}</button>)}
+   </div>
   </header>
   <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · {pendingLoads.filter(l=>l.keys.some(k=>!['finalizada','cancelada'].includes(k))).length} carga(s) a conferir</summary><button type="button" className="ft-text-button" onClick={()=>{setPendingFilter('');setLoadView('cargas');}}>Todas as cargas</button><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div><small>Uma carga pode ter mais de uma pendência. Selecione uma etapa para abrir a carga e o campo correspondente.</small></details>
-  <div className="ft-picker"><label htmlFor="ft-carga">Nossa OS</label><select id="ft-carga" aria-label="Selecionar carga do PEDIDOS FT" value={cargaId} onChange={e=>{setSelection(e.target.value);onSelectCarga?.(e.target.value);}}>{cargas.map(x=>{const linked=(data.comprasFornecedor||[]).find(o=>o.id===x.compraFornecedorId||o.cargaId===x.id);return <option key={x.id} value={x.id}>{linked?.numero||x.numeroOS||'OS não vinculada'}</option>;})}</select>
-   <SupplierOrderNumber key={c.id} supplier={supplier} order={order} onRefreshConfirmation={onRefreshConfirmation} value={c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor} canConfirm={!!order?.id&&!!onConfirmSupplierOrder&&!c.finalizadaEm&&c.status!=='CANCELADA'&&order.status!=='CANCELADO'} busy={busy} onConfirm={(numero,evidencia)=>onConfirmSupplierOrder(order.id,numero,evidencia)} onSearch={onSearchSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchSupplierOrder(order.id):undefined} onLink={onLinkSupplierOrder?messageId=>onLinkSupplierOrder(order.id,messageId):undefined} onUnlink={onUnlinkSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')&&!c.finalizadaEm&&!c.fretePublicadaId&&!c.ordemEnviadaEm?(numero,motivo)=>onUnlinkSupplierOrder(order?.id,c.id,numero,motivo):undefined}/>
-  </div>
-
-  <nav className="ft-step-nav" aria-label="Etapas da OS">{['Compra e paletes','Motorista','Destino e clientes','Conciliação','Documentos da carga','Histórico'].map((label,i)=><button type="button" className="ft-outline" key={label} onClick={()=>jump(i+1)}><span>{i+1}</span> {label}</button>)}</nav>
+  <div role="tabpanel" id="ft-panel-compra" aria-labelledby="ft-tab-compra" hidden={activeTab!=='compra'}>
   <Panel title="1. Compra, fornecedor e paletes" aside={<button type="button" className="ft-text-button" onClick={()=>go('fornecedor',1)}>Abrir compra</button>}>
+   {order&&order.status!=='CANCELADO'&&onPurchaseActions?.(order)}
+   <SupplierOrderNumber key={c.id} supplier={supplier} order={order} onRefreshConfirmation={onRefreshConfirmation} value={c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor} canConfirm={!!order?.id&&!!onConfirmSupplierOrder&&!c.finalizadaEm&&c.status!=='CANCELADA'&&order.status!=='CANCELADO'} busy={busy} onConfirm={(numero,evidencia)=>onConfirmSupplierOrder(order.id,numero,evidencia)} onSearch={onSearchSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchSupplierOrder(order.id):undefined} onLink={onLinkSupplierOrder?messageId=>onLinkSupplierOrder(order.id,messageId):undefined} onUnlink={onUnlinkSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')&&!c.finalizadaEm&&!c.fretePublicadaId&&!c.ordemEnviadaEm?(numero,motivo)=>onUnlinkSupplierOrder(order?.id,c.id,numero,motivo):undefined}/>
    <Field label="Fornecedor" value={supplier?.nome||c.fornecedor}/>
    <Field label="Pagamento do fornecedor" value={order?.pagamento||c.condicaoFornecedor||'Não registrado'}/>
    <Field label="Vencimentos previstos" value={paymentScheduleText(order||c)||'Não registrados'}/>
@@ -277,14 +312,18 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <button type="button" className="ft-outline" onClick={()=>go('ordem',1)}>Ajustar quantidade de paletes</button>
    {needsPalletAttention&&!pallets.needsRelease&&<p className="ft-warning" role="status">Revise a preferência de paletes no cadastro do fornecedor e confira esta carga.</p>}
    </div>
-   {order&&order.status!=='CANCELADO'&&onPurchaseActions?.(order)}
   </Panel>
 
+  </div>
+  <div role="tabpanel" id="ft-panel-logistica" aria-labelledby="ft-tab-logistica" hidden={activeTab!=='logistica'}>
   <Panel title="2. Motorista e carregamento" aside={<button type="button" className="ft-text-button" onClick={()=>go('ordem',2)}>Abrir ordem</button>}>
    <Field label="Motorista" value={driver?.nome||c.motorista}/>
+   <Field label="Status do cadastro" value={driver?.documentosConferidos?"Conferido":driver?"A conferir":"Motorista a definir"}/>
+   <details className="ft-subsection"><summary>Opções do motorista</summary>
    {onChangeDriver&&<DriverChange key={c.id} carga={c} options={driverOptions} onSave={onChangeDriver} busy={busy}/> }
    {driver&&onLinkVehicle&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>onLinkVehicle(driver.id)}>Vincular motorista e veículo</button>}
    {driver&&<DriverIntake key={driver.id} driver={driver}/>}
+   </details>
    <Field label={savedPlates.length||!displayedPlates.length?'Placas':'Placas do cadastro'} value={displayedPlates.join(' / ')}/>
    {!savedPlates.length&&displayedPlates.length>0&&<p className="ft-hint">Conjunto cadastrado. Confira as placas ao gravar a ordem.</p>}
    <Field label="Proprietário" value={c.motoristaSnapshot?.proprietario||driver?.proprietario}/>
@@ -308,6 +347,8 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    </div>):!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<p className="ft-hint">Ainda não há clientes atribuídos a esta carga.</p>}
   </Panel>
 
+  </div>
+  <div role="tabpanel" id="ft-panel-financeiro" aria-labelledby="ft-tab-financeiro" hidden={activeTab!=='financeiro'}>
   <Panel title="4. Conciliação da carga" aside={<Pill tone={statusTone}>{r.status}</Pill>}>
    <h4>Conciliação por produto</h4>
    <div className="ft-numbers">
@@ -318,11 +359,12 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {r.details.map(item=><div className="ft-line" key={item.produtoId}><span>{item.produto}</span><b>{number(item.comprado)} / {number(item.distribuido)} • saldo {number(item.saldo)}</b></div>)}
    <p className="ft-hint">O status verde confere a distribuição comercial por produto. Não equivale a nota fiscal autorizada ou boleto pago.</p>
    <div className="ft-subsection"><div className="ft-subsection-heading"><h4>Resumo financeiro da carga</h4><Pill tone={finance.completo&&r.status==='CONCILIADA'?'good':'warn'}>{finance.modalidadeFrete}</Pill></div>
+   <div className={'ft-financial-result'+(finance.resultadoAposFrete!==null&&finance.resultadoAposFrete<0?' ft-loss':'')}><span>Resultado comercial após frete</span><strong>{finance.resultadoAposFrete===null?'PENDENTE':money(finance.resultadoAposFrete)}</strong></div>
    <Field label="Vendas de mercadorias" value={finance.receitaVendas===null?'Pendente':money(finance.receitaVendas)}/>
    <Field label="Compra do fornecedor" value={finance.custoFornecedor===null?'Pendente':money(finance.custoFornecedor)}/>
    <Field label="Diferença antes do frete" value={finance.diferencaAntesFrete===null?'Pendente':money(finance.diferencaAntesFrete)}/>
    <Field label={finance.modalidadeFrete==='FOB'?'(-) Frete FOB da carga':finance.modalidadeFrete==='CIF'?'Frete CIF incluído na compra':'Modalidade do frete'} value={finance.statusFrete==='MODALIDADE_PENDENTE'?'Pendente':finance.freteDescontado===null?'Frete pendente de registro':money(finance.freteDescontado)}/>
-   <div className={'ft-financial-result'+(finance.resultadoAposFrete!==null&&finance.resultadoAposFrete<0?' ft-loss':'')}><span>RESULTADO COMERCIAL APÓS FRETE</span><strong>{finance.resultadoAposFrete===null?'PENDENTE':money(finance.resultadoAposFrete)}</strong></div>
+
    {finance.statusFrete==='FRETE_PENDENTE'&&<p className="ft-warning" role="status">Carga FOB: registre e confira o valor do frete da carga para calcular o resultado. Não considerar frete ausente como zero.</p>}
    {finance.statusFrete==='INCLUSO_NO_PRECO'&&<p className="ft-hint">Frete CIF já incluído no custo do fornecedor: não descontar duas vezes.</p>}
    {finance.statusFrete==='MODALIDADE_PENDENTE'&&<p className="ft-warning">Modalidade do frete ainda não definida; resultado pendente.</p>}
@@ -330,6 +372,8 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    </div>
   </Panel>
 
+  </div>
+  <div role="tabpanel" id="ft-panel-docs" aria-labelledby="ft-tab-docs" hidden={activeTab!=='docs'}>
   <Panel title="5. Documentos da carga">
    {onSyncSupplierDocs&&<button type="button" className="ft-outline" disabled={syncBusy||documentActionsLocked} onClick={()=>syncDocs(c.id)}>Importar documentos do Gmail</button>}
    {syncStatus&&<p role="status">{syncStatus}</p>}
@@ -349,13 +393,15 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
     <InternalSend carga={c} role="PEDRO" onSend={onSendInternalDossier}/>
     <button type="button" className="ft-outline" onClick={()=>loadReport(data,c).save((order?.numero||c.numeroOS||'OS-NAO-VINCULADA')+'-DOSSIE.pdf')}>Baixar relatório PDF da carga</button>
    </details>
-   <LoadCloseConfirmation key={c.id} load={c} onClose={onFinalize} busy={busy}/>
    <button type="button" className="ft-text-button" onClick={()=>go('cargas',5)}>Ajustes da carga</button>
+   <div className="ft-doc-close"><LoadCloseConfirmation key={c.id} load={c} onClose={onFinalize} busy={busy} buttonLabel="Concluir conferência"/></div>
   </Panel>
 
+  </div>
+  <div role="tabpanel" id="ft-panel-historico" aria-labelledby="ft-tab-historico" hidden={activeTab!=='historico'}>
   <Panel title="6. Histórico desta carga">
    {timeline.length?<ol className="ft-timeline">{timeline.map((event,i)=><li key={i}><time>{when(event.when)}</time><span>{event.label}</span></li>)}</ol>:<p className="ft-hint">Nenhum evento com data registrada para esta carga.</p>}
   </Panel>
-  <div className="ft-footer"><button type="button" className="ft-outline" onClick={()=>{setPendingFilter('');setLoadView('cargas');}}>Painel de cargas</button></div>
+  </div>
  </section>;
 }

@@ -7,14 +7,14 @@ const searchKey=value=>String(value??'').normalize('NFD').replace(/\p{Diacritic}
 const loadStatus=load=>load.status==='CANCELADA'?statuses[2]:load.finalizadaEm?statuses[1]:statuses[0];
 const reference=(load,order)=>order?.numero||load.numeroOS||'OS não vinculada';
 
-export function LoadCloseConfirmation({load,onClose,busy=false}){
+export function LoadCloseConfirmation({load,onClose,busy=false,buttonLabel='Confirmar carga finalizada'}){
  const [checked,setChecked]=useState(false),[observation,setObservation]=useState(''),[saving,setSaving]=useState(false),[status,setStatus]=useState('');
  const lock=useRef(false);
  if(load.status==='CANCELADA')return null;
  if(load.finalizadaEm)return <div><span className="ft-pill ft-good">FINALIZADA</span><small>Concluída por {load.finalizadaPor||'Responsável não informado'} em {new Date(load.finalizadaEm).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}</small>{load.fechamentoPedro?.observacao&&<small>Observação: {load.fechamentoPedro.observacao}</small>}</div>;
  if(!onClose)return null;
  async function finish(){if(lock.current||!checked)return;lock.current=true;setSaving(true);setStatus('');try{await onClose(load.id,observation.trim());setChecked(false);setStatus('Confirmação registrada. Confira o status da carga.');}catch(e){setStatus(e.message||'Não foi possível finalizar.');}finally{lock.current=false;setSaving(false);}}
- return <div className="ft-close-confirmation"><label style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={checked} disabled={busy||saving} onChange={e=>setChecked(e.target.checked)}/> Conferi e imprimi o dossiê completo</label>{checked&&<><label>Observação (opcional)<textarea value={observation} maxLength={500} disabled={saving||busy} onChange={e=>setObservation(e.target.value)}/></label><button type="button" className="ft-primary" disabled={busy||saving} onClick={finish}>{saving?'Finalizando…':'Confirmar carga finalizada'}</button></>}{status&&<p role="status">{status}</p>}</div>;
+ return <div className="ft-close-confirmation"><label style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={checked} disabled={busy||saving} onChange={e=>setChecked(e.target.checked)}/> Conferi e imprimi o dossiê completo</label>{checked&&<label>Observação (opcional)<textarea value={observation} maxLength={500} disabled={saving||busy} onChange={e=>setObservation(e.target.value)}/></label>}<button type="button" className="ft-primary" disabled={!checked||busy||saving} onClick={finish}>{saving?'Finalizando…':buttonLabel}</button>{status&&<p role="status">{status}</p>}</div>;
 }
 
 function TestOrderPurge({load,os,onPurge,busy}){
