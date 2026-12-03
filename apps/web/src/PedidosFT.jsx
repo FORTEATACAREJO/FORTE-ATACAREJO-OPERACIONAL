@@ -124,7 +124,7 @@ function LoadAttachment({data,load,disabled,renderInput}){
  return <details className="ft-subsection">
   <summary>Anexar documentos da carga</summary>
   <div className="ow-actions">
-   <label>Tipo de documento da carga<select value={selected} disabled={disabled} onChange={e=>setCategory(e.target.value)}>
+   <label>Tipo de documento da carga<select aria-label="Tipo de documento da carga" value={selected} disabled={disabled} onInput={e=>setCategory(e.currentTarget.value)}>
     <option value="">Selecione o tipo</option>
     {categories.map(type=><option key={type} value={type}>{type}</option>)}
    </select></label>
