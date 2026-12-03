@@ -27,6 +27,9 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByLabel('Protocolo do pedido',{exact:true}).count(),0);
  assert.equal(await page.getByRole('heading',{name:'1. Compra, fornecedor e paletes',exact:true}).count(),1);
  assert.equal(await page.locator('#ft-operacao-da-carga > .ft-subsection[id]').count(),4);
+ assert.equal(await page.locator('#ft-operacao-da-carga').getByText('Expedição (origem da carga)',{exact:true}).count(),1);
+ assert.equal(await page.getByText('Expedição do pedido',{exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Painel de cargas',exact:true}).count(),0);
  assert.equal(await page.locator('#ft-operacao-da-carga #ft-campo-5').count(),0);
  assert.equal(await page.locator('#ft-campo-1').getByRole('heading',{name:'Paletes da carga',exact:true}).count(),1);
  assert.equal(await page.getByRole('heading',{name:'2. Motorista e carregamento',exact:true}).count(),1);
