@@ -51,7 +51,7 @@ function InternalRecipientsSettings({invoke,onBack}){
  async function save(e){e.preventDefault();if(lock.current||!config)return;lock.current=true;setBusy(true);setStatus('');try{const c=await invoke({action:'INTERNAL_RECIPIENTS_SAVE',revision:config.revision,faturamento,fechamento});fill(c);setStatus('Destinatários gravados com sucesso.');}catch(e){setStatus(e.message);}finally{lock.current=false;setBusy(false);}}
  return <section className="ft-app"><header className="ft-top"><FtTitle subtitle="Configuração exclusiva MASTER"/></header><Panel title="Destinatários internos"><form onSubmit={save}><label>WhatsApp do faturamento<input type="tel" value={faturamento} onChange={e=>setFaturamento(e.target.value)} required disabled={busy||!config}/></label><label>WhatsApp do fechamento<input type="tel" value={fechamento} onChange={e=>setFechamento(e.target.value)} required disabled={busy||!config}/></label><p className="ft-hint">Confira os números: os próximos dossiês serão enviados aos contatos gravados. Alterar telefone não concede acesso ao sistema. O histórico é preservado.</p><button type="submit" className="ft-primary" disabled={busy||!config}>{busy?'Processando…':'Salvar destinatários'}</button>{status&&<p role="status">{status}</p>}</form><button type="button" className="ft-outline" onClick={onBack} disabled={busy}>Voltar</button></Panel></section>;
 }
-function Panel({title,children,aside}){return <section id={/^\d\./.test(title)?'ft-campo-'+title.split('.')[0]:undefined} className="ft-card"><div className="ft-card-heading"><h3>{title}</h3>{aside}</div>{children}</section>;}
+function Panel({title,children,aside,part=false,id}){return <section id={id||(/^\d\./.test(title)?'ft-campo-'+title.split('.')[0]:undefined)} className={part?'ft-subsection':'ft-card'}><div className="ft-card-heading"><h3>{title}</h3>{aside}</div>{children}</section>;}
 function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,onUnlink,supplier,order,onRefreshConfirmation}){
  const [number,setNumber]=useState('');
  const [evidence,setEvidence]=useState('');
@@ -260,8 +260,11 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <SupplierOrderNumber key={c.id} supplier={supplier} order={order} onRefreshConfirmation={onRefreshConfirmation} value={c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor} canConfirm={!!order?.id&&!!onConfirmSupplierOrder&&!c.finalizadaEm&&c.status!=='CANCELADA'&&order.status!=='CANCELADO'} busy={busy} onConfirm={(numero,evidencia)=>onConfirmSupplierOrder(order.id,numero,evidencia)} onSearch={onSearchSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchSupplierOrder(order.id):undefined} onLink={onLinkSupplierOrder?messageId=>onLinkSupplierOrder(order.id,messageId):undefined} onUnlink={onUnlinkSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')&&!c.finalizadaEm&&!c.fretePublicadaId&&!c.ordemEnviadaEm?(numero,motivo)=>onUnlinkSupplierOrder(order?.id,c.id,numero,motivo):undefined}/>
   </div>
 
-  <nav className="ft-step-nav" aria-label="Etapas da OS">{['Compra e paletes','Motorista','Destino e clientes','Conciliação','Documentos da carga','Histórico'].map((label,i)=><button type="button" className="ft-outline" key={label} onClick={()=>jump(i+1)}><span>{i+1}</span> {label}</button>)}</nav>
-  <Panel title="1. Compra, fornecedor e paletes" aside={<button type="button" className="ft-text-button" onClick={()=>go('fornecedor',1)}>Abrir compra</button>}>
+  <nav className="ft-step-nav" aria-label="Etapas da OS">
+   {[[1,'Operação da carga'],[5,'Documentos'],[6,'Histórico']].map(([field,label])=><button type="button" className="ft-outline" key={field} onClick={()=>jump(field)}>{label}</button>)}
+  </nav>
+  <Panel title="Operação da carga" id="ft-operacao-da-carga">
+  <Panel part title="1. Compra, fornecedor e paletes" aside={<button type="button" className="ft-text-button" onClick={()=>go('fornecedor',1)}>Abrir compra</button>}>
    <Field label="Fornecedor" value={supplier?.nome||c.fornecedor}/>
    {assignedDriverName&&<Field label="Motorista" value={assignedDriverName}/>}
    <Field label="Pagamento do fornecedor" value={order?.pagamento||c.condicaoFornecedor||'Não registrado'}/>
@@ -283,7 +286,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {order&&order.status!=='CANCELADO'&&onPurchaseActions?.(order)}
   </Panel>
 
-  <Panel title="2. Motorista e carregamento" aside={<button type="button" className="ft-text-button" onClick={()=>go('ordem',2)}>Abrir ordem</button>}>
+  <Panel part title="2. Motorista e carregamento" aside={<button type="button" className="ft-text-button" onClick={()=>go('ordem',2)}>Abrir ordem</button>}>
    {!assignedDriverName&&<Field label="Motorista" value="A definir"/>}
    {onChangeDriver&&<DriverChange key={c.id} carga={c} options={driverOptions} onSave={onChangeDriver} busy={busy}/> }
    {driver&&onLinkVehicle&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>onLinkVehicle(driver.id)}>Vincular motorista e veículo</button>}
@@ -297,7 +300,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <p className="ft-hint">Dados de Pix permanecem protegidos no FORTE FRETE e não são exibidos nesta consulta inicial.</p>
   </Panel>
 
-  <Panel title="3. Como será feita a distribuição?" aside={(!c.destinacaoExclusiva||c.destinoTipo==="VENDA DIRETA")&&<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Adicionar cliente</button>}>
+  <Panel part title="3. Como será feita a distribuição?" aside={(!c.destinacaoExclusiva||c.destinoTipo==="VENDA DIRETA")&&<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Adicionar cliente</button>}>
    <Field label="Distribuição" value={c.destinoTipo==='GALPÃO'&&c.destinacaoExclusiva?'Galpão de Caldas Novas — 100%':c.destinoTipo==='VENDA DIRETA'?'Venda direta aos clientes':'A definir / conferir'}/>
    {onSetDestination&&<div className="ow-actions"><button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||!!c.estoqueConsolidado||!!c.ordemMotoristaEnviada||!!c.fretePublicadaId||clients.length>0} onClick={()=>{if(confirm('Destinar 100% desta carga ao Galpão de Caldas Novas, sem clientes?'))onSetDestination(c.id,'GALPÃO').catch(()=>{});}}>Galpão de Caldas Novas — 100%</button><button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||!!c.estoqueConsolidado||!!c.ordemMotoristaEnviada||!!c.fretePublicadaId} onClick={()=>onSetDestination(c.id,'VENDA DIRETA').catch(()=>{})}>Clientes</button></div>}
    {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&<div className="ft-client"><b>Recebimento integral no galpão</b><p><Pill tone={c.estoqueConsolidado?'good':'warn'}>{c.estoqueConsolidado?'Entrada integral registrada no FORTE OP.':'Entrada no estoque pendente'}</Pill></p>{onWarehouseReceipt&&!c.estoqueConsolidado&&<div className="ow-actions"><button type="button" className="ft-primary" disabled={busy} onClick={()=>{if(confirm('Confirma recebimento físico integral de todos os produtos da NF conciliada no galpão?'))onWarehouseReceipt(c.id,true).catch(()=>{});}}>Sim — importar 100%</button><button type="button" className="ft-outline" disabled={busy} onClick={()=>onWarehouseReceipt(c.id,false).catch(()=>{})}>Não — sem entrada</button></div>}{c.recebimentoGalpao?.importar===false&&<small>Importação não confirmada.</small>}</div>}
@@ -311,7 +314,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    </div>):!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<p className="ft-hint">Ainda não há clientes atribuídos a esta carga.</p>}
   </Panel>
 
-  <Panel title="4. Conciliação da carga" aside={<Pill tone={conciliada?'good':'bad'}>Conciliado? {conciliada?'Sim':'Não'}</Pill>}>
+  <Panel part title="4. Conciliação da carga" aside={<Pill tone={conciliada?'good':'bad'}>Conciliado? {conciliada?'Sim':'Não'}</Pill>}>
    <div className="ft-subsection"><div className="ft-subsection-heading"><h4>Resumo financeiro da carga</h4><Pill tone={finance.completo&&r.status==='CONCILIADA'?'good':'warn'}>{finance.modalidadeFrete}</Pill></div>
    <Field label="Vendas de mercadorias" value={finance.receitaVendas===null?'Pendente':money(finance.receitaVendas)}/>
    <Field label="Compra do fornecedor" value={finance.custoFornecedor===null?'Pendente':money(finance.custoFornecedor)}/>
@@ -323,6 +326,8 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {finance.statusFrete==='MODALIDADE_PENDENTE'&&<p className="ft-warning">Modalidade do frete ainda não definida; resultado pendente.</p>}
    <p className="ft-hint">Estimativa comercial antes de impostos, despesas e conciliação de pagamentos. Não equivale a lucro líquido.</p>
    </div>
+  </Panel>
+
   </Panel>
 
   <Panel title="5. Documentos da carga">
