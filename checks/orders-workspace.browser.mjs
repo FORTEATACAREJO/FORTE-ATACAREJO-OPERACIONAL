@@ -86,6 +86,10 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert(await freightUpload.isEnabled());
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de faturamento — Juliana$/}).click();
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de fechamento — Pedro$/}).click();
+ const sends=page.locator('#ft-campo-7');
+ assert.equal(await sends.getByRole('button',{name:'Enviar pedido',exact:true}).count(),1);
+ assert.equal(await page.getByRole('button',{name:'Enviar pedido',exact:true}).count(),1);
+ await sends.getByText('Enviar dossiês internos',{exact:true}).click();
  assert(await page.getByRole('button',{name:'Enviar dossiê para Pedro — WhatsApp',exact:true}).isDisabled());
  assert(await page.getByRole('button',{name:'Enviar dossiê para Juliana — WhatsApp',exact:true}).isDisabled());
  assert.equal(await page.getByRole('link',{name:'Abrir WhatsApp de Pedro'}).count(),0);
