@@ -42,6 +42,10 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await page.getByRole('button',{name:/Voltar ao Pedidos FT/}).click();
  await page.getByRole('region',{name:'PEDIDOS FT'}).waitFor();
  assert.equal(await page.getByLabel('Selecionar carga do PEDIDOS FT').locator('option:checked').innerText(),'OS-000001');
+ const distribution=page.getByRole('combobox',{name:'Destino da carga',exact:true});
+ assert(await distribution.isEnabled());
+ assert.deepEqual(await distribution.locator('option').allTextContents(),['Selecione o destino','Galpão de Caldas Novas — 100%','Venda direta aos clientes']);
+ assert.equal(await page.getByText('Registrar envio feito fora do sistema / portal',{exact:true}).count(),0);
  await page.getByRole('button',{name:'Adicionar cliente',exact:true}).click();
  assert.equal(await page.getByRole('combobox',{name:'Marca 1',exact:true}).count(),0);
  assert.deepEqual(await page.getByRole('combobox',{name:'Produto 1',exact:true}).locator('option').allTextContents(),['Selecione...','Cimento CSN 50 KG — saldo 760']);
