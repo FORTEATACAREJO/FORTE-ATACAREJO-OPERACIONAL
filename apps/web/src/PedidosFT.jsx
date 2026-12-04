@@ -289,11 +289,13 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    </div>
   </Panel>
 
-  <Panel part title="2. Motorista e carregamento" aside={<button type="button" className="ft-text-button" onClick={()=>go('ordem',2)}><OperationIcon symbol="🚚"/>Abrir ordem</button>}>
+  <Panel part title="2. Motorista e carregamento" showTitle={false}>
    {!assignedDriverName&&<Field label="Motorista" value="A definir"/>}
    {onChangeDriver&&<DriverChange key={c.id} carga={c} options={driverOptions} onSave={onChangeDriver} busy={busy}/> }
+   {driver&&<details className="ft-subsection" key={driver.id}><summary>Cadastro do motorista</summary>
    {driver&&onLinkVehicle&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>onLinkVehicle(driver.id)}><OperationIcon symbol="👤"/>Vincular motorista e veículo</button>}
    {driver&&<DriverIntake key={driver.id} driver={driver}/>}
+   </details>}
    {!!savedPlates.length&&<Field label="Placas da ordem" value={savedPlates.join(' / ')}/>}
    {showRegisteredPlates&&<Field label="Placas do cadastro" value={registeredPlates.join(' / ')}/>}
    {vehicleOwner&&<Field label="Proprietário" value={vehicleOwner}/>}
@@ -341,7 +343,8 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   <Panel title="Envios da carga" id="ft-campo-7">
    {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<div className="ft-subsection"><h4>Pedido ao fornecedor</h4>{onPurchaseActions(order)}</div>}
    <div className="ft-subsection"><h4>Ordem de carregamento</h4>
-    {c.ordemRevisadaEm?onDriverActions?.(c):<button type="button" className="ft-outline" onClick={()=>go('ordem',7)}>Conferir ordem para envio</button>}
+    <button type="button" className="ft-outline" onClick={()=>go('ordem',7)}><OperationIcon symbol="🚚"/>{c.ordemRevisadaEm?'Abrir ordem':'Conferir ordem para envio'}</button>
+    {c.ordemRevisadaEm&&onDriverActions?.(c)}
    </div>
    <details className="ft-subsection" key={c.id+":DOSSIER-SEND"}><summary>Enviar dossiês internos</summary>
     <InternalSend carga={c} role="JULIANA" onSend={onSendInternalDossier}/>
