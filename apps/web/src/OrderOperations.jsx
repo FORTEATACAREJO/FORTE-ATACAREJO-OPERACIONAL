@@ -71,8 +71,8 @@ export function BusinessDocumentSend({order,driver=false,data,onSend,busy=false,
 }
 
 
-export function CustomerQuote({sales,reference}){
- const [open,setOpen]=useState(false),[selected,setSelected]=useState(''),[error,setError]=useState('');
+export function CustomerQuote({sales,reference,initiallyOpen=false}){
+ const [open,setOpen]=useState(initiallyOpen),[selected,setSelected]=useState(''),[error,setError]=useState('');
  const groups=new Map();
  for(const sale of sales){
   if(!sale.clienteId||!sale.cliente)continue;
@@ -87,7 +87,7 @@ export function CustomerQuote({sales,reference}){
   catch(e){setError(e.message);}
  }
  return <>
-  <button type="button" className="secondary" aria-expanded={open} onClick={()=>setOpen(!open)}><span className="ft-send-icon" aria-hidden="true" data-symbol="📋"/>Orçamento do cliente</button>
+  {!initiallyOpen&&<button type="button" className="secondary" aria-expanded={open} onClick={()=>setOpen(!open)}><span className="ft-send-icon" aria-hidden="true" data-symbol="📋"/>Orçamento do cliente</button>}
   {open&&<div className="ow-preview" role="region" aria-label="Orçamento do cliente">
    {groups.size?<><label>Cliente e venda<select value={selected} onChange={event=>{setSelected(event.target.value);setError('');}}>
     <option value="">Selecione a venda</option>
