@@ -1,5 +1,11 @@
 # Consolidação dos sistemas Forte
 
+## Estrutura final
+
+O ambiente terá apenas três produtos: Forte Fiscal, Forte Gestão e Nana Pay. Cada produto terá um projeto Supabase próprio, um repositório GitHub próprio e uma implantação principal própria no Render. Recursos auxiliares pertencem ao produto que os usa. Recursos legados com dados ou funções ainda utilizados devem ser incorporados ao produto correspondente e retirados após verificação.
+
+Conta Honesta foi sucedida pelo Nana Pay. Retirar a demonstração Honesto do Render e manter o serviço Nana Pay enquanto sua implantação e persistência próprias são preparadas.
+
 ## Primeira entrega — Forte Gestão
 
 Unificar Forte OP, Pedidos FT, site institucional da Forte Atacarejo, Forte Atende e Forte IA. O frete já faz parte do Forte OP. O recurso FORTE-MC-6 é tratado apenas como infraestrutura legada a verificar.
@@ -38,7 +44,7 @@ O site permanece público e o painel operacional exige autenticação. Eventuais
 | forte-fiscal, FORTE-FISCAL | Identificar implantação de produção e endpoints de homologação antes de retirar serviços |
 | forte-tech-cfop-publico | Validar módulo fiscal e consumidores da consulta pública antes de retirar |
 | nanapay-forte | Migrar implantação para repositório e banco próprios |
-| honesto-homologacao-forte | Avaliar retirada do protótipo Render separadamente da conta Lovable |
+| honesto-homologacao-forte | Excluir a demonstração legada do Render. Nana Pay permanece como produto |
 | sistemas-forte-tech | Verificar gateway de IA e consumidores antes da retirada |
 | sugiriaag-homologacao, sugire-forte-homologacao, sugire-db-rls-verifier-bbtp | Retirada após confirmar dependências e escopo no Postgres Render do Sugire |
 
