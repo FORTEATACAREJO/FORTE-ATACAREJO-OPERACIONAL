@@ -65,3 +65,9 @@
 
 .ow .ft-compact-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ow .ft-compact-actions>button{width:auto;max-width:100%;min-width:0;min-height:44px;margin:0;padding:6px 10px;font-size:12px;white-space:nowrap}
+
+.ft-send-list{display:grid}
+.ft-send-list>details+details{border-top:1px solid #d2dfe9}
+.ft-send-list>details>summary{padding:.65rem 0;min-height:44px;box-sizing:border-box;cursor:pointer;font-weight:650}
+.ft-send-list>details[open]{padding-bottom:.65rem}
+.ft-send-list>details>.ow-preview{margin:0}

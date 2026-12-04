@@ -87,6 +87,9 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de faturamento — Juliana$/}).click();
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de fechamento — Pedro$/}).click();
  const sends=page.locator('#ft-campo-7');
+ assert.equal(await sends.locator('.ft-send-list > details[open]').count(),0);
+ assert((await sends.boundingBox()).height<440);
+ await sends.getByText('Pedido ao fornecedor',{exact:true}).click();
  const supplierSend=sends.getByRole('button',{name:'Enviar PDF ao fornecedor',exact:true});
  assert(await supplierSend.isDisabled());
  await sends.getByRole('button',{name:'Prévia do pedido ao fornecedor',exact:true}).click();
@@ -96,8 +99,9 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await supplierPreview.getByRole('button',{name:'Marcar como conferido',exact:true}).click();
  await supplierPreview.getByRole('button',{name:'PDF conferido',exact:true}).waitFor();
  assert(await supplierSend.isEnabled());
+ await sends.getByText('Ordem de carregamento',{exact:true}).click();
  assert(await sends.getByRole('button',{name:'Enviar PDF ao motorista',exact:true}).isDisabled());
- await sends.getByRole('button',{name:'Orçamento do cliente',exact:true}).click();
+ await sends.getByText('Orçamento do cliente',{exact:true}).click();
  assert(await sends.getByRole('region',{name:'Orçamento do cliente'}).getByText('Vincule uma venda', {exact:false}).isVisible());
  await sends.getByText('Enviar dossiês internos',{exact:true}).click();
  assert(await page.getByRole('button',{name:'Enviar dossiê para Pedro — WhatsApp',exact:true}).isDisabled());
@@ -118,6 +122,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
 
  await page.getByRole('button',{name:'Link de atualização cadastral'}).click();const intake=page.getByRole('region',{name:'Atualização cadastral por link'});await intake.waitFor();const box=intake.getByRole('checkbox',{name:'Categoria CNH',exact:true});await box.waitFor();assert.equal(await box.evaluate(e=>Math.round(e.getBoundingClientRect().width)),20);assert.equal(await box.evaluate(e=>Math.round(e.getBoundingClientRect().height)),20);assert.equal(await box.evaluate(e=>getComputedStyle(e.closest('label')).flexDirection),'row');assert(await intake.getByRole('heading',{name:'Motorista',exact:true}).isVisible());assert(await intake.getByRole('heading',{name:'Veículo',exact:true}).isVisible());assert(await intake.getByRole('heading',{name:'Proprietário',exact:true}).isVisible());assert.equal(await intake.getByRole('checkbox',{name:'CPF ou CNPJ do proprietário',exact:true}).count(),0);assert.equal(await intake.getByRole('checkbox',{name:'CNH frente',exact:true}).count(),0);assert(await intake.getByRole('checkbox',{name:'Chave Pix do frete',exact:true}).isVisible());const initial=await box.isChecked();await box.click();assert.equal(await box.isChecked(),!initial);await intake.getByRole('button',{name:'Limpar seleção'}).click();assert.equal(await intake.getByRole('button',{name:'Gerar link individual (7 dias)'}).isDisabled(),true);
 
+ await sends.getByText('Ordem de carregamento',{exact:true}).click();
  await page.getByRole('button',{name:'Preparar ordem',exact:true}).click();
  assert.equal(await page.getByLabel('1. Número oficial do pedido do fornecedor',{exact:true}).count(),1);
  assert.equal(await page.getByLabel('Documento / retorno conferido',{exact:true}).count(),0);
