@@ -71,11 +71,12 @@ test('ordem de carregamento permanece documento separado, exigindo pedido oficia
  assert.doesNotMatch(raw,/PEDIDO DE COMPRA AO FORNECEDOR/);
 });
 
-test('cópia interna contém todas as placas e o CPF, e o PDF CIPLAN CIF mantém esses dados internos',()=>{
- const order={...purchase(),motorista:'MOTORISTA TESTE',placas:['ABC1D23','DEF2E34','GHI3J45'],motoristaSnapshot:{cpf:'12345678909',rntrc:'RNTRC-TESTE'}};
+test('pedido ao fornecedor e cópia interna incluem os dados do motorista sem valor de frete',()=>{
+ const order={...purchase(),motorista:'MOTORISTA TESTE',placas:['ABC1D23','DEF2E34','GHI3J45'],motoristaSnapshot:{cpf:'12345678909',rntrc:'RNTRC-TESTE',whatsapp:'5534990000001',capacidadeMaximaKg:42000},freteValor:7654.32};
  const copy=purchaseReport(order,false,{internal:true}).output();
  assert.match(copy,/N.O ENVIAR AO FORNECEDOR/);
  for(const value of ['CPF do motorista','12345678909','ABC1D23','DEF2E34','GHI3J45'])assert(copy.includes(value));
  const external=purchaseReport(order,false).output();
- for(const value of ['MOTORISTA TESTE','12345678909','ABC1D23','DEF2E34','GHI3J45','RNTRC-TESTE'])assert(!external.includes(value));
+ for(const value of ['MOTORISTA TESTE','12345678909','ABC1D23','DEF2E34','GHI3J45','5534990000001','42.000 kg'])assert(external.includes(value));
+ assert.doesNotMatch(external,/RNTRC-TESTE|7\.654,32|7654\.32/);
 });
