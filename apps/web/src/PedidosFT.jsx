@@ -100,7 +100,7 @@ function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,on
 }
 function Field({label,value}){return <div className="ft-field"><span>{label}</span><b>{text(value)}</b></div>;}
 function Pill({children,tone='neutral'}){return <span className={'ft-pill ft-'+tone}>{children}</span>;}
-function DocList({docs,sales,onOpenDocument,onValidate}){return docs.length?<ul className="ft-doc-list">{docs.map((d,i)=>{const sale=sales.get(d.vendaId);const validated=d.validationStatus==='VALIDADO'&&(d.categoria!=='COMPROVANTE FRETE'||d.validadoFinanceiroPor);const status=d.validationStatus==='VALIDADO'&&!validated?'Validação financeira pendente':d.validationStatus||'Pendente de validação';return <li key={d.id||i}><div><b>{d.categoria||'Documento'}</b>{sale&&<small>{sale}</small>}<small>{d.filename||'Arquivo sem nome'} • <Pill tone={validated?'good':status==='NÃO SE APLICA'?'neutral':'warn'}>{status}</Pill></small></div>{onOpenDocument&&(d.gmailSourceId||d.fileId||(d.storagePath&&d.storageBucket))&&<button type="button" className="ft-outline" onClick={()=>onOpenDocument(d)}>Abrir</button>}{onValidate&&(d.categoria==='COMPROVANTE FRETE'?!d.validadoFinanceiroPor:d.validationStatus!=='VALIDADO')&&<button type="button" className="ft-outline" onClick={()=>onValidate(d)}>Validar</button>}</li>;})}</ul>:<p className="ft-hint">Nenhum documento vinculado com segurança a esta carga.</p>;}
+function DocList({docs,sales,onOpenDocument,onValidate}){return docs.length?<ul className="ft-doc-list">{docs.map((d,i)=>{const sale=sales.get(d.vendaId);const validated=d.validationStatus==='VALIDADO'&&(d.categoria!=='COMPROVANTE FRETE'||d.validadoFinanceiroPor);const status=d.validationStatus==='VALIDADO'&&!validated?'Validação financeira pendente':d.validationStatus||'Pendente de validação';return <li key={d.id||i}><div><b>{d.categoria||'Documento'}</b>{sale&&<small>{sale}</small>}<small>{d.filename||'Arquivo sem nome'} • <Pill tone={validated?'good':status==='NÃO SE APLICA'?'neutral':'warn'}>{status}</Pill></small></div>{onOpenDocument&&(d.gmailSourceId||d.fileId||(d.storagePath&&d.storageBucket))&&<button type="button" className="ft-outline" onClick={()=>onOpenDocument(d)}>Abrir</button>}{onValidate&&(d.categoria==='COMPROVANTE FRETE'?!d.validadoFinanceiroPor:d.validationStatus!=='VALIDADO')&&<button type="button" className="ft-outline ft-warning-action" onClick={()=>onValidate(d)}>Validar</button>}</li>;})}</ul>:<p className="ft-hint">Nenhum documento vinculado com segurança a esta carga.</p>;}
 
 function InternalPackage({d,role,readDocument}){
  const [busy,setBusy]=useState(false),[status,setStatus]=useState('');
@@ -329,7 +329,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   </Panel>
 
   <Panel title="5. Documentos da carga">
-   {onSyncSupplierDocs&&<button type="button" className="ft-outline" disabled={syncBusy||documentActionsLocked} onClick={()=>syncDocs(c.id)}>Importar documentos do Gmail</button>}
+   {onSyncSupplierDocs&&<button type="button" className="ft-outline ft-warning-action" disabled={syncBusy||documentActionsLocked} onClick={()=>syncDocs(c.id)}>Importar documentos do Gmail</button>}
    {syncStatus&&<p role="status">{syncStatus}</p>}
    <DocList docs={documents} sales={saleLabels} onOpenDocument={onOpenDocument} onValidate={onValidateDocument&&!c.finalizadaEm&&c.status!=='CANCELADA'?doc=>onValidateDocument(c.id,doc):undefined}/>
    {renderFreightReceiptStatus?.(c)}
