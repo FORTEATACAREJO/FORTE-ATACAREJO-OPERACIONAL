@@ -105,8 +105,8 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert(await sends.getByRole('button',{name:'Enviar PDF ao motorista',exact:true}).isDisabled());
  await sends.getByText('Orçamento do cliente',{exact:true}).click();
  assert(await sends.getByRole('region',{name:'Orçamento do cliente'}).getByText('Vincule uma venda', {exact:false}).isVisible());
- await sends.getByText('Enviar dossiê de fechamento',{exact:true}).click();
- assert(await page.getByRole('button',{name:'Enviar dossiê para Pedro — WhatsApp',exact:true}).isDisabled());
+ assert.equal(await sends.getByText('Enviar dossiê de fechamento',{exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Enviar dossiê para Pedro — WhatsApp',exact:true}).count(),0);
  assert.equal(await page.getByRole('button',{name:'Enviar dossiê para Juliana — WhatsApp',exact:true}).count(),0);
  assert.equal(await page.getByRole('link',{name:'Abrir WhatsApp de Pedro'}).count(),0);
  const downloadPromise=page.waitForEvent('download');
