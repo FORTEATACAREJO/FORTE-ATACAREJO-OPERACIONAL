@@ -177,7 +177,7 @@ function DriverChange({carga,options=[],onSave,onAdjustPallets,busy}){
  </div>}</div>;
 }
 
-export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onSendInternalDossier,onInternalRecipients,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onSendInternalDossier,onInternalRecipients,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>(data.cargas||[]).filter(x=>x?.id).slice().reverse(),[data.cargas]);
  const [selection,setSelection]=useState(initialCargaId);
  const [loadView,setLoadView]=useState(null);
@@ -347,11 +347,14 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   </Panel>
 
   <Panel title="Envios da carga" id="ft-campo-7">
-   {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<div className="ft-subsection"><h4>Pedido ao fornecedor</h4>{onPurchaseActions(order)}</div>}
+   {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<div className="ft-subsection"><h4>Pedido ao fornecedor</h4>{onPurchaseActions(order,d.sales)}</div>}
    <div className="ft-subsection"><h4>Ordem de carregamento</h4>
+    {onReviewDriver?onReviewDriver(c,<button type="button" className="ft-outline" onClick={()=>go('ordem',7)}>Preparar ordem</button>):<>
     <button type="button" className="ft-outline" onClick={()=>go('ordem',7)}><span className="ft-send-icon ft-send-icon-truck" aria-hidden="true" data-symbol="🚚" />{c.ordemRevisadaEm?'Abrir ordem':'Conferir ordem para envio'}</button>
     {c.ordemRevisadaEm&&onDriverActions?.(c)}
+    </>}
    </div>
+   {onReviewInternal&&!/CANCELAD/i.test(c.status||'')&&<div className="ft-subsection"><h4>Prévia interna da carga</h4>{onReviewInternal(c)}</div>}
    <details className="ft-subsection" key={c.id+":DOSSIER-SEND"}><summary>Enviar dossiês internos</summary>
     <InternalSend carga={c} role="JULIANA" onSend={onSendInternalDossier}/>
     <InternalSend carga={c} role="PEDRO" onSend={onSendInternalDossier}/>

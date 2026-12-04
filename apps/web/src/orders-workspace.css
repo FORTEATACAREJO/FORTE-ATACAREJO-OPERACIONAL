@@ -17,3 +17,7 @@
 .ow-driver-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .ow-driver-actions button{min-height:44px}
 @media(max-width:540px){.ow-standalone-navigation{top:0;padding:8px}.ow-standalone-navigation .ow-back{width:100%}.ow-driver-actions button{flex:1 1 190px}}
+
+.ow-review-send{display:grid;gap:.65rem;margin:.65rem 0}
+.ow-review-send>.ow-preview{display:grid;gap:.65rem;margin:0}
+.ow-review-send>button,.ow-review-send>.ow-preview>button{width:100%;white-space:normal}

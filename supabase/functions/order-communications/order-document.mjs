@@ -29,3 +29,20 @@ export function purchaseDocument(jsPDF,order,driver=false,options){
  {title:'Totais',rows:['Quantidade: '+(order.itens||[]).reduce((a,i)=>a+Number(i.qtd),0),'Peso: '+Number(order.pesoKg/1000).toLocaleString('pt-BR')+' t',...(driver?[]:['Total da compra: '+money((order.itens||[]).reduce((a,i)=>a+Number(i.total),0))])]}
  ],{primaryReference:driver?official:String(order.numero||order.id||'Aguardando OS'),primaryLabel:driver?'PEDIDO OFICIAL DO FORNECEDOR':'NOSSA OS · PEDIDO INTERNO'});
 }
+
+export function internalLoadPreviewData({c,order,sales,os}){
+ const amounts=(row,unit,total)=>money(row[total]??Number(row.qtd)*Number(row[unit]));
+ return [
+  {title:'Identificação da carga',rows:[os,'Fornecedor: '+(order?.fornecedor||c.fornecedor||'Pendente'),'Pedido oficial: '+(c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor||'Pendente'),'Unidade: '+(c.unidade||order?.unidade||'Pendente'),'Situação: '+(c.fase||c.status||'Pendente')]},
+  {title:'Compra',rows:[...(order?.itens||c.itensPedido||c.itens||[]).map(row=>row.produto+' • '+row.qtd+' un. • Custo unitário '+Number(row.custoFiscalUnitario??row.custoUnitario??0).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:4})+' • '+amounts(row,'custoUnitario','total')),'Pagamento: '+(order?.pagamento||c.condicaoFornecedor||'Pendente'),'Frete: '+(c.modalidadeFrete||'Pendente')+(c.freteValor!=null?' • '+money(c.freteValor):'')]},
+  {title:'Transporte e destino',rows:['Motorista: '+(c.motorista||'Pendente'),'CPF: '+(c.motoristaSnapshot?.cpf||'Pendente'),'Placas: '+((c.placas||[]).join(' / ')||'Pendente'),'Carregamento: '+(c.localCarregamento||c.origem||'Pendente'),'Destino: '+(c.destino||'Pendente'),'Paletes: '+(c.palletQuantidade??'Pendente')]},
+  {title:'Clientes e faturamento',rows:sales.length?sales.map(row=>(row.cliente||'Cliente pendente')+' • '+row.produto+' • '+row.qtd+' un. • Venda unitária '+money(row.precoUnitario)+' • '+amounts(row,'precoUnitario','totalVenda')+' • '+[row.formaPagamento,row.condicaoPagamento].filter(Boolean).join(' / ')):['Nenhuma venda vinculada à carga.']}
+ ];
+}
+export function internalLoadPreviewDocument(jsPDF,sections,generatedAt){
+ const pdf=renderPDF(jsPDF,'PRÉVIA INTERNA DA CARGA • PEDRO E JULIANA',sections,{generatedAt});
+ // jsPDF otherwise uses the creation clock and a random file identifier.
+ pdf.setCreationDate(new Date(generatedAt).toISOString().replace(/[-:T]/g,'').slice(0,14).replace(/^/,'D:')+"+00'00'");
+ pdf.setFileId('46727465507265766961496E7465726E');
+ return pdf;
+}

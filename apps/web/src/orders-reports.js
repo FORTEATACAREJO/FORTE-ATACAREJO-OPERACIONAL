@@ -1,5 +1,5 @@
 import {paymentScheduleText} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
-import {purchaseDocument} from '../../../supabase/functions/order-communications/order-document.mjs';
+import {internalLoadPreviewDocument,purchaseDocument} from '../../../supabase/functions/order-communications/order-document.mjs';
 import {buildPedidosFTDossier} from './pedidos-ft-model.mjs';
 import {jsPDF} from 'jspdf';
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -41,3 +41,26 @@ export function loadReport(data,c){
  ],{primaryReference:official});}
 export function salesReport(groups){return reportPDF('PAINEL DE PEDIDOS DE VENDA',groups.map(g=>({title:g.numero+' • '+g.cliente,rows:g.rows.map(v=>v.produto+' • '+v.qtd+' unidades • '+money(v.totalGeral)+' • '+v.status+' • '+(v.cargaId||'Carga a definir'))})));}
 export function receiptReport(j){if(!j.reply)throw new Error('Não existe resposta do cliente.');return reportPDF('REGISTRO DE CONFIRMAÇÃO DE ENTREGA',[{title:'Identificação',rows:['Pedido: '+j.reference,'Carga: '+j.cargaId,'Cliente: '+(j.cliente||j.clienteId),'Telefone respondente: '+j.reply.from,'Mensagem original: '+j.providerId,'Resposta: '+j.reply.providerId,'Recebido em: '+date(j.reply.receivedAt)]},{title:'Resposta registrada: '+j.reply.answer,rows:j.reply.items.map(i=>i.qtd+' de '+i.produto)},{title:'Registro comercial',rows:['Resposta vinculada à mensagem original e à quantidade apresentada ao cliente. Este registro preserva a resposta recebida; não substitui automaticamente o canhoto fiscal.']}]);}
+
+export function customerQuoteReport(rows, now=new Date()){
+ const sale=rows?.[0],customer=sale?.cliente;
+ if(!sale?.clienteId||!customer||!sale.formaPagamento||!sale.condicaoPagamento)
+  throw Error('Confira o cliente, a forma e o prazo de pagamento da venda.');
+ if(rows.some(row=>row.clienteId!==sale.clienteId||row.formaPagamento!==sale.formaPagamento||row.condicaoPagamento!==sale.condicaoPagamento))
+  throw Error('Selecione uma venda com um único cliente e uma condição de pagamento.');
+ const lines=rows.map(({produto,qtd,precoUnitario,totalVenda})=>{
+  const quantity=Number(qtd),unit=Number(precoUnitario),amount=totalVenda==null?Math.round(quantity*unit*100)/100:Number(totalVenda);
+  if(!produto||![quantity,unit,amount].every(value=>Number.isFinite(value)&&value>0))throw Error('Confira os preços e as quantidades da venda.');
+  return {text:produto+' • '+quantity.toLocaleString('pt-BR')+' un. × '+money(unit)+' • '+money(amount),amount};
+ });
+ const day=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(now);
+ const expires=new Date(day+'T12:00:00Z');
+ expires.setUTCDate(expires.getUTCDate()+3);
+ return reportPDF('ORÇAMENTO DO CLIENTE',[
+  {title:'Cliente',rows:[customer]},
+  {title:'Produtos e preços de venda',rows:[...lines.map(line=>line.text),'Total dos produtos: '+money(lines.reduce((sum,line)=>sum+line.amount,0))]},
+  {title:'Pagamento e validade',rows:['Forma de pagamento: '+sale.formaPagamento,'Prazo: '+sale.condicaoPagamento,'Proposta válida até '+expires.toLocaleDateString('pt-BR',{timeZone:'UTC'})]}
+ ],{generatedAt:now.toISOString()});
+}
+
+export const sharedLoadPreviewReport=(sections,generatedAt)=>internalLoadPreviewDocument(jsPDF,sections,generatedAt);
