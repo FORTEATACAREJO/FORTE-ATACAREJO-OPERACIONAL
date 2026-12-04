@@ -11,8 +11,8 @@ function renderPDF(jsPDF,title,sections,{generatedAt=new Date().toISOString(),pr
  const total=d.getNumberOfPages();for(let n=1;n<=total;n++){d.setPage(n);d.setFontSize(8);d.setTextColor(85);d.text('Forte Atacarejo • (34) 99920-9335',14,288);d.text(n+' / '+total,190,288,{align:'right'});}
  return d;
 }
-export function purchaseDocument(jsPDF,order,driver=false){
- if(!driver)return supplierOrderDocument(jsPDF,order);
+export function purchaseDocument(jsPDF,order,driver=false,options){
+ if(!driver)return supplierOrderDocument(jsPDF,order,options);
  if(driver)return driverLoadingOrderDocument(jsPDF,order);
  const identity=['Nossa OS: '+(order.numero||order.codigo||order.id),'Protocolo PEDIDOS FT: '+(order.protocolo||'Aguardando motorista'),'Fornecedor: '+order.fornecedor,'Unidade compradora: '+order.unidade,'RETIRAR EM: '+(order.localCarregamento||order.origem),'Destino: '+order.destino,'Data de carregamento: '+(order.dataCarregamento||'A definir')];
  const transport=['Motorista: '+(order.motorista||'A definir'),'Placas: '+(order.placas||[]).join(' / '),'Pallets: '+order.regraPallets+' • '+order.palletQuantidade,...['cpf','cnhNumero','rntrc'].filter(k=>order.motoristaSnapshot?.[k]).map(k=>({cpf:'CPF',cnhNumero:'CNH',rntrc:'RNTRC'})[k]+': '+order.motoristaSnapshot[k]),...(order.justificativaPallets?['Observação de pallets: '+order.justificativaPallets]:[]),...(order.liberacaoPalletsFornecedor?.evidencia?['Autorização de pallets do fornecedor: '+order.liberacaoPalletsFornecedor.evidencia]:[])];

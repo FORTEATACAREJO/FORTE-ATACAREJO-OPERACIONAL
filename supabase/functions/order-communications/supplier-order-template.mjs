@@ -26,8 +26,9 @@ const supplierPhone=o=>missing(supplierInfo(o).telefone);
 const totalPrice=order=>order.itens.reduce((sum,i)=>sum+(hasPrice(i)?Number(i.total)||itemQty(i)*Number(i.custoUnitario):0),0);
 const allPriced=order=>order.itens.length>0&&order.itens.every(hasPrice);
 const copy={navy:[25,48,67],red:[174,18,54],slate:[78,96,111],pale:[244,246,248],line:[219,225,231],amber:[255,243,229],brown:[148,80,15]};
-export function supplierOrderDocument(jsPDF,order){
+export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  const doc=new jsPDF({format:'a4',unit:'mm',orientation:'portrait'});
+ const excludeTransport=!internal&&safe(order.modalidadeFrete).toUpperCase()==='CIF'&&/CIPLAN/i.test([order.fornecedorId,order.fornecedor,supplierName(order)].join(' '));
  const items=Array.isArray(order?.itens)?order.itens:[];
  const width=210,margin=12,maxX=198;
  const rect=(x,y,w,h,c,r=0)=>{
@@ -44,14 +45,14 @@ export function supplierOrderDocument(jsPDF,order){
   rect(0,0,width,32,copy.navy);rect(12,0,1.3,32,copy.red);
   rect(16,6,18,18,copy.red,3);txt('F',25,19,{size:23,bold:true,color:[255,255,255],align:'center'});
   txt('FORTE ATACAREJO',39,14,{size:17,bold:true,color:[255,255,255]});
-  txt(order.previaInterna===true?'PRÉVIA INTERNA • NÃO ENVIAR AO FORNECEDOR':'PEDIDO DE COMPRA AO FORNECEDOR',39,23,{size:9.7,bold:true,color:[236,242,248]});
+  txt(internal?'CÓPIA INTERNA • NÃO ENVIAR AO FORNECEDOR':order.previaInterna===true?'PRÉVIA INTERNA • NÃO ENVIAR AO FORNECEDOR':'PEDIDO DE COMPRA AO FORNECEDOR',39,23,{size:9.7,bold:true,color:[236,242,248]});
  };
  const footer=()=>{
   const n=doc.getNumberOfPages();
   for(let i=1;i<=n;i++){
    doc.setPage(i);doc.setDrawColor(...copy.line);doc.line(margin,283,maxX,283);
    txt('FORTE ATACAREJO  •  PEDIDOS FT',margin,289,{size:7.4,bold:true});
-   txt((order.previaInterna===true?'Prévia interna':'Pedido ao fornecedor')+'  •  '+i+'/'+n,maxX,289,{size:7.2,align:'right',color:copy.slate});
+   txt((internal?'Cópia interna':order.previaInterna===true?'Prévia interna':'Pedido ao fornecedor')+'  •  '+i+'/'+n,maxX,289,{size:7.2,align:'right',color:copy.slate});
   }
  };
  const section=(name,y)=>{
@@ -132,9 +133,18 @@ export function supplierOrderDocument(jsPDF,order){
  const fields=[
   ['Prazo negociado',terms(order),'Modalidade de frete',mode(order)],
   ['Paletização',pallets(order),order.destinacaoExclusiva?'Unidade compradora':'Destino previsto',missing(order.destinacaoExclusiva?order.unidade:order.destino)],
-  ['Motorista e veículo',carrierText(order),'Local de carregamento',missing(order.localCarregamento||order.origem)]
+  ['Local de carregamento',missing(order.localCarregamento||order.origem),...(internal||excludeTransport?['','']:['Motorista e veículo',carrierText(order)])]
  ];
- for(const [a,b,c,d] of fields){field(a,b,16,y+3,82);field(c,d,108,y+3,86);y+=12;}
+ for(const [a,b,c,d] of fields){field(a,b,16,y+3,82);if(c)field(c,d,108,y+3,86);y+=12;}
+ if(internal){
+  if(y+58>272){doc.addPage();header();y=38;}
+  y=section('Motorista e veículo • uso interno',y);
+  field('Motorista',missing(order.motorista),16,y+3,82);
+  field('CPF do motorista',missing(order.motoristaSnapshot?.cpf),108,y+3,86);
+  y+=12;
+  field('Placas do conjunto',missing((order.placas||[]).join(' / ')),16,y+3,178);
+  y+=12;
+ }
  y+=3;y=section('Confirmação do fornecedor',y);
  txt('Nº do pedido na indústria:',16,y+4,{size:8.5,bold:true});
  if(safe(order.numeroPedidoFornecedor)){
@@ -145,7 +155,7 @@ export function supplierOrderDocument(jsPDF,order){
  y+=14;
  const extras=[
   ...(safe(order.modalidadeCompra)&&order.modalidadeCompra!=='PADRAO'?['Tipo de compra: '+order.modalidadeCompra]:[]),
-  ...(safe(order.motoristaSnapshot?.rntrc)?['RNTRC: '+order.motoristaSnapshot.rntrc]:[])
+  ...(!excludeTransport&&safe(order.motoristaSnapshot?.rntrc)?['RNTRC: '+order.motoristaSnapshot.rntrc]:[])
  ];
  if(extras.length&&y+7<281){txt(extras.join('  •  '),margin+3,y+2,{size:7.2,max:178,color:copy.slate});y+=6;}
  // A data prevista de carregamento não é solicitada neste modelo aprovado.

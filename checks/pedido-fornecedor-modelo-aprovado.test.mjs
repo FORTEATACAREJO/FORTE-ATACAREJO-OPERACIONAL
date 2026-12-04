@@ -70,3 +70,12 @@ test('ordem de carregamento permanece documento separado, exigindo pedido oficia
  assert.match(raw,/INDUSTRIA-7788/);
  assert.doesNotMatch(raw,/PEDIDO DE COMPRA AO FORNECEDOR/);
 });
+
+test('cópia interna contém todas as placas e o CPF, e o PDF CIPLAN CIF mantém esses dados internos',()=>{
+ const order={...purchase(),motorista:'MOTORISTA TESTE',placas:['ABC1D23','DEF2E34','GHI3J45'],motoristaSnapshot:{cpf:'12345678909',rntrc:'RNTRC-TESTE'}};
+ const copy=purchaseReport(order,false,{internal:true}).output();
+ assert.match(copy,/N.O ENVIAR AO FORNECEDOR/);
+ for(const value of ['CPF do motorista','12345678909','ABC1D23','DEF2E34','GHI3J45'])assert(copy.includes(value));
+ const external=purchaseReport(order,false).output();
+ for(const value of ['MOTORISTA TESTE','12345678909','ABC1D23','DEF2E34','GHI3J45','RNTRC-TESTE'])assert(!external.includes(value));
+});
