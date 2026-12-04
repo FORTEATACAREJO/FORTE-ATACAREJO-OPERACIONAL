@@ -10,7 +10,7 @@ const pretty=v=>v?new Date(v).toLocaleString('pt-BR'):'';
 const vehicleNotices=v=>[!v.proprietario_nome?'Proprietário a conferir':null,!v.proprietario_documento?'CPF/CNPJ do proprietário a conferir':null,!v.crlv_referencia?'CRLV a conferir':null,!v.rntrc?'RNTRC a conferir':null,!(Number(v.capacidade_kg)>0)?'Capacidade a conferir':null,v.ativo===false?'Veículo não liberado para transporte':null].filter(Boolean);
 const carrierLabel=(vehicle,link)=>link?.transportadora_nome_snapshot||vehicle?.transportadora_nome||'Transportadora não informada';
 
-export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId=''}){
+export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged}){
  const [vehicles,setVehicles]=useState([]),[links,setLinks]=useState([]),[registeredDrivers,setRegisteredDrivers]=useState([]);
  const [vehicle,setVehicle]=useState(emptyVehicle),[editingVehicleId,setEditingVehicleId]=useState('');
  const [choice,setChoice]=useState(()=>({...emptyLink,motorista_operacional_id:initialDriverId}));
@@ -56,7 +56,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
  }
  async function transact(task){
   setBusy(true);setLoaded(false);setMessage('');
-  try{const status=await task();await load();if(status)setMessage(status);}
+  try{const status=await task();await load();if(status){await onChanged?.();setMessage(status);}}
   catch(e){setMessage(e.message||'Não foi possível concluir a operação.');}
   finally{setBusy(false);}
  }
