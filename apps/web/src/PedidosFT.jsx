@@ -346,7 +346,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
     <button type="button" className="ft-outline" onClick={()=>go('ordem',7)}><span className="ft-send-icon ft-send-icon-truck" aria-hidden="true">🚚</span>{c.ordemRevisadaEm?'Abrir ordem':'Conferir ordem para envio'}</button>
     {c.ordemRevisadaEm&&onDriverActions?.(c)}
    </div>
-   <details className="ft-subsection" key={c.id+":DOSSIER-SEND"}><summary><span className="ft-send-icon" aria-hidden="true">👦 👧</span>Enviar dossiês internos</summary>
+   <details className="ft-subsection" key={c.id+":DOSSIER-SEND"}><summary>Enviar dossiês internos</summary>
     <InternalSend carga={c} role="JULIANA" onSend={onSendInternalDossier}/>
     <InternalSend carga={c} role="PEDRO" onSend={onSendInternalDossier}/>
    </details>
