@@ -27,6 +27,7 @@ const allPriced=order=>order.itens.length>0&&order.itens.every(hasPrice);
 const copy={navy:[25,48,67],red:[174,18,54],slate:[78,96,111],pale:[244,246,248],line:[219,225,231],amber:[255,243,229],brown:[148,80,15]};
 export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  const doc=new jsPDF({format:'a4',unit:'mm',orientation:'portrait'});
+ const showRntrc=internal||safe(order.modalidadeFrete).toUpperCase()!=='CIF'||!/CIPLAN/i.test([order.fornecedorId,order.fornecedor,supplierName(order)].join(' '));
  const items=Array.isArray(order?.itens)?order.itens:[];
  const width=210,margin=12,maxX=198;
  const rect=(x,y,w,h,c,r=0)=>{
@@ -131,7 +132,7 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  const fields=[
   ['Prazo negociado',terms(order),'Modalidade de frete',mode(order)],
   ['Paletização',pallets(order),order.destinacaoExclusiva?'Unidade compradora':'Destino previsto',missing(order.destinacaoExclusiva?order.unidade:order.destino)],
-  ['Local de carregamento',missing(order.localCarregamento||order.origem),'','']
+  ['Local de carregamento',missing(order.localCarregamento||order.origem),...(showRntrc&&safe(order.motoristaSnapshot?.rntrc)?['RNTRC',order.motoristaSnapshot.rntrc]:['',''])]
  ];
  for(const [a,b,c,d] of fields){field(a,b,16,y+3,82);if(c)field(c,d,108,y+3,86);y+=12;}
  const driver=order.motoristaSnapshot||{};
@@ -139,7 +140,7 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  const plates=(order.placas||[]).filter(Boolean);
  const capacity=Number(driver.capacidadeMaximaKg||driver.capacidadeAlvoKg);
  if(internal||hasDriver||plates.length){
-  if(y+67>278){doc.addPage();header();y=38;}
+  if(y+76>278){doc.addPage();header();y=38;}
   y=section(internal?'Motorista e veículo • uso interno':'Motorista e veículo',y);
   field('Motorista',missing(order.motorista||driver.nome),16,y+3,82);
   field('CPF do motorista',missing(driver.cpf),108,y+3,86);
@@ -159,8 +160,7 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  }
  y+=14;
  const extras=[
-  ...(safe(order.modalidadeCompra)&&order.modalidadeCompra!=='PADRAO'?['Tipo de compra: '+order.modalidadeCompra]:[]),
-  ...(internal&&safe(order.motoristaSnapshot?.rntrc)?['RNTRC: '+order.motoristaSnapshot.rntrc]:[])
+  ...(safe(order.modalidadeCompra)&&order.modalidadeCompra!=='PADRAO'?['Tipo de compra: '+order.modalidadeCompra]:[])
  ];
  if(extras.length&&y+7<281){txt(extras.join('  •  '),margin+3,y+2,{size:7.2,max:178,color:copy.slate});y+=6;}
  // A data prevista de carregamento não é solicitada neste modelo aprovado.
