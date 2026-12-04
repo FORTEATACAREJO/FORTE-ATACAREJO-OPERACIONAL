@@ -113,6 +113,39 @@ Deno.serve(async req=>{
    if(saved.error)throw Error('Não foi possível gravar. Reabra a configuração e confira.');
    return Response.json({config:saved.data},{headers:cors});
   }
+  async function detailedPreview(db:any,state:any,cargaId:string){
+   const snapshot=internalSnapshot(state,cargaId,'PEDRO');
+   const c=snapshot.c, fleet:any={};
+   if(c.motoristaId){
+    const driver=(state.motoristas||[]).find((m:any)=>m.id===c.motoristaId);
+    fleet.cpf=driver?.cpf;fleet.whatsapp=driver?.whatsapp||driver?.telefone;
+    const link=await db.from('fc_frota_vinculos').select('veiculo_id').eq('empresa_id',p.empresa_id).eq('motorista_operacional_id',c.motoristaId).is('fim_em',null).maybeSingle();
+    if(link.error)throw Error('Não foi possível conferir o vínculo da frota.');
+    if(link.data){
+     const vehicle=await db.from('fc_veiculos').select('id,placa,placas_carretas,capacidade_kg').eq('empresa_id',p.empresa_id).eq('id',link.data.veiculo_id).eq('ativo',true).maybeSingle();
+     if(vehicle.error)throw Error('Não foi possível consultar o veículo.');
+     if(vehicle.data){
+      fleet.plates=[vehicle.data.placa,...(vehicle.data.placas_carretas||[])].filter(Boolean);
+      if(!c.veiculoId||c.veiculoId===vehicle.data.id){
+       fleet.capacidade_kg=vehicle.data.capacidade_kg;
+       const pix=await db.from('fc_veiculo_pix').select('chave_pix').eq('veiculo_id',vehicle.data.id).maybeSingle();
+       if(pix.error)throw Error('Não foi possível consultar a chave Pix do veículo.');
+       fleet.pix=pix.data?.chave_pix;
+      }
+     }
+    }
+   }
+   const sections=internalLoadPreviewData(snapshot,fleet);
+   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(sections)));
+   const reviewToken=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
+   return {sections,reviewToken};
+  }
+  if(body.action==='INTERNAL_LOAD_PREVIEW'){
+   if(p.perfil!=='MASTER')return Response.json({error:'Prévia interna restrita ao MASTER.'},{status:403,headers:cors});
+   const db=admin(),row=await rowFor(db,p.empresa_id);
+   const preview=await detailedPreview(db,row.estado,String(body.cargaId||''));
+   return Response.json(preview,{headers:{...cors,'Cache-Control':'no-store'}});
+  }
   if(body.action==='INTERNAL_DOSSIER_SEND'){
    if(p.perfil!=='MASTER')return Response.json({error:'Envio interno restrito ao MASTER.'},{status:403,headers:cors});
    const role=String(body.role||''),db=admin();
@@ -127,8 +160,9 @@ Deno.serve(async req=>{
    if(purchase&&!order)throw Error('Pedido ao fornecedor indisponível.');
    const load=purchase?(row.estado.cargas||[]).find((c:any)=>c.id===order.cargaId||c.compraFornecedorId===order.id):null;
    const snapshot=internalSnapshot(row.estado,String(purchase?load?.id||'':body.cargaId||''),role);
-   const sections=shared?internalLoadPreviewData(snapshot):null;
-   if(shared&&(JSON.stringify(sections)!==body.documentSnapshot||!Number.isFinite(Date.parse(body.generatedAt))))throw Error('A prévia mudou. Abra e confira novamente.');
+   const preview=shared?await detailedPreview(db,row.estado,String(body.cargaId||'')):null;
+   const sections=preview?.sections;
+   if(shared&&(preview?.reviewToken!==body.reviewToken||!Number.isFinite(Date.parse(body.generatedAt))))throw Error('A prévia mudou. Abra e confira novamente.');
    let purchasePDF=null;
    if(purchase){
     const driver=(row.estado.motoristas||[]).find((m:any)=>m.id===load.motoristaId);

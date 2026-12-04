@@ -27,8 +27,7 @@ import {BusinessDocumentSend,CustomerQuote,ReviewedPDFSend,OrderMirror,SalesOper
 import {purchaseReport,sharedLoadPreviewReport} from './orders-reports';
 import {supplierConfirmationChannel} from '../../../supabase/functions/orders-workflow/communications.mjs';
 import {driverOrderSnapshot} from '../../../supabase/functions/orders-workflow/driver-dispatch.mjs';
-import {internalSnapshot} from '../../../supabase/functions/order-communications/internal-dossier.mjs';
-import {internalLoadPreviewData,internalPurchaseSnapshot} from '../../../supabase/functions/order-communications/order-document.mjs';
+import {internalPurchaseSnapshot} from '../../../supabase/functions/order-communications/order-document.mjs';
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const br=v=>v?new Date(v.length===10?v+'T12:00:00':v).toLocaleString('pt-BR'):'—';
 const blankItem=()=>({marca:'',produtoId:'',qtd:'',custoUnitario:'',precoUnitario:''});
@@ -276,15 +275,17 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    edit={!c.ordemRevisadaEm&&edit} onSend={()=>sendBusiness(c,true)}/>;
  }
  function reviewedInternal(c){
-  const sections=internalLoadPreviewData(internalSnapshot(data,c.id,'PEDRO'));
-  const documentSnapshot=JSON.stringify(sections);
-  return <ReviewedPDFSend key={documentSnapshot} previewLabel="Prévia para Pedro e Juliana" sendLabel="Enviar PDF a Pedro e Juliana"
-   makePDF={generatedAt=>sharedLoadPreviewReport(sections,generatedAt)} busy={busy}
-   onSend={async generatedAt=>{
+  return <ReviewedPDFSend key={c.id} previewLabel="Prévia para Pedro e Juliana" sendLabel="Enviar PDF a Pedro e Juliana"
+   makePDF={async generatedAt=>{
+    const {data:preview,error}=await supabase.functions.invoke('order-communications',{body:{action:'INTERNAL_LOAD_PREVIEW',cargaId:c.id}});
+    if(error||!preview?.reviewToken)throw Error(preview?.error||error?.message||'Prévia interna indisponível.');
+    return {pdf:sharedLoadPreviewReport(preview.sections,generatedAt),reviewToken:preview.reviewToken};
+   }} busy={busy}
+   onSend={async (generatedAt,reviewToken)=>{
     const results=[];
     for(const role of ['PEDRO','JULIANA']){
      try{
-      const {data:result,error}=await supabase.functions.invoke('order-communications',{body:{action:'INTERNAL_DOSSIER_SEND',role,documentType:'LOAD_PREVIEW',cargaId:c.id,documentSnapshot,generatedAt}});
+      const {data:result,error}=await supabase.functions.invoke('order-communications',{body:{action:'INTERNAL_DOSSIER_SEND',role,documentType:'LOAD_PREVIEW',cargaId:c.id,reviewToken,generatedAt}});
       let detail=result?.error;
       if(error&&!detail)try{detail=(await error.context?.json())?.error;}catch{}
       results.push((role==='PEDRO'?'Pedro':'Juliana')+' — '+(detail||result?.message||error?.message||'Confira o histórico.'));

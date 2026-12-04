@@ -1,3 +1,5 @@
+import {financialSummary} from '../../../apps/web/src/pedidos-ft-finance.mjs';
+import {paymentScheduleText} from '../orders-workflow/supplier-payment-terms.mjs';
 import {supplierOrderDocument} from './supplier-order-template.mjs';
 import {driverLoadingOrderDocument} from './driver-order-template.mjs';
 const money=n=>Number(n||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -30,13 +32,37 @@ export function purchaseDocument(jsPDF,order,driver=false,options){
  ],{primaryReference:driver?official:String(order.numero||order.id||'Aguardando OS'),primaryLabel:driver?'PEDIDO OFICIAL DO FORNECEDOR':'NOSSA OS · PEDIDO INTERNO'});
 }
 
-export function internalLoadPreviewData({c,order,sales,os}){
- const amounts=(row,unit,total)=>money(row[total]??Number(row.qtd)*Number(row[unit]));
+export function internalLoadPreviewData({c,order,sales,docs=[],os},fleet={}){
+ const present=value=>value!=null&&value!==''&&Number.isFinite(Number(value));
+ const value=n=>present(n)?money(n):'Pendente';
+ const number=n=>present(n)?Number(n).toLocaleString('pt-BR'):'Pendente';
+ const day=n=>n&&!Number.isNaN(Date.parse(n))?new Date(String(n).length===10?n+'T12:00:00-03:00':n).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):'Pendente';
+ const items=order?.itens?.length?order.itens:c.itensPedido?.length?c.itensPedido:c.itens||[];
+ const finance=financialSummary({carga:c,order,sales});
+ const driver=c.motoristaSnapshot||order?.motoristaSnapshot||{};
+ const group=new Map();
+ for(const row of sales){
+  const key=JSON.stringify([row.clienteId||row.cliente,row.grupoPedidoId||row.id]);
+  if(!group.has(key))group.set(key,[]);
+  group.get(key).push(row);
+ }
+ const billing=[...group.values()].flatMap(rows=>{
+  const v=rows[0];
+  const products=rows.map(row=>[row.produto,number(row.qtd)+' un.',value(row.precoUnitario)+' / un.',value(row.totalVenda)].join(' • '));
+  const sum=key=>rows.every(row=>present(row[key]))?value(rows.reduce((sum,row)=>sum+Number(row[key]),0)):'Pendente';
+  return [v.cliente+' • '+(v.numeroVenda||'Venda sem número'),
+   ['Pagamento: '+([v.formaPagamento,v.condicaoPagamento].filter(Boolean).join(' / ')||'Pendente'),v.ordemCompraCliente&&'OC do cliente: '+v.ordemCompraCliente].filter(Boolean).join(' • '),
+   'Entrega: '+(v.destino||'Pendente')+' • Situação: '+(v.status||'Pendente'),
+   ...products,'Total dos produtos: '+sum('totalVenda')+' • Total a faturar: '+sum('totalGeral')];
+ });
+ const nf=c.nfPreenchimento||order?.nfPreenchimento;
  return [
-  {title:'Identificação da carga',rows:[os,'Fornecedor: '+(order?.fornecedor||c.fornecedor||'Pendente'),'Pedido oficial: '+(c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor||'Pendente'),'Unidade: '+(c.unidade||order?.unidade||'Pendente'),'Situação: '+(c.fase||c.status||'Pendente')]},
-  {title:'Compra',rows:[...(order?.itens||c.itensPedido||c.itens||[]).map(row=>row.produto+' • '+row.qtd+' un. • Custo unitário '+Number(row.custoFiscalUnitario??row.custoUnitario??0).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:4})+' • '+amounts(row,'custoUnitario','total')),'Pagamento: '+(order?.pagamento||c.condicaoFornecedor||'Pendente'),'Frete: '+(c.modalidadeFrete||'Pendente')+(c.freteValor!=null?' • '+money(c.freteValor):'')]},
-  {title:'Transporte e destino',rows:['Motorista: '+(c.motorista||'Pendente'),'CPF: '+(c.motoristaSnapshot?.cpf||'Pendente'),'Placas: '+((c.placas||[]).join(' / ')||'Pendente'),'Carregamento: '+(c.localCarregamento||c.origem||'Pendente'),'Destino: '+(c.destino||'Pendente'),'Paletes: '+(c.palletQuantidade??'Pendente')]},
-  {title:'Clientes e faturamento',rows:sales.length?sales.map(row=>(row.cliente||'Cliente pendente')+' • '+row.produto+' • '+row.qtd+' un. • Venda unitária '+money(row.precoUnitario)+' • '+amounts(row,'precoUnitario','totalVenda')+' • '+[row.formaPagamento,row.condicaoPagamento].filter(Boolean).join(' / ')):['Nenhuma venda vinculada à carga.']}
+  {title:'Identificação da carga',rows:[os+' • Pedido oficial: '+(c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor||'Pendente'),'Fornecedor: '+(order?.fornecedor||c.fornecedor||'Pendente')+' • Unidade: '+(c.unidade||order?.unidade||'Pendente'),'Data do pedido: '+day(order?.criadaEm||c.criadaEm)+' • '+(c.fase||c.status||'Pendente')]},
+  {title:'Compra e custos unitários',rows:[...items.map(row=>[row.produto,number(row.qtd)+' un.',number(row.pesoKg)+' kg','Custo unitário '+(present(row.custoFiscalUnitario??row.custoUnitario)?Number(row.custoFiscalUnitario??row.custoUnitario).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:4}):'Pendente'),value(present(row.totalFiscalCentavos)?row.totalFiscalCentavos/100:row.total)].join(' • ')),'Total da compra: '+value(finance.custoFornecedor)+' • Peso da carga: '+number(c.pesoKg??order?.pesoKg)+' kg','Pagamento: '+(order?.pagamento||c.condicaoFornecedor||'Pendente')+' • Vencimentos: '+(paymentScheduleText(order||c)||'Pendentes'),...(nf?.numero?['NF-e '+nf.numero+' • '+day(nf.emitidaEm)+(nf.conferenciaPendente?' • Conferência pendente':'')]:[])]},
+  {title:'Transporte, destino e Pix',rows:['Motorista: '+(c.motorista||driver.nome||'Pendente')+' • CPF: '+(driver.cpf||fleet.cpf||'Pendente'),'WhatsApp: '+(driver.whatsapp||driver.telefone||fleet.whatsapp||'Pendente')+' • Capacidade máxima: '+number(driver.capacidadeMaximaKg??fleet.capacidade_kg)+' kg','Placas da ordem: '+((c.placas?.length?c.placas:order?.placas||[]).join(' / ')||'Pendente'),'Placas do cadastro atual: '+(fleet.plates?.join(' / ')||'Pendente'),'Chave Pix cadastrada no veículo: '+(fleet.pix||'Pendente'),'Carregamento: '+(c.localCarregamento||c.origem||'Pendente')+' • Data: '+day(c.dataCarregamento),'Destino: '+(c.destino||'Pendente')+' • Paletes: '+(c.palletQuantidade??'Pendente')]},
+  {title:'Clientes e faturamento',rows:billing.length?billing:['Nenhuma venda vinculada à carga.']},
+  {title:'Resumo comercial interno',rows:['Vendas de mercadorias: '+value(finance.receitaVendas)+' • Compra: '+value(finance.custoFornecedor),'Frete '+finance.modalidadeFrete+': '+(finance.statusFrete==='INCLUSO_NO_PRECO'?'Incluído na compra':value(finance.freteDescontado)),'Resultado após frete: '+value(finance.resultadoAposFrete)+' • Antes de impostos e despesas']},
+  {title:'Documentos vinculados',rows:docs.length?docs.map(doc=>(doc.categoria||'Documento')+' • '+(doc.filename||'Arquivo sem nome')+' • '+(doc.validationStatus||'Situação pendente')):['Nenhum documento vinculado.']}
  ];
 }
 export function internalLoadPreviewDocument(jsPDF,sections,generatedAt){

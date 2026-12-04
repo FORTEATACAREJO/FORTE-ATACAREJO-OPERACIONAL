@@ -39,3 +39,20 @@ test('dossiê imprime pedido oficial, produtos separados e apenas dados vinculad
  assert.match(output,/incluir\.pdf/);
  assert.doesNotMatch(output,/nao-incluir\.pdf|VENDA DE OUTRA CARGA/);
 });
+
+test('prévia interna distingue as placas da OS, imprime o Pix cadastrado e detalha faturamento e resultado',async()=>{
+ const {internalLoadPreviewData}=await import('../supabase/functions/order-communications/order-document.mjs');
+ const sections=internalLoadPreviewData({
+  c:{modalidadeFrete:'CIF',placas:[],pesoKg:40000},
+  order,sales:[{cliente:'Cliente A',clienteId:'a',produto:'Cimento',qtd:800,precoUnitario:30,totalVenda:24000,totalGeral:24000,numeroVenda:'VENDA 7'}],
+  docs:[{categoria:'PDF NF',filename:'compra.pdf',validationStatus:'VALIDADO'}],os:'OS-000002'
+ },{plates:['ABC1D23','DEF4G56'],pix:'PIX DO VEÍCULO',capacidade_kg:40000});
+ const content=sections.flatMap(section=>section.rows).join('\n');
+ assert.match(content,/Placas da ordem: ABC1D23/);
+ assert.match(content,/Placas do cadastro atual: ABC1D23 \/ DEF4G56/);
+ assert.match(content,/Chave Pix cadastrada no veículo: PIX DO VEÍCULO/);
+ assert.match(content,/Cliente A • VENDA 7/);
+ assert.match(content,/Frete CIF: Incluído na compra/);
+ assert.match(content,/Resultado após frete: R\$\s6\.400,00/);
+ assert.match(content,/compra\.pdf • VALIDADO/);
+});
