@@ -1,7 +1,7 @@
 import {supplierConfirmationChannel} from '../../../supabase/functions/orders-workflow/communications.mjs';
 import {paymentScheduleText} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
-import {useRef,useState} from 'react';
-import {purchaseReport,loadReport,salesReport,receiptReport} from './orders-reports';
+import {useEffect,useRef,useState} from 'react';
+import {purchaseReport,loadReport,salesReport,receiptReport,customerQuoteReport} from './orders-reports';
 const save=(d,name)=>d.save(name+'.pdf');
 export function OrderMirror({order,run,showSend=true}){
  const [open,setOpen]=useState(false),[confirmed,setConfirmed]=useState(false);
@@ -26,7 +26,7 @@ export function internalPreviewLink(order,recipient){
  const lines=['FORTE ATACAREJO — PRÉVIA INTERNA','Olá, '+(recipient.nome||'')+'! Confira este pedido antes do envio ao fornecedor.', 'Nossa OS: '+order.numero, 'Fornecedor: '+order.fornecedor,'Expedição: '+(order.localCarregamento||order.origem||'A definir'),'Destino: '+(order.destino||'A definir'),...(order.itens||[]).map(i=>i.qtd+' × '+i.produto+' • '+money(i.custoUnitario)+' • Total '+money(i.total)), 'Total: '+money((order.itens||[]).reduce((s,i)=>s+Number(i.total||0),0)), 'Pagamento: '+(order.pagamento||'A definir'),'Frete: '+(order.modalidadeFrete||'A definir'),'Pallets: '+(order.regraPallets||'A definir'),'Motorista previsto: '+(order.motorista||'A definir'),'Placas: '+((order.placas||[]).join(' / ')||'A definir'),'PRÉVIA PARA CONFERÊNCIA — não é pedido oficial nem autorização de carregamento.'];
  return 'https://wa.me/'+phone+'?text='+encodeURIComponent(lines.join('\n'));
 }
-function InternalOrderPreview({order,recipient,busy,onSendPurchase}){
+function InternalOrderPreview({order,recipient,busy,onSendPurchase,onDownload}){
  const [open,setOpen]=useState(false);
  const [sending,setSending]=useState(false),[status,setStatus]=useState('');
  const lock=useRef(false);
@@ -43,6 +43,7 @@ function InternalOrderPreview({order,recipient,busy,onSendPurchase}){
    <h4>PDF do pedido para Pedro</h4>
    <p>{order.numero} · {order.fornecedor}</p>
    <button type="button" disabled={busy||sending} onClick={sendPurchase}>Enviar PDF ao Pedro pelo WhatsApp</button>
+   {onDownload&&<button type="button" className="secondary" onClick={onDownload}>Baixar PDF da cópia interna</button>}
    <button type="button" className="secondary" disabled={sending} onClick={()=>setOpen(false)}>Fechar prévia</button>
    {status&&<p role="status">{status}</p>}
   </div>}
@@ -52,7 +53,7 @@ function InternalOrderPreview({order,recipient,busy,onSendPurchase}){
  return <><button type="button" className="secondary" disabled={busy} aria-expanded={open} onClick={()=>setOpen(v=>!v)}><span className="ft-send-icon" aria-hidden="true" data-symbol={/^Pedro\b/i.test(recipient.nome.trim())?'👦':'👤'} />Prévia para {recipient.nome}</button>{open&&<div className="ow-preview" role="region" aria-label="Prévia interna"><h4>Prévia interna — {recipient.nome}</h4><p>Não registra envio ao fornecedor nem libera carregamento. O WhatsApp abrirá com o resumo pronto para confirmação.</p><div className="ow-actions"><button type="button" onClick={()=>save(purchaseReport({...order,previaInterna:true,motoristaSnapshot:{}}),order.numero+'-PREVIA-INTERNA')}>Baixar PDF da prévia</button><button type="button" onClick={()=>window.open(url,'_blank','noopener,noreferrer')}>Abrir WhatsApp de {recipient.nome}</button><button type="button" className="secondary" onClick={()=>setOpen(false)}>Fechar prévia</button></div><small>Para enviar também o PDF, anexe o arquivo manualmente na conversa.</small></div>}</>;
 }
 
-export function BusinessDocumentSend({order,driver=false,data,onSend,busy=false,explicitRecipient=false,onSendPurchaseToPedro}){
+export function BusinessDocumentSend({order,driver=false,data,onSend,busy=false,explicitRecipient=false,onSendPurchaseToPedro,onDownloadInternal}){
  const [open,setOpen]=useState(false),[sending,setSending]=useState(false),[status,setStatus]=useState('');
  const recipient=driver?(data.motoristas||[]).find(m=>m.id===order.motoristaId):(data.fornecedores||[]).find(f=>f.id===order.fornecedorId);
  const phone=driver?recipient?.whatsapp||recipient?.telefone:recipient?.whatsapp||recipient?.telefone;
@@ -66,5 +67,62 @@ export function BusinessDocumentSend({order,driver=false,data,onSend,busy=false,
   catch(e){setStatus(e.message||'Não foi possível confirmar o envio. Confira o histórico.');}
   finally{setSending(false);}
  }
- return <><button type="button" disabled={busy||sending||(driver&&(!order.numeroPedidoFornecedor||!order.ordemRevisadaEm))} aria-expanded={open} onClick={()=>{setOpen(v=>!v);setStatus('');}}><span className={'ft-send-icon'+(driver?' ft-send-icon-truck':'')} aria-hidden="true" data-symbol={driver?'🚚':'📤'} />{label}</button>{!driver&&<InternalOrderPreview order={order} recipient={data.settings?.pedidoPreviaInterna} busy={busy||sending} onSendPurchase={onSendPurchaseToPedro}/>}{open&&<div className="ow-preview" role="region" aria-label={label+' por e-mail ou WhatsApp Business'}><h4>{label} por e-mail ou WhatsApp Business</h4><p><b>Destinatário:</b> {recipient?.nome||order.motorista||order.fornecedor} • {phone||'WhatsApp não cadastrado'}</p>{!driver&&<p><b>E-mail de pedidos:</b> {email||'E-mail não cadastrado no fornecedor'}</p>}<p><b>{driver?'Pedido oficial da indústria':'Nossa OS'}:</b> {driver?order.numeroPedidoFornecedor:order.numero}</p>{driver&&<p><b>Nossa OS:</b> {order.numeroOS||'Não informada'} · <b>Carga:</b> {order.codigo||'A conferir'}</p>}{!driver&&<p>Código cliente Forte no fornecedor: {order.codigoFornecedor||order.fornecedorSnapshot?.codigoCliente||order.fornecedorSnapshot?.codigoForte||'Não informado'}</p>}<p>Fornecedor: {order.fornecedor} • Retirada: {order.localCarregamento||order.origem} • Destino: {order.destino}</p>{!driver&&!(order.placas||[]).length&&<p className="ow-hint">Pedido comercial com conjunto a definir. Não autoriza carregamento.</p>}<p>Pallets: {order.regraPallets} • {order.palletQuantidade}</p>{(order.itens||[]).map((i,n)=><p key={n}>{i.qtd} • {i.produto}</p>)}<p>O PDF preenchido será anexado automaticamente. {driver?'A ordem contém apenas os dados de carregamento, sem preços de compra, frete, Pix ou pagamento.':''}</p>{!driver&&/CIPLAN|VOTORANTIM/i.test(order.fornecedor)&&<p>Pedido contratado no portal do fornecedor. Aqui você encaminha o PDF pelo canal selecionado.</p>}{status&&<p role="status" aria-live="polite">{status}</p>}<div className="ow-actions">{channel&&<p>Canal cadastrado: {channel==='EMAIL'?'E-mail':'WhatsApp'}</p>}{channel!=='EMAIL'&&<button type="button" disabled={!phone||sending||busy} onClick={()=>send('WHATSAPP')}>{sending?'Enviando…':'Conferi — enviar pelo Business'}</button>}{!driver&&channel!=='WHATSAPP'&&<button type="button" disabled={!email||sending||busy} onClick={()=>send('EMAIL')}>{sending?'Enviando…':'Conferi — enviar PDF pelo e-mail corporativo'}</button>}<button type="button" className="secondary" disabled={sending} onClick={()=>setOpen(false)}>Fechar</button></div></div>}</>;
+ return <><button type="button" disabled={busy||sending||(driver&&(!order.numeroPedidoFornecedor||!order.ordemRevisadaEm))} aria-expanded={open} onClick={()=>{setOpen(v=>!v);setStatus('');}}><span className={'ft-send-icon'+(driver?' ft-send-icon-truck':'')} aria-hidden="true" data-symbol={driver?'🚚':'📤'} />{label}</button>{!driver&&<InternalOrderPreview order={order} recipient={data.settings?.pedidoPreviaInterna} busy={busy||sending} onSendPurchase={onSendPurchaseToPedro} onDownload={onDownloadInternal}/>}{open&&<div className="ow-preview" role="region" aria-label={label+' por e-mail ou WhatsApp Business'}><h4>{label} por e-mail ou WhatsApp Business</h4><p><b>Destinatário:</b> {recipient?.nome||order.motorista||order.fornecedor} • {phone||'WhatsApp não cadastrado'}</p>{!driver&&<p><b>E-mail de pedidos:</b> {email||'E-mail não cadastrado no fornecedor'}</p>}<p><b>{driver?'Pedido oficial da indústria':'Nossa OS'}:</b> {driver?order.numeroPedidoFornecedor:order.numero}</p>{driver&&<p><b>Nossa OS:</b> {order.numeroOS||'Não informada'} · <b>Carga:</b> {order.codigo||'A conferir'}</p>}{!driver&&<p>Código cliente Forte no fornecedor: {order.codigoFornecedor||order.fornecedorSnapshot?.codigoCliente||order.fornecedorSnapshot?.codigoForte||'Não informado'}</p>}<p>Fornecedor: {order.fornecedor} • Retirada: {order.localCarregamento||order.origem} • Destino: {order.destino}</p>{!driver&&!(order.placas||[]).length&&<p className="ow-hint">Pedido comercial com conjunto a definir. Não autoriza carregamento.</p>}<p>Pallets: {order.regraPallets} • {order.palletQuantidade}</p>{(order.itens||[]).map((i,n)=><p key={n}>{i.qtd} • {i.produto}</p>)}<p>O PDF preenchido será anexado automaticamente. {driver?'A ordem contém apenas os dados de carregamento, sem preços de compra, frete, Pix ou pagamento.':''}</p>{!driver&&/CIPLAN|VOTORANTIM/i.test(order.fornecedor)&&<p>Pedido contratado no portal do fornecedor. Aqui você encaminha o PDF pelo canal selecionado.</p>}{status&&<p role="status" aria-live="polite">{status}</p>}<div className="ow-actions">{channel&&<p>Canal cadastrado: {channel==='EMAIL'?'E-mail':'WhatsApp'}</p>}{channel!=='EMAIL'&&<button type="button" disabled={!phone||sending||busy} onClick={()=>send('WHATSAPP')}>{sending?'Enviando…':'Conferi — enviar pelo Business'}</button>}{!driver&&channel!=='WHATSAPP'&&<button type="button" disabled={!email||sending||busy} onClick={()=>send('EMAIL')}>{sending?'Enviando…':'Conferi — enviar PDF pelo e-mail corporativo'}</button>}<button type="button" className="secondary" disabled={sending} onClick={()=>setOpen(false)}>Fechar</button></div></div>}</>;
+}
+
+
+export function CustomerQuote({sales,reference}){
+ const [open,setOpen]=useState(false),[selected,setSelected]=useState(''),[error,setError]=useState('');
+ const groups=new Map();
+ for(const sale of sales){
+  if(!sale.clienteId||!sale.cliente)continue;
+  const id=JSON.stringify([sale.clienteId,sale.grupoPedidoId||sale.id]);
+  if(!groups.has(id))groups.set(id,[]);
+  groups.get(id).push(sale);
+ }
+ const rows=groups.get(selected);
+ function download(){
+  setError('');
+  try{save(customerQuoteReport(rows),'Orçamento do Cliente '+reference);}
+  catch(e){setError(e.message);}
+ }
+ return <>
+  <button type="button" className="secondary" aria-expanded={open} onClick={()=>setOpen(!open)}><span className="ft-send-icon" aria-hidden="true" data-symbol="📋"/>Orçamento do cliente</button>
+  {open&&<div className="ow-preview" role="region" aria-label="Orçamento do cliente">
+   {groups.size?<><label>Cliente e venda<select value={selected} onChange={event=>{setSelected(event.target.value);setError('');}}>
+    <option value="">Selecione a venda</option>
+    {[...groups].map(([id,[sale]])=><option key={id} value={id}>{sale.cliente} • {sale.numeroVenda||sale.grupoPedidoId||sale.id}</option>)}
+   </select></label><button type="button" disabled={!rows} onClick={download}>Baixar orçamento em PDF</button></>:
+   <p>Vincule uma venda à carga para gerar o orçamento com os preços do cliente.</p>}
+   {error&&<p role="alert">{error}</p>}
+  </div>}
+ </>;
+}
+
+export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend,busy,blocked='',edit}){
+ const [url,setURL]=useState(''),[reviewed,setReviewed]=useState(false),[working,setWorking]=useState(false),[status,setStatus]=useState('');
+ const lock=useRef(false), previewAt=useRef(null);
+ useEffect(()=>()=>{if(url)URL.revokeObjectURL(url);},[url]);
+ async function perform(fn){
+  if(lock.current)return;
+  lock.current=true;setWorking(true);setStatus('');
+  try{await fn();}catch(error){setStatus(error.message||'Não foi possível concluir a operação.');}
+  finally{lock.current=false;setWorking(false);}
+ }
+ function preview(){
+  setReviewed(false);
+  perform(()=>{previewAt.current=new Date().toISOString();setURL(URL.createObjectURL(makePDF(previewAt.current).output('blob')));});
+ }
+ return <div className="ow-review-send">
+  <button type="button" className="secondary" disabled={busy||working} onClick={preview}>{previewLabel}</button>
+  {url&&<div className="ow-preview" role="region" aria-label={previewLabel}>
+   <object title={previewLabel} data={url} type="application/pdf" width="100%" height="480"><p>Abra o PDF para conferir o documento.</p></object>
+   <a href={url} target="_blank" rel="noreferrer">Abrir a prévia do PDF em tela cheia</a>
+   <button type="button" className="secondary" disabled={busy||working||reviewed||!!blocked} onClick={()=>perform(async()=>{await onConfirm?.();setReviewed(true);})}>{reviewed?'PDF conferido':'Marcar como conferido'}</button>
+  </div>}
+  {edit}
+  {blocked&&<p className="ow-hint">{blocked}</p>}
+  <button type="button" disabled={!reviewed||busy||working||!!blocked} onClick={()=>perform(async()=>setStatus(await onSend(previewAt.current)))}>{sendLabel}</button>
+  {status&&<p role="status">{status}</p>}
+ </div>;
 }
