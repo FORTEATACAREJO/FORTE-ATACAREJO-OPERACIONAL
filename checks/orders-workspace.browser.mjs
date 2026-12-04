@@ -33,7 +33,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.locator('#ft-operacao-da-carga #ft-campo-5').count(),0);
  assert.equal(await page.locator('#ft-campo-1').getByRole('heading',{name:'Paletes da carga',exact:true}).count(),1);
  assert.equal(await page.getByRole('heading',{name:'2. Motorista e carregamento',exact:true}).count(),0);
- assert.equal(await page.getByRole('navigation',{name:'Etapas da OS'}).getByRole('button').count(),3);
+ assert.equal(await page.getByRole('navigation',{name:'Etapas da OS'}).count(),0);
  await page.getByRole('button',{name:'Abrir compra',exact:true}).click();
  await page.getByRole('heading',{name:'Compra desta OS',exact:true}).waitFor();
  assert.equal(await page.getByRole('button',{name:'Gravar pedido',exact:true}).count(),0);

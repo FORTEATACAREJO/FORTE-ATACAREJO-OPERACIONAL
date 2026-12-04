@@ -221,7 +221,6 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  if(!validMaster(currentUser))return <section className="ft-app"><div className="ft-guard" role="alert"><h2>PEDIDOS FT — acesso restrito</h2><p>Esta primeira etapa está disponível somente para MASTER. Os acessos de Juliana e Pedro serão liberados após criar e validar as permissões por carga no servidor.</p></div></section>;
  if(loadView==='destinatarios'&&onInternalRecipients)return <InternalRecipientsSettings invoke={onInternalRecipients} onBack={()=>setLoadView(null)}/>;
  const go=(target,field=0)=>onGo?.(target,d?.carga?.id||'',field);
- const jump=field=>document.getElementById(field===1?'ft-operacao-da-carga':'ft-campo-'+field)?.scrollIntoView?.({block:'start',behavior:'smooth'});
  if(loadView)return <section className="ft-app" aria-label="PEDIDOS FT">
   <header className="ft-top">
    <FtTitle heading={loadHeading} subtitle={loadView==='relatorios'?'Relatórios':'Todas as cargas'}/>
@@ -266,9 +265,6 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <SupplierOrderNumber key={c.id} supplier={supplier} order={order} onRefreshConfirmation={onRefreshConfirmation} value={c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor} canConfirm={!!order?.id&&!!onConfirmSupplierOrder&&!c.finalizadaEm&&c.status!=='CANCELADA'&&order.status!=='CANCELADO'} busy={busy} onConfirm={(numero,evidencia)=>onConfirmSupplierOrder(order.id,numero,evidencia)} onSearch={onSearchSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchSupplierOrder(order.id):undefined} onLink={onLinkSupplierOrder?messageId=>onLinkSupplierOrder(order.id,messageId):undefined} onUnlink={onUnlinkSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')&&!c.finalizadaEm&&!c.fretePublicadaId&&!c.ordemEnviadaEm?(numero,motivo)=>onUnlinkSupplierOrder(order?.id,c.id,numero,motivo):undefined}/>
   </div>
 
-  <nav className="ft-step-nav" aria-label="Etapas da OS">
-   {[[1,'📦','Operação da carga'],[5,'📄','Documentos'],[6,'◷','Histórico']].map(([field,icon,label])=><button type="button" className="ft-outline" key={field} onClick={()=>jump(field)}><OperationIcon symbol={icon}/>{label}</button>)}
-  </nav>
   <Panel title="Operação da carga" id="ft-operacao-da-carga">
   <Panel part title="1. Compra, fornecedor e paletes" aside={<button type="button" className="ft-text-button" onClick={()=>go('fornecedor',1)}>Abrir compra</button>}>
    <Field label="Fornecedor" value={supplier?.nome||c.fornecedor}/>
