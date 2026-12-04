@@ -74,7 +74,84 @@ export function internalLoadPreviewData({c,order,sales,docs=[],os},fleet={}){
  ];
 }
 export function internalLoadPreviewDocument(jsPDF,sections,generatedAt){
- const pdf=renderPDF(jsPDF,'PRÉVIA INTERNA DA CARGA • PEDRO E JULIANA',sections,{generatedAt});
+ const pdf=new jsPDF({format:'a4',unit:'mm'});
+ const navy=[20,45,60],muted=[66,83,93],pale=[239,245,246],line=[218,227,230];
+ let y=0;
+ function print(text,x,at,{size=9.3,bold=false,color=navy}={}){
+  pdf.setFont('helvetica',bold?'bold':'normal');
+  pdf.setFontSize(size);
+  pdf.setTextColor(...color);
+  pdf.text(text,x,at);
+ }
+ function fill(x,at,w,h,color){pdf.setFillColor(...color);pdf.rect(x,at,w,h,'F');}
+ function page(){
+  if(y)pdf.addPage();
+  fill(0,0,210,26,navy);
+  fill(12,5,1.2,16,[174,18,54]);
+  print('FORTE ATACAREJO',17,8,{size:8.6,bold:true,color:[223,234,236]});
+  print('Prévia interna da carga',17,16,{size:18,bold:true,color:[255,255,255]});
+  print('Pedro e Juliana  •  '+date(generatedAt),17,22,{size:8.6,color:[223,234,236]});
+  y=32;
+ }
+ function room(height){if(y+height>280)page();}
+ function columns(cells,widths,{shade=false,bold=false,color=navy,size=9.3}={}){
+  pdf.setFont('helvetica',bold?'bold':'normal');pdf.setFontSize(size);
+  const blocks=cells.map((cell,i)=>pdf.splitTextToSize(String(cell),widths[i]-4));
+  const height=Math.max(...blocks.map(block=>block.length))*4.4+2.8;
+  room(height);
+  if(shade)fill(12,y,186,height,pale);
+  let x=14;
+  for(let i=0;i<blocks.length;i++){
+   print(blocks[i],x,y+4.7,{size,bold,color});
+   x+=widths[i];
+  }
+  y+=height;
+ }
+ page();
+ for(const {title,rows} of sections){
+  room(16);
+  print(title,12,y+4.4,{size:11,bold:true});
+  pdf.setDrawColor(...line);pdf.line(12,y+6.2,198,y+6.2);
+  y+=7.5;
+  if(title==='Compra e custos unitários'){
+   const products=rows.filter(row=>/ • Custo unitário /.test(row));
+   const widths=[78,22,25,32,29];
+   if(products.length)columns(['Produto','Qtd.','Peso','Custo unitário','Total'],widths,{bold:true,color:muted,size:8.5});
+   products.forEach((row,i)=>{
+    const cells=row.split(' • ');
+    if(cells.length===5){
+     cells[3]=cells[3].replace('Custo unitário ','');
+     columns(cells,widths,{shade:i%2===0});
+    }else columns([row],[186]);
+   });
+   for(const row of rows.filter(row=>!products.includes(row))){
+    const fields=row.split(' • ');
+    const paired=fields.length===2;
+    columns(paired?fields:[row],paired?[102,84]:[186],{bold:row.startsWith('Total da compra')});
+   }
+  }else if(title==='Documentos vinculados'){
+   for(const row of rows){
+    const fields=row.split(' • ');
+    if(fields.length===3)columns(fields,[37,114,35],{size:8.8});
+    else columns([row],[186]);
+   }
+  }else{
+   for(const row of rows){
+    const fields=row.split(' • ');
+    const paired=title!=='Clientes e faturamento'&&fields.length===2;
+    if(paired)columns(fields,[106,80],{shade:row.startsWith('Resultado após frete')});
+    else columns([row],[186],{shade:row.startsWith('Chave Pix')});
+   }
+  }
+  y+=3.5;
+ }
+ const pages=pdf.getNumberOfPages();
+ for(let n=1;n<=pages;n++){
+  pdf.setPage(n);
+  pdf.setDrawColor(...line);pdf.line(12,283,198,283);
+  print('FORTE ATACAREJO  •  USO INTERNO',12,289,{size:8,bold:true,color:muted});
+  print(n+' / '+pages,187,289,{size:8,color:muted});
+ }
  // jsPDF otherwise uses the creation clock and a random file identifier.
  pdf.setCreationDate(new Date(generatedAt).toISOString().replace(/[-:T]/g,'').slice(0,14).replace(/^/,'D:')+"+00'00'");
  pdf.setFileId('46727465507265766961496E7465726E');
