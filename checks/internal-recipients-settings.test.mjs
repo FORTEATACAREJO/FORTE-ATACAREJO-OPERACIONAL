@@ -14,3 +14,13 @@ test('envio interno busca o destinatário vigente no servidor',()=>{
  assert.match(send,/config=await readRecipients\(\)/);assert.match(send,/role==='PEDRO'\?config\.fechamento_whatsapp:config\.faturamento_whatsapp/);assert.doesNotMatch(send,/body\.(to|telefone|whatsapp)/);
  assert.match(ui,/Salvar destinatários/);assert.match(ui,/INTERNAL_RECIPIENTS_SAVE/);
 });
+
+test('prévia da compra usa somente o pedido e o destinatário internos da empresa',()=>{
+ const send=server.slice(server.indexOf("if(body.action==='INTERNAL_DOSSIER_SEND')"),server.indexOf("if(String(body.action"));
+ assert.match(send,/purchase&&role!=='PEDRO'/);
+ assert.match(send,/o\.id===body\.orderId/);
+ assert.match(send,/internalPurchaseSnapshot\(order,load,driver,vehicle\)/);
+ assert.match(send,/purchaseDocument\(jsPDF,purchasePDF,false,\{internal:true\}\)/);
+ assert.match(send,/INTERNAL_PURCHASE:/);
+ assert.doesNotMatch(send,/body\.(pdf|placas|cpf|to)/);
+});

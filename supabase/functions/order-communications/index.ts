@@ -2,7 +2,7 @@ import {PDFDocument} from 'npm:pdf-lib@1.17.1';
 import {internalSnapshot,buildInternalDocument} from './internal-dossier.mjs';
 import {captureInbox,inboxRowFor,persistInbox} from './inbox-store.mjs';
 import {inboxAction} from './inbox-actions.mjs';
-import {purchaseDocument} from './order-document.mjs';
+import {internalPurchaseSnapshot,purchaseDocument} from './order-document.mjs';
 import {readBusiness,requireDocumentTemplate} from './business.mjs';
 import {driverDispatchCheck,recordDriverDispatch} from '../orders-workflow/driver-dispatch.mjs';
 import {supplierDispatchCapacity} from '../orders-workflow/capacity.mjs';
@@ -120,17 +120,38 @@ Deno.serve(async req=>{
    const readRecipients=async()=>{const r=await db.from('ft_internal_recipients_history').select('revision,faturamento_whatsapp,fechamento_whatsapp').eq('empresa_id',p.empresa_id).order('revision',{ascending:false}).limit(1).maybeSingle();if(r.error||!r.data)throw Error('Cadastre os destinatários internos nas configurações.');return r.data;};
    const config=await readRecipients(),to=role==='PEDRO'?config.fechamento_whatsapp:config.faturamento_whatsapp;
    if(!/^55[1-9][0-9]9[0-9]{8}$/.test(to))throw Error('Destinatário interno inválido.');
-   const row=await rowFor(db,p.empresa_id),snapshot=internalSnapshot(row.estado,String(body.cargaId||''),role);
+   const purchase=body.documentType==='PURCHASE';
+   if(purchase&&role!=='PEDRO')throw Error('A cópia interna do pedido é exclusiva do Pedro.');
+   const row=await rowFor(db,p.empresa_id);
+   const order=purchase?(row.estado.comprasFornecedor||[]).find((o:any)=>o.id===body.orderId&&!/CANCELAD/i.test(o.status||'')):null;
+   if(purchase&&!order)throw Error('Pedido ao fornecedor indisponível.');
+   const load=purchase?(row.estado.cargas||[]).find((c:any)=>c.id===order.cargaId||c.compraFornecedorId===order.id):null;
+   const snapshot=internalSnapshot(row.estado,String(purchase?load?.id||'':body.cargaId||''),role);
+   let purchasePDF=null;
+   if(purchase){
+    const driver=(row.estado.motoristas||[]).find((m:any)=>m.id===load.motoristaId);
+    let vehicle=null;
+    if(load.motoristaId){
+     const link=await db.from('fc_frota_vinculos').select('veiculo_id').eq('empresa_id',p.empresa_id).eq('motorista_operacional_id',load.motoristaId).is('fim_em',null).maybeSingle();
+     if(link.error)throw Error('Não foi possível conferir o veículo vinculado.');
+     if(link.data){
+      const result=await db.from('fc_veiculos').select('placa,placas_carretas').eq('empresa_id',p.empresa_id).eq('id',link.data.veiculo_id).eq('ativo',true).maybeSingle();
+      if(result.error)throw Error('Não foi possível consultar as placas.');
+      vehicle=result.data;
+     }
+    }
+    purchasePDF=internalPurchaseSnapshot(order,load,driver,vehicle);
+   }
    if(!snapshot.os)throw Error('OS não vinculada.');
    if(!env('WHATSAPP_TEMPLATE_INTERNAL_DOSSIER'))throw Error('Modelo interno de PDF não configurado.');
    const business=await readBusiness(db,env),template=await requireDocumentTemplate(business,'INTERNAL_DOSSIER',env);
    const digest=async (bytes:any)=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),x=>x.toString(16).padStart(2,'0')).join('');
-   const version=await digest(new TextEncoder().encode(JSON.stringify([role,to,snapshot])));
-   const id='INTERNAL_DOSSIER:'+snapshot.c.id+':'+version;
+   const version=await digest(new TextEncoder().encode(JSON.stringify(purchase?[role,to,purchasePDF]:[role,to,snapshot])));
+   const id=(purchase?'INTERNAL_PURCHASE:':'INTERNAL_DOSSIER:')+snapshot.c.id+':'+version;
    row.estado.comunicacoes??=[];
    const prior=row.estado.comunicacoes.find((j:any)=>j.id===id);
    if(prior)return Response.json({state:prior.state,providerId:prior.providerId,reason:prior.reason,message:'Esta versão já possui registro de envio. Confira o histórico.'},{headers:cors});
-   const bytes=await buildInternalDocument(snapshot,role,jsPDF,PDFDocument,async (doc:any)=>{
+   const bytes=purchase?new Uint8Array(purchaseDocument(jsPDF,purchasePDF,false,{internal:true}).output('arraybuffer')):await buildInternalDocument(snapshot,role,jsPDF,PDFDocument,async (doc:any)=>{
     if(doc.gmailSourceId){
      if(doc.storageBucket!=='forte-gmail-central')throw Error('Origem Gmail inválida.');
      const source=await db.from('gmail_hub_sources').select('file_id').eq('empresa_id',p.empresa_id).eq('id',doc.gmailSourceId).eq('allowed',true).single();
@@ -143,12 +164,12 @@ Deno.serve(async req=>{
     const data=new Uint8Array(await blob.arrayBuffer());if(!doc.hash||await digest(data)!==doc.hash)throw Error('Integridade do documento não conferida.');
     return data;
    });
-   const job={id,key:id,kind:'INTERNAL_DOSSIER',audience:'INTERNO',canal:'WHATSAPP',to,cargaId:snapshot.c.id,reference:snapshot.os,recipientRole:role,state:'SENDING',createdAt:new Date().toISOString(),attemptAt:new Date().toISOString(),message:'Dossiê interno para '+role+' • '+snapshot.os};
+   const job={id,key:id,kind:'INTERNAL_DOSSIER',audience:'INTERNO',canal:'WHATSAPP',to,cargaId:snapshot.c.id,reference:snapshot.os,recipientRole:role,state:'SENDING',createdAt:new Date().toISOString(),attemptAt:new Date().toISOString(),message:(purchase?'Cópia interna do pedido para ':'Dossiê interno para ')+role+' • '+snapshot.os};
    if((await readRecipients()).revision!==config.revision)throw Error('Destinatário alterado. Confira e envie novamente.');
    row.estado.comunicacoes.push(job);await persist(db,p.empresa_id,row);
    let providerId='',failure='',state='FAILED',submitted=false;
    try{
-    const filename=snapshot.os.replace(/[^A-Za-z0-9_-]/g,'_')+'-'+role+'-DOSSIE.pdf',base='https://graph.facebook.com/'+business.version+'/'+business.phone;
+    const filename=purchase?snapshot.os.replace(/[^A-Za-z0-9-]/g,'')+' Pedido Cópia Interna.pdf':snapshot.os.replace(/[^A-Za-z0-9_-]/g,'_')+'-'+role+'-DOSSIE.pdf',base='https://graph.facebook.com/'+business.version+'/'+business.phone;
     const form=new FormData();form.set('messaging_product','whatsapp');form.set('file',new Blob([bytes],{type:'application/pdf'}),filename);
     const upload=await fetch(base+'/media',{method:'POST',headers:{Authorization:'Bearer '+business.token},body:form,signal:AbortSignal.timeout(20000)});
     if(!upload.ok)throw Error('PDF recusado pelo WhatsApp.');
