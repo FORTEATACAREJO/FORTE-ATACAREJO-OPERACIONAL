@@ -54,3 +54,9 @@
 .ow button.ft-approve-action{background:#17663b;color:white;border-color:#17663b}
 .ow button.ft-warning-action{background:#fdf2c5;color:#775108;border-color:#775108}
 .ow button.ft-cancel-action{background:#a02323;color:white;border-color:#a02323}
+
+.ft-send-icon{display:inline-block;font-size:1.55rem;line-height:1.12;margin-inline-end:.4em;vertical-align:middle}
+.ft-send-icon-truck{font-size:2.5rem}
+#ft-campo-7 .ow-actions>button:has(.ft-send-icon){display:inline-flex;align-items:center;justify-content:center;gap:.4rem}
+#ft-campo-7 .ow-actions>button>.ft-send-icon{flex-shrink:0;margin-inline-end:0}
+@media(max-width:520px){#ft-campo-7 .ow-actions>button:has(.ft-send-icon){flex-direction:column;gap:.3rem}}
