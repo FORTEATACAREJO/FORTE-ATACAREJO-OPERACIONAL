@@ -159,12 +159,14 @@ function BillingAttachment({clients,disabled,onAttach}){
  </details>;
 }
 
-function DriverChange({carga,options=[],onSave,busy}){
+function DriverChange({carga,options=[],onSave,onAdjustPallets,busy}){
  const [open,setOpen]=useState(false),[id,setId]=useState(''),[query,setQuery]=useState(''),[error,setError]=useState('');
  const normalize=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const locked=carga.finalizadaEm||carga.fretePublicadaId||carga.ordemEnviadaEm||carga.status==='CANCELADA';
- return <div className="ow-actions"><button type="button" className="ft-outline" disabled={busy||!!locked} aria-expanded={open} onClick={()=>{setId('');setQuery('');setError('');setOpen(v=>!v);}}>Alterar motorista</button>
- {locked&&<small className="ft-hint">Carga enviada ou encerrada: revise a operação antes de trocar o motorista.</small>}
+ return <div className="ft-subsection"><div className="ft-compact-actions">
+ <button type="button" className="ft-outline" aria-label="Ajustar quantidade de paletes" onClick={onAdjustPallets}>Ajustar paletes</button>
+ {onSave&&<button type="button" className="ft-outline" disabled={busy||!!locked} aria-expanded={open} onClick={()=>{setId('');setQuery('');setError('');setOpen(v=>!v);}}>Alterar motorista</button>}</div>
+ {onSave&&locked&&<small className="ft-hint">Carga enviada ou encerrada: revise a operação antes de trocar o motorista.</small>}
  {open&&!locked&&<div className="ow-preview" role="region" aria-label="Alterar motorista da carga">
  <label>Buscar motorista<input aria-label="Buscar motorista para esta carga" value={query} onChange={e=>setQuery(e.target.value)}/></label>
  <label>Novo motorista<select aria-label="Novo motorista da carga" value={id} onChange={e=>setId(e.target.value)}><option value="">Selecione...</option>{options.filter(o=>o.value!==carga.motoristaId&&(o.value===id||normalize(o.search||o.label).includes(normalize(query)))).map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select></label>
@@ -284,14 +286,13 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <Field label="Situação" value={pallets.status}/>
    {pallets.needsRelease&&onReleasePallets&&<button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={()=>onReleasePallets(c.id)}>Registrar liberação do fornecedor</button>}
    {pallets.needsRelease&&<p className="ft-warning" role="status">Solicitação de paletes: comprovação de liberação do vendedor pendente antes da expedição.</p>}
-   <button type="button" className="ft-outline" onClick={()=>go('ordem',1)}>Ajustar quantidade de paletes</button>
    {needsPalletAttention&&!pallets.needsRelease&&<p className="ft-warning" role="status">Revise a preferência de paletes no cadastro do fornecedor e confira esta carga.</p>}
    </div>
   </Panel>
 
   <Panel part title="2. Motorista e carregamento" showTitle={false}>
    {!assignedDriverName&&<Field label="Motorista" value="A definir"/>}
-   {onChangeDriver&&<DriverChange key={c.id} carga={c} options={driverOptions} onSave={onChangeDriver} busy={busy}/> }
+   <DriverChange key={c.id} carga={c} options={driverOptions} onSave={onChangeDriver} onAdjustPallets={()=>go('ordem',1)} busy={busy}/>
    {driver&&<details className="ft-subsection" key={driver.id}><summary>Cadastro do motorista</summary>
    {driver&&onLinkVehicle&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>onLinkVehicle(driver.id)}><OperationIcon symbol="👤"/>Vincular motorista e veículo</button>}
    {driver&&<DriverIntake key={driver.id} driver={driver}/>}
