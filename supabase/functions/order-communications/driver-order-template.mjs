@@ -1,4 +1,4 @@
-// Documento de carregamento do motorista, sem dados comerciais ou financeiros.
+// Documento de carregamento. O canal autorizado pode incluir o acerto de frete do destinatário.
 // A ordem é emitida a partir do snapshot conferido da carga.
 const palette={navy:[25,48,67],red:[174,18,54],slate:[78,96,111],pale:[244,246,248],line:[219,225,231],amber:[255,243,229],brown:[139,76,11],white:[255,255,255]};
 const val=(x,fallback='A conferir')=>String(x??'').trim()||fallback;
@@ -10,7 +10,7 @@ const fmtDate=date=>{
 };
 const array=x=>Array.isArray(x)?x:[];
 const textWidth=(doc,str,width)=>doc.splitTextToSize(val(str),width);
-export function driverLoadingOrderDocument(jsPDF,order){
+export function driverLoadingOrderDocument(jsPDF,order,{freightPayment}={}){
  const official=String(order?.numeroPedidoFornecedor||'').trim();
  if(!official)throw new Error('Confirme o número oficial do pedido do fornecedor antes de gerar a ordem.');
  const doc=new jsPDF({unit:'mm',format:'a4',orientation:'portrait'});
@@ -39,7 +39,7 @@ export function driverLoadingOrderDocument(jsPDF,order){
  };
  const sectionLine=(label,value,x,y,width=82)=>{
   text(label,x,y,{size:7.4,color:palette.slate,width});
-  text(value,x,y+6,{size:9,bold:true,width,maxLines:2});
+  text(value,x,y+4.8,{size:9,bold:true,width,maxLines:2});
  };
  const transport=order.motoristaSnapshot||{};
  const plates=array(order.placas).filter(Boolean);
@@ -60,17 +60,21 @@ export function driverLoadingOrderDocument(jsPDF,order){
  text('Emissão: '+fmtDate(order.criadaEm||order.createdAt),198,71,{size:8,color:palette.slate,align:'right'});
  doc.setDrawColor(...palette.line);doc.line(margin,75,maxX,75);
  let y=stripe(79,'Fornecedor e local de retirada');
- sectionLine('FORNECEDOR',supplier,16,y+2,178);
- sectionLine('RETIRAR EM',pickup,16,y+20,178);
- y+=31;
+ sectionLine('FORNECEDOR',supplier,16,y+1,82);
+ sectionLine('RETIRAR EM',pickup,106,y+1,89);
+ y+=12;
  y=stripe(y,'Motorista e veículo');
  sectionLine('MOTORISTA',order.motorista,16,y+1,101);
- sectionLine('PLACA DO VEÍCULO',plates.join(' / '),120,y+1,74);
- sectionLine('CPF',transport.cpf,16,y+13,83);
- sectionLine('CNH',transport.cnhNumero||transport.cnh,104,y+13,91);
- sectionLine('TRANSPORTADORA',order.transportadoraNome||transport.transportadoraNome||'Não informada',16,y+26,169);
- y+=38;
+ sectionLine('PLACAS DO CONJUNTO',plates.join(' / '),120,y+1,74);
+ sectionLine('CPF',transport.cpf,16,y+12,83);
+ sectionLine('CNH',transport.cnhNumero||transport.cnh,106,y+12,89);
+ sectionLine('WHATSAPP',transport.whatsapp||transport.telefone,16,y+23,83);
+ sectionLine('CAPACIDADE MÁXIMA',Number(transport.capacidadeMaximaKg)>0?kg(transport.capacidadeMaximaKg):'A conferir',106,y+23,89);
+ sectionLine('TRANSPORTADORA',order.transportadoraNome||transport.transportadoraNome||'Não informada',16,y+34,83);
+ sectionLine('RNTRC',transport.rntrc,106,y+34,89);
+ y+=44;
  y=stripe(y,'Produtos autorizados para retirada');
+ const tailHeight=freightPayment?69:46;
  const tableHeader=at=>{
   rect(margin,at,186,8,palette.navy,1);
   text('ITEM',cols.item,at+5.5,{size:7.3,bold:true,color:palette.white});
@@ -84,8 +88,8 @@ export function driverLoadingOrderDocument(jsPDF,order){
   const item=items[i];
   const description=val(item.produto||item.descricao);
   const lines=textWidth(doc,description,99);
-  const h=Math.max(12,lines.length*4.5+4.8);
-  if(y+h+47>276){
+  const h=Math.max(9.5,lines.length*4+3.8);
+  if(y+h>265){
    doc.addPage();header();y=tableHeader(stripe(40,'Produtos — continuação'));
   }
   if(i%2===0)rect(margin,y,186,h,palette.pale);
@@ -95,16 +99,25 @@ export function driverLoadingOrderDocument(jsPDF,order){
   text(kg(item.pesoKg||0),194,y+5.9,{size:8.4,width:35,align:'right'});
   y+=h;
  }
- if(y+53>276){doc.addPage();header();y=stripe(41,'Resumo da carga');}
+ if(y+tailHeight>280){doc.addPage();header();y=stripe(41,'Resumo da carga');}
  rect(margin,y+2,186,11,[233,239,244],1.5);
  text('TOTAL DA CARGA',margin+4,y+9.2,{size:8.9,bold:true});
  text(fmt(totalQty)+' unidades',130,y+9.2,{size:8.7,bold:true,width:42});
  text(kg(totalWeight),195,y+9.2,{size:8.7,bold:true,width:34,align:'right'});
- y+=17;
+ y+=15;
  y=stripe(y,'Condições de carregamento e destino');
  sectionLine('PALETES',val(order.regraPallets)+' • '+fmt(order.palletQuantidade||0)+' un.',16,y+2,82);
  sectionLine('DESTINO DA CARGA',destination,106,y+2,89);
- y+=24;
+ y+=13;
+ if(freightPayment){
+  y=stripe(y,'Acerto do frete');
+  const amount=freightPayment.amount;
+  const freight=amount!=null?Number(amount).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})
+   :freightPayment.mode==='CIF'?'Incluso na compra • sem valor de frete separado':'Pendente de registro';
+  sectionLine('VALOR DO FRETE',freight,16,y+1,86);
+  sectionLine('CHAVE PIX CADASTRADA NO VEÍCULO',freightPayment.pix,106,y+1,89);
+  y+=13;
+ }
  if(order.justificativaPallets&&y+14<280){
   text('Observação sobre paletes: '+order.justificativaPallets,margin+3,y,{size:7.7,width:178});
   y+=9;
@@ -120,6 +133,5 @@ export function driverLoadingOrderDocument(jsPDF,order){
   text('FORTE ATACAREJO • PEDIDOS FT • ORDEM AO MOTORISTA',margin,289,{size:7,bold:true});
   text(n+' / '+pages,maxX,289,{size:7,align:'right',color:palette.slate});
  }
- // O PDF não recebe nem exibe campos financeiros, mesmo quando presentes na carga.
  return doc;
 }

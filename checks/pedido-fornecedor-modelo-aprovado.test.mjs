@@ -89,3 +89,13 @@ test('pedido de três produtos com motorista e confirmação cabe em uma folha A
  assert.equal(pdf.getNumberOfPages(),1);
  for(const text of ['0006020972','ABC1D23','40.000 kg','ARGAMASSA AC2','5534990000001'])assert(pdf.output().includes(text));
 });
+
+test('ordem do motorista com três produtos e acerto autorizado cabe em uma folha',()=>{
+ const order=purchase();
+ order.itens.push({produto:'ARGAMASSA AC2',qtd:100,pesoKg:2000,custoUnitario:15,total:1500});
+ Object.assign(order,{numeroPedidoFornecedor:'0006020972',motorista:'Motorista Teste',placas:['ABC1D23'],motoristaSnapshot:{cpf:'00000000001',cnhNumero:'TESTECNH',whatsapp:'5534990000001',capacidadeMaximaKg:42000}});
+ const d=purchaseReport(order,true,{freightPayment:{mode:'FOB',amount:1800,pix:'CHAVE-TESTE-DO-VEICULO'}});
+ assert.equal(d.getNumberOfPages(),1);
+ for(const value of ['CHAVE-TESTE-DO-VEICULO','1.800,00','ABC1D23','TESTECNH','5534990000001','TOTAL DA CARGA'])assert(d.output().includes(value));
+ assert(!d.output().includes('TOTAL DA COMPRA'));
+});
