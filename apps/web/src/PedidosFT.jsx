@@ -115,7 +115,7 @@ function InternalSend({carga,role,onSend}){
  const [sending,setSending]=useState(false),[status,setStatus]=useState('');
  const lock=useRef(false),name=role==='PEDRO'?'Pedro':'Juliana';
  async function send(){if(lock.current)return;lock.current=true;setSending(true);setStatus('Gerando e enviando o PDF pelo WhatsApp Business…');try{const r=await onSend(carga.id,role);setStatus(r.message||'Confira o histórico do envio.');}catch(e){setStatus('Não confirmado: '+e.message);}finally{lock.current=false;setSending(false);}}
- return <div className="ow-actions"><button type="button" className="ft-primary" disabled={sending||!onSend||carga.status==='CANCELADA'} onClick={send}>{sending?'Enviando…':'Enviar dossiê para '+name+' — WhatsApp'}</button>{status&&<p role="status">{status}</p>}</div>;
+ return <div className="ow-actions"><button type="button" className="ft-primary" disabled={sending||!onSend||carga.status==='CANCELADA'} onClick={send}><span className="ft-send-icon" aria-hidden="true" data-symbol={role==='PEDRO'?'👦':'👧'} />{sending?'Enviando…':'Enviar dossiê para '+name+' — WhatsApp'}</button>{status&&<p role="status">{status}</p>}</div>;
 }
 const loadDocumentCategories=['PDF NF','XML NF','BOLETO FORNECEDOR','NF PALLETS','COMPROVANTE FRETE','COMPROVANTE ENTREGA'];
 function LoadAttachment({data,load,disabled,renderInput}){
@@ -343,7 +343,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   <Panel title="Envios da carga" id="ft-campo-7">
    {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<div className="ft-subsection"><h4>Pedido ao fornecedor</h4>{onPurchaseActions(order)}</div>}
    <div className="ft-subsection"><h4>Ordem de carregamento</h4>
-    <button type="button" className="ft-outline" onClick={()=>go('ordem',7)}><OperationIcon symbol="🚚"/>{c.ordemRevisadaEm?'Abrir ordem':'Conferir ordem para envio'}</button>
+    <button type="button" className="ft-outline" onClick={()=>go('ordem',7)}><span className="ft-send-icon ft-send-icon-truck" aria-hidden="true" data-symbol="🚚" />{c.ordemRevisadaEm?'Abrir ordem':'Conferir ordem para envio'}</button>
     {c.ordemRevisadaEm&&onDriverActions?.(c)}
    </div>
    <details className="ft-subsection" key={c.id+":DOSSIER-SEND"}><summary>Enviar dossiês internos</summary>
