@@ -11,6 +11,12 @@ function renderPDF(jsPDF,title,sections,{generatedAt=new Date().toISOString(),pr
  const total=d.getNumberOfPages();for(let n=1;n<=total;n++){d.setPage(n);d.setFontSize(8);d.setTextColor(85);d.text('Forte Atacarejo • (34) 99920-9335',14,288);d.text(n+' / '+total,190,288,{align:'right'});}
  return d;
 }
+export function internalPurchaseSnapshot(order,load,driver,vehicle){
+ const transport=load||order;
+ const plateKey=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+ const placas=[...new Set([...(transport.placas||[]),vehicle?.placa,...(vehicle?.placas_carretas||[]),driver?.placa1,driver?.placa2,driver?.placa3,driver?.placa4].map(plateKey).filter(Boolean))];
+ return {...order,motorista:transport.motorista||driver?.nome,placas,motoristaSnapshot:{...transport.motoristaSnapshot,cpf:transport.motoristaSnapshot?.cpf||driver?.cpf}};
+}
 export function purchaseDocument(jsPDF,order,driver=false,options){
  if(!driver)return supplierOrderDocument(jsPDF,order,options);
  if(driver)return driverLoadingOrderDocument(jsPDF,order);
