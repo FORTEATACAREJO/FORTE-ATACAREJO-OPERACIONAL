@@ -4,7 +4,7 @@
 
 O ambiente terá apenas três produtos: Forte Fiscal, Forte Gestão e Nana Pay. Cada produto terá um projeto Supabase próprio, um repositório GitHub próprio e uma implantação principal própria no Render. Recursos auxiliares pertencem ao produto que os usa. Recursos legados com dados ou funções ainda utilizados devem ser incorporados ao produto correspondente e retirados após verificação.
 
-Conta Honesta foi sucedida pelo Nana Pay. Retirar a demonstração Honesto do Render e manter o serviço Nana Pay enquanto sua implantação e persistência próprias são preparadas.
+Conta Honesta foi sucedida pelo Nana Pay. A demonstração Honesto foi excluída do Render. Manter o serviço Nana Pay enquanto sua implantação e persistência próprias são preparadas.
 
 ## Primeira entrega — Forte Gestão
 
@@ -44,15 +44,21 @@ O site permanece público e o painel operacional exige autenticação. Eventuais
 | forte-fiscal, FORTE-FISCAL | Identificar implantação de produção e endpoints de homologação antes de retirar serviços |
 | forte-tech-cfop-publico | Validar módulo fiscal e consumidores da consulta pública antes de retirar |
 | nanapay-forte | Migrar implantação para repositório e banco próprios |
-| honesto-homologacao-forte | Excluir a demonstração legada do Render. Nana Pay permanece como produto |
+| honesto-homologacao-forte | Demonstração excluída do Render. Nana Pay permanece como produto |
 | sistemas-forte-tech | Verificar gateway de IA e consumidores antes da retirada |
-| sugiriaag-homologacao, sugire-forte-homologacao, sugire-db-rls-verifier-bbtp | Retirada após confirmar dependências e escopo no Postgres Render do Sugire |
+| sugiriaag-homologacao, sugire-forte-homologacao, sugire-db-rls-verifier-bbtp | Serviços e Postgres de homologação excluídos do Render. Código e workflow específicos removidos da branch legada no GitHub |
+
+## Código incorporado à branch do Gestão
+
+Os diretórios `forte-atende/` e `forte-ia-public/` vieram das branches implantadas no Render. Os 52 arquivos foram copiados com verificação do hash de origem, e os 65 testes do Forte Atende passaram. A interface do Forte IA ainda depende da conferência das funções e dos projetos Supabase utilizados. As configurações de implantação e as migrações do banco exigem validação em homologação.
+
+O build do Operacional já gera `index.html` para Forte OP e `pedidos-ft.html` para Pedidos FT. O serviço separado de Pedidos FT copia a segunda página sobre `index.html` para servir o endereço antigo. Validar a rota de Pedidos FT no destino compartilhado e preservar o acesso pelo endereço antigo antes da retirada desse serviço.
 
 ## Ordem de execução
 
 Priorizar a entrega do Forte Gestão em homologação. Os trabalhos de isolamento do Fiscal e do Nana Pay ficam para etapas posteriores.
 
-1. Registrar a origem de cada implantação, incluindo branch, domínio, webhooks, variáveis por nome, tarefas agendadas e custos. O Postgres Render do Sugire bloqueou a consulta externa.
+1. Registrar a origem de cada implantação, incluindo branch, domínio, webhooks, variáveis por nome, tarefas agendadas e custos.
 2. Em homologação, medir o estado operacional dentro de `fc_app_state` e compará-lo às tabelas relacionais. Preparar migração repetível com mapeamento de IDs, preservação de números de OS e reconciliação por unidade.
 3. Validar vínculos entre compra, carga, frete, documentos Gmail e vendas. Migrar arquivos e conferir quantidade e hash. Verificar se a ponte legada de frete ainda tem consumidores no código implantado.
 4. Integrar Atende e IA com o cadastro e a OS do Gestão. Testar prévias individuais, aprovação vinculada à versão e envio único por destinatário. Usar canais de teste.
