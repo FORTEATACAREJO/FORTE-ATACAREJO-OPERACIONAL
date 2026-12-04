@@ -1,12 +1,18 @@
 # Consolidação dos sistemas Forte
 
+## Primeira entrega — Forte Gestão
+
+Unificar Forte OP, Pedidos FT, site institucional da Forte Atacarejo, Forte Atende e Forte IA. O frete já faz parte do Forte OP. O recurso FORTE-MC-6 é tratado apenas como infraestrutura legada a verificar.
+
+O produto Multiempresarial fica fora desta entrega. O projeto Supabase `setor_fiscal_forte_tech_empresas` continua listado e deve ser tratado como infraestrutura residual, com verificação do gateway de IA antes de qualquer retirada.
+
 ## Destino dos recursos
 
 | GitHub | Supabase | Destino |
 | --- | --- | --- |
-| FORTE-ATACAREJO-OPERACIONAL | FORTE-ATACAREJO-OPERACIONAL | Base do Forte Gestão, com Forte OP, Pedidos FT, Atende, Frete, IA e o site institucional da Forte Atacarejo |
-| FORTE-MC-6 | FORTE-MC-6 | Incorporar ao Gestão após validar usuários, documentos, tarifas e fluxos da ponte de frete |
-| SISTEMAS-FORTE-TECH | FORTE-IA e setor_fiscal_forte_tech_empresas | Migrar Atende e IA antes de avaliar a retirada do Multiempresarial |
+| FORTE-ATACAREJO-OPERACIONAL | FORTE-ATACAREJO-OPERACIONAL | Base do Forte Gestão, com Forte OP, Pedidos FT, Atende, IA e o site institucional da Forte Atacarejo |
+| FORTE-MC-6 | FORTE-MC-6 | Verificar dependências residuais do frete já integrado ao Forte OP |
+| SISTEMAS-FORTE-TECH | FORTE-IA e setor_fiscal_forte_tech_empresas | Integrar Atende e IA ao Gestão e verificar o gateway no banco residual |
 | FORTE-FISCAL | FORTE-FISCAL | Produto independente, com implantação, credenciais e banco próprios |
 | FORTECOMPANNY | forte-tech-cfop-estatisticas | Avaliar incorporação de CFOP, NCM e CEST ao Fiscal como consulta versionada |
 | Branch homolog/nanapay do Operacional | Persistência própria a provisionar | Extrair para repositório privado do Nana Pay. A homologação atual usa memória |
@@ -38,9 +44,11 @@ O site permanece público e o painel operacional exige autenticação. Eventuais
 
 ## Ordem de execução
 
+Priorizar a entrega do Forte Gestão em homologação. Os trabalhos de isolamento do Fiscal e do Nana Pay ficam para etapas posteriores.
+
 1. Registrar a origem de cada implantação, incluindo branch, domínio, webhooks, variáveis por nome, tarefas agendadas e custos. O Postgres Render do Sugire bloqueou a consulta externa.
 2. Em homologação, medir o estado operacional dentro de `fc_app_state` e compará-lo às tabelas relacionais. Preparar migração repetível com mapeamento de IDs, preservação de números de OS e reconciliação por unidade.
-3. Validar vínculos entre compra, carga, frete, documentos Gmail e vendas. Migrar arquivos e conferir quantidade e hash. Reconciliar cadastros, permissões e documentos do Forte Frete antes de substituir a ponte.
+3. Validar vínculos entre compra, carga, frete, documentos Gmail e vendas. Migrar arquivos e conferir quantidade e hash. Verificar se a ponte legada de frete ainda tem consumidores no código implantado.
 4. Integrar Atende e IA com o cadastro e a OS do Gestão. Testar prévias individuais, aprovação vinculada à versão e envio único por destinatário. Usar canais de teste.
 5. Validar isolamento do Fiscal, com certificados, SEFAZ, estoque e séries no ambiente fiscal. Separar a comunicação fiscal da implantação operacional.
 6. Testar persistência e isolamento do Nana Pay. Verificar comandas após reinício, acesso por estabelecimento e recuperação dos dados.
