@@ -101,7 +101,7 @@ export function CustomerQuote({sales,reference,initiallyOpen=false}){
 
 export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend,busy,blocked='',edit}){
  const [url,setURL]=useState(''),[reviewed,setReviewed]=useState(false),[working,setWorking]=useState(false),[status,setStatus]=useState('');
- const lock=useRef(false), previewAt=useRef(null);
+ const lock=useRef(false), previewAt=useRef(null),reviewToken=useRef(null);
  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url);},[url]);
  async function perform(fn){
   if(lock.current)return;
@@ -111,7 +111,13 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
  }
  function preview(){
   setReviewed(false);
-  perform(()=>{previewAt.current=new Date().toISOString();setURL(URL.createObjectURL(makePDF(previewAt.current).output('blob')));});
+  setURL('');
+  perform(async()=>{
+   previewAt.current=new Date().toISOString();
+   const result=await makePDF(previewAt.current);
+   reviewToken.current=result.reviewToken;
+   setURL(URL.createObjectURL((result.pdf||result).output('blob')));
+  });
  }
  return <div className="ow-review-send">
   <button type="button" className="secondary" disabled={busy||working} onClick={preview}>{previewLabel}</button>
@@ -122,7 +128,7 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
   </div>}
   {edit}
   {blocked&&<p className="ow-hint">{blocked}</p>}
-  <button type="button" disabled={!reviewed||busy||working||!!blocked} onClick={()=>perform(async()=>setStatus(await onSend(previewAt.current)))}>{sendLabel}</button>
+  <button type="button" disabled={!reviewed||busy||working||!!blocked} onClick={()=>perform(async()=>setStatus(await onSend(previewAt.current,reviewToken.current)))}>{sendLabel}</button>
   {status&&<p role="status">{status}</p>}
  </div>;
 }
