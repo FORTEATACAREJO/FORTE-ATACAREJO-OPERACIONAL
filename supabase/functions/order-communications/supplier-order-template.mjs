@@ -119,7 +119,16 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
   }
   y=row(item,i,y);
  }
- if(y+100>274){doc.addPage();header();y=section('Resumo e condições do pedido',38);}
+ const driver=order.motoristaSnapshot||{};
+ const plates=(order.placas||[]).filter(Boolean);
+ const capacity=Number(driver.capacidadeMaximaKg||driver.capacidadeAlvoKg);
+ const showTransport=internal||Boolean(safe(order.motorista||driver.nome))||plates.length>0;
+ const showWarning=items.some(i=>!hasPrice(i));
+ const purchaseMode=safe(order.modalidadeCompra)&&order.modalidadeCompra!=='PADRAO'?order.modalidadeCompra:'';
+ const fieldRows=3+(showTransport?3:purchaseMode?1:0);
+ const confirmationY=16+10.8+fieldRows*10+3+10.8;
+ const lastContentY=confirmationY+(showWarning?25:8);
+ if(y+lastContentY>278){doc.addPage();header();y=section('Resumo e condições do pedido',38);}
  rect(margin,y+2,186,11,[235,239,242],1.5);
  txt('TOTAL DOS PRODUTOS',margin+4,y+9.4,{size:8.7,bold:true});
  const totalUnits=items.reduce((a,i)=>a+itemQty(i),0);
@@ -127,29 +136,23 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  txt(number(totalUnits)+' unidades',128,y+9.4,{size:8,bold:true,max:35});
  txt(weight(totalWeight),165,y+9.4,{size:8,bold:true,max:24,align:'right'});
  txt(allPriced({itens:items})?money(totalPrice({itens:items})):'R$ a confirmar',196,y+9.4,{size:8,bold:true,max:30,align:'right'});
- y+=19;
- y=section('Condições comerciais e entrega',y);
+ y+=16;
+ y=section(showTransport?'Condições comerciais, entrega e transporte':'Condições comerciais e entrega',y);
  const fields=[
   ['Prazo negociado',terms(order),'Modalidade de frete',mode(order)],
   ['Paletização',pallets(order),order.destinacaoExclusiva?'Unidade compradora':'Destino previsto',missing(order.destinacaoExclusiva?order.unidade:order.destino)],
-  ['Local de carregamento',missing(order.localCarregamento||order.origem),...(showRntrc&&safe(order.motoristaSnapshot?.rntrc)?['RNTRC',order.motoristaSnapshot.rntrc]:['',''])]
+  ['Local de carregamento',missing(order.localCarregamento||order.origem),...(showRntrc&&safe(driver.rntrc)?['RNTRC',driver.rntrc]:['',''])]
  ];
- for(const [a,b,c,d] of fields){field(a,b,16,y+3,82);if(c)field(c,d,108,y+3,86);y+=12;}
- const driver=order.motoristaSnapshot||{};
- const hasDriver=Boolean(safe(order.motorista||driver.nome));
- const plates=(order.placas||[]).filter(Boolean);
- const capacity=Number(driver.capacidadeMaximaKg||driver.capacidadeAlvoKg);
- if(internal||hasDriver||plates.length){
-  if(y+76>278){doc.addPage();header();y=38;}
-  y=section(internal?'Motorista e veículo • uso interno':'Motorista e veículo',y);
-  field('Motorista',missing(order.motorista||driver.nome),16,y+3,82);
-  field('CPF do motorista',missing(driver.cpf),108,y+3,86);
-  y+=12;
-  field('WhatsApp do motorista',missing(driver.whatsapp||driver.telefone),16,y+3,82);
-  field('Capacidade máxima da carga',Number.isFinite(capacity)&&capacity>0?weight(capacity):'A confirmar',108,y+3,86);
-  y+=12;
-  field('Placas do conjunto',missing(plates.join(' / '),'A confirmar — não autoriza carregamento'),16,y+3,178);
-  y+=12;
+ if(showTransport)fields.push(
+  ['Motorista',missing(order.motorista||driver.nome),'CPF do motorista',missing(driver.cpf)],
+  ['WhatsApp do motorista',missing(driver.whatsapp||driver.telefone),'Capacidade máxima da carga',Number.isFinite(capacity)&&capacity>0?weight(capacity):'A confirmar'],
+  ['Placas do conjunto',missing(plates.join(' / '),'A confirmar — não autoriza carregamento'),purchaseMode?'Tipo de compra':'',purchaseMode]
+ );
+ else if(purchaseMode)fields.push(['Tipo de compra',purchaseMode,'','']);
+ for(const [a,b,c,d] of fields){
+  field(a,b,16,y+3,c?82:178);
+  if(c)field(c,d,108,y+3,86);
+  y+=10;
  }
  y+=3;y=section('Confirmação do fornecedor',y);
  txt('Nº do pedido na indústria:',16,y+4,{size:8.5,bold:true});
@@ -159,12 +162,7 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
   doc.setDrawColor(...copy.line);doc.roundedRect(88,y-1,106,9,1.5,1.5,'S');
  }
  y+=14;
- const extras=[
-  ...(safe(order.modalidadeCompra)&&order.modalidadeCompra!=='PADRAO'?['Tipo de compra: '+order.modalidadeCompra]:[])
- ];
- if(extras.length&&y+7<281){txt(extras.join('  •  '),margin+3,y+2,{size:7.2,max:178,color:copy.slate});y+=6;}
- // A data prevista de carregamento não é solicitada neste modelo aprovado.
- if(items.some(i=>!hasPrice(i))){
+ if(showWarning){
   rect(margin,y,186,11,copy.amber,1.5);
   txt('CONFERIR PREÇOS ANTES DE ENVIAR O PEDIDO.',margin+4,y+7,{size:8,bold:true,color:copy.brown});
  }
