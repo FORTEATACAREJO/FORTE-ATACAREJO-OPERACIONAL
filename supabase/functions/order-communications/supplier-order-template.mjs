@@ -10,7 +10,6 @@ const itemWeight=i=>Number(i.pesoKg)||0;
 const itemQty=i=>Number(i.qtd)||0;
 const hasPrice=i=>Number.isFinite(Number(i.custoUnitario))&&Number(i.custoUnitario)>0;
 const asSacks=s=>/CIMENTO|ARGAMASSA|REJUNTE|CAL\b|SACO|\bKG\b/i.test(safe(s));
-const carrierText=o=>!(o.placas||[]).length?([o.motorista?'Previsto: '+o.motorista:'Motorista a definir','Placas a definir — não autoriza carregamento'].join(' • ')):([o.motorista,...o.placas].filter(Boolean).join(' • '));
 const stateBadge=o=>o.previaInterna===true?'PRÉVIA INTERNA — SEM VALIDADE COMO PEDIDO OFICIAL':/ENVIADO|ENTREGUE|CONFIRMADO/.test(safe(o.status).toUpperCase())?'PEDIDO REGISTRADO • ENVIO CONFERIR':
  /RASCUNHO|PENDENTE|CONFERÊNCIA|CONFERENCIA/.test(safe(o.status).toUpperCase())?'PEDIDO GRAVADO • ENVIO PENDENTE':'PEDIDO DE COMPRA • CONFERIR ANTES DO ENVIO';
 const terms=o=>missing(o.pagamento||o.condicaoFornecedor);
@@ -28,7 +27,6 @@ const allPriced=order=>order.itens.length>0&&order.itens.every(hasPrice);
 const copy={navy:[25,48,67],red:[174,18,54],slate:[78,96,111],pale:[244,246,248],line:[219,225,231],amber:[255,243,229],brown:[148,80,15]};
 export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  const doc=new jsPDF({format:'a4',unit:'mm',orientation:'portrait'});
- const excludeTransport=!internal&&safe(order.modalidadeFrete).toUpperCase()==='CIF'&&/CIPLAN/i.test([order.fornecedorId,order.fornecedor,supplierName(order)].join(' '));
  const items=Array.isArray(order?.itens)?order.itens:[];
  const width=210,margin=12,maxX=198;
  const rect=(x,y,w,h,c,r=0)=>{
@@ -133,16 +131,23 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  const fields=[
   ['Prazo negociado',terms(order),'Modalidade de frete',mode(order)],
   ['Paletização',pallets(order),order.destinacaoExclusiva?'Unidade compradora':'Destino previsto',missing(order.destinacaoExclusiva?order.unidade:order.destino)],
-  ['Local de carregamento',missing(order.localCarregamento||order.origem),...(internal||excludeTransport?['','']:['Motorista e veículo',carrierText(order)])]
+  ['Local de carregamento',missing(order.localCarregamento||order.origem),'','']
  ];
  for(const [a,b,c,d] of fields){field(a,b,16,y+3,82);if(c)field(c,d,108,y+3,86);y+=12;}
- if(internal){
-  if(y+58>272){doc.addPage();header();y=38;}
-  y=section('Motorista e veículo • uso interno',y);
-  field('Motorista',missing(order.motorista),16,y+3,82);
-  field('CPF do motorista',missing(order.motoristaSnapshot?.cpf),108,y+3,86);
+ const driver=order.motoristaSnapshot||{};
+ const hasDriver=Boolean(safe(order.motorista||driver.nome));
+ const plates=(order.placas||[]).filter(Boolean);
+ const capacity=Number(driver.capacidadeMaximaKg||driver.capacidadeAlvoKg);
+ if(internal||hasDriver||plates.length){
+  if(y+67>278){doc.addPage();header();y=38;}
+  y=section(internal?'Motorista e veículo • uso interno':'Motorista e veículo',y);
+  field('Motorista',missing(order.motorista||driver.nome),16,y+3,82);
+  field('CPF do motorista',missing(driver.cpf),108,y+3,86);
   y+=12;
-  field('Placas do conjunto',missing((order.placas||[]).join(' / ')),16,y+3,178);
+  field('WhatsApp do motorista',missing(driver.whatsapp||driver.telefone),16,y+3,82);
+  field('Capacidade máxima da carga',Number.isFinite(capacity)&&capacity>0?weight(capacity):'A confirmar',108,y+3,86);
+  y+=12;
+  field('Placas do conjunto',missing(plates.join(' / '),'A confirmar — não autoriza carregamento'),16,y+3,178);
   y+=12;
  }
  y+=3;y=section('Confirmação do fornecedor',y);
@@ -155,7 +160,7 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  y+=14;
  const extras=[
   ...(safe(order.modalidadeCompra)&&order.modalidadeCompra!=='PADRAO'?['Tipo de compra: '+order.modalidadeCompra]:[]),
-  ...(!excludeTransport&&safe(order.motoristaSnapshot?.rntrc)?['RNTRC: '+order.motoristaSnapshot.rntrc]:[])
+  ...(internal&&safe(order.motoristaSnapshot?.rntrc)?['RNTRC: '+order.motoristaSnapshot.rntrc]:[])
  ];
  if(extras.length&&y+7<281){txt(extras.join('  •  '),margin+3,y+2,{size:7.2,max:178,color:copy.slate});y+=6;}
  // A data prevista de carregamento não é solicitada neste modelo aprovado.

@@ -116,7 +116,7 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
  return <div className="ow-review-send">
   <button type="button" className="secondary" disabled={busy||working} onClick={preview}>{previewLabel}</button>
   {url&&<div className="ow-preview" role="region" aria-label={previewLabel}>
-   <object title={previewLabel} data={url} type="application/pdf" width="100%" height="480"><p>Abra o PDF para conferir o documento.</p></object>
+   <object className="ow-pdf-embed" title={previewLabel} data={url} type="application/pdf" width="100%" height="480"><p>Abra o PDF para conferir o documento.</p></object>
    <a href={url} target="_blank" rel="noreferrer">Abrir a prévia do PDF em tela cheia</a>
    <button type="button" className="secondary" disabled={busy||working||reviewed||!!blocked} onClick={()=>perform(async()=>{await onConfirm?.();setReviewed(true);})}>{reviewed?'PDF conferido':'Marcar como conferido'}</button>
   </div>}

@@ -21,3 +21,8 @@
 .ow-review-send{display:grid;gap:.65rem;margin:.65rem 0}
 .ow-review-send>.ow-preview{display:grid;gap:.65rem;margin:0}
 .ow-review-send>button,.ow-review-send>.ow-preview>button{width:100%;white-space:normal}
+
+@media (max-width: 700px){
+ .ow-review-send .ow-pdf-embed{display:none}
+ .ow-review-send .ow-preview>a{display:flex;align-items:center;min-height:44px}
+}
