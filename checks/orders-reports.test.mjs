@@ -56,3 +56,15 @@ test('prévia interna distingue as placas da OS, imprime o Pix cadastrado e deta
  assert.match(content,/Resultado após frete: R\$\s6\.400,00/);
  assert.match(content,/compra\.pdf • VALIDADO/);
 });
+
+test('prévia reflete PDF e XML validados apesar da fase antiga da carga',async()=>{
+ const {internalLoadPreviewData}=await import('../supabase/functions/order-communications/order-document.mjs');
+ const c={fase:'AGUARDANDO NOTAS FISCAIS',nfPreenchimento:{numero:'123',conferenciaPendente:true}};
+ const docs=['PDF NF','XML NF'].map(categoria=>({categoria,validationStatus:'VALIDADO'}));
+ const preview=internalLoadPreviewData({c,sales:[],docs,os:'OS-000003'});
+ assert(preview[0].rows.some(row=>row.includes('PDF e XML da NF-e validados')));
+ assert(!preview[0].rows.some(row=>row.includes(c.fase)));
+ assert(preview[1].rows.some(row=>row.includes('Conferência dos custos pendente')));
+ const partial=internalLoadPreviewData({c,sales:[],docs:docs.slice(0,1),os:'OS-000003'});
+ assert(partial[0].rows.some(row=>row.includes('falta XML NF')));
+});

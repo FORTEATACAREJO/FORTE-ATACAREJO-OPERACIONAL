@@ -84,7 +84,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await freightUpload.waitFor({state:"attached"});
  assert.equal(await freightUpload.count(),1);
  assert(await freightUpload.isEnabled());
- await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de faturamento — Juliana$/}).click();
+ assert.equal(await documentPanel.getByText('Dossiê de faturamento — Juliana',{exact:true}).count(),0);
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de fechamento — Pedro$/}).click();
  const sends=page.locator('#ft-campo-7');
  assert.equal(await sends.locator('.ft-send-list > details[open]').count(),0);
@@ -105,9 +105,9 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert(await sends.getByRole('button',{name:'Enviar PDF ao motorista',exact:true}).isDisabled());
  await sends.getByText('Orçamento do cliente',{exact:true}).click();
  assert(await sends.getByRole('region',{name:'Orçamento do cliente'}).getByText('Vincule uma venda', {exact:false}).isVisible());
- await sends.getByText('Enviar dossiês internos',{exact:true}).click();
+ await sends.getByText('Enviar dossiê de fechamento',{exact:true}).click();
  assert(await page.getByRole('button',{name:'Enviar dossiê para Pedro — WhatsApp',exact:true}).isDisabled());
- assert(await page.getByRole('button',{name:'Enviar dossiê para Juliana — WhatsApp',exact:true}).isDisabled());
+ assert.equal(await page.getByRole('button',{name:'Enviar dossiê para Juliana — WhatsApp',exact:true}).count(),0);
  assert.equal(await page.getByRole('link',{name:'Abrir WhatsApp de Pedro'}).count(),0);
  const downloadPromise=page.waitForEvent('download');
  await page.getByRole('button',{name:'Baixar capa — Pedro',exact:true}).click();
