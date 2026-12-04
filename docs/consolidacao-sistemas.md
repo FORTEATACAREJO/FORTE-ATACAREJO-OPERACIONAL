@@ -8,7 +8,7 @@ Conta Honesta foi sucedida pelo Nana Pay. A demonstração Honesto foi excluída
 
 ## Primeira entrega — Forte Gestão
 
-Unificar Forte OP, Pedidos FT, site institucional da Forte Atacarejo, Forte Atende e Forte IA. O frete já faz parte do Forte OP. O recurso FORTE-MC-6 é tratado apenas como infraestrutura legada a verificar.
+O Forte Gestão é um único sistema operacional com duas interfaces, celular e computador. Compras, cargas, frete, atendimento e IA são funções do mesmo sistema. O site institucional permanece público e pertence ao mesmo projeto. O frete já faz parte do Forte OP. O recurso FORTE-MC-6 é tratado apenas como infraestrutura legada a verificar.
 
 O produto Multiempresarial fica fora desta entrega. O projeto Supabase `setor_fiscal_forte_tech_empresas` continua listado e deve ser tratado como infraestrutura residual, com verificação do gateway de IA antes de qualquer retirada.
 
@@ -52,7 +52,7 @@ O site permanece público e o painel operacional exige autenticação. Eventuais
 
 Os diretórios `forte-atende/` e `forte-ia-public/` vieram das branches implantadas no Render. Os 52 arquivos foram copiados com verificação do hash de origem, e os 65 testes do Forte Atende passaram. A interface do Forte IA ainda depende da conferência das funções e dos projetos Supabase utilizados. As configurações de implantação e as migrações do banco exigem validação em homologação.
 
-O build do Operacional já gera `index.html` para Forte OP e `pedidos-ft.html` para Pedidos FT. O serviço separado de Pedidos FT copia a segunda página sobre `index.html` para servir o endereço antigo. Validar a rota de Pedidos FT no destino compartilhado e preservar o acesso pelo endereço antigo antes da retirada desse serviço.
+Os endereços atuais do Forte OP e do Pedidos FT são entradas legadas. Na virada, encaminhar os usuários para o Forte Gestão com a mesma identidade e acesso autorizado. As duas interfaces do Gestão usam o mesmo backend, banco, permissões e fluxo de OS.
 
 ## Ordem de execução
 
@@ -66,4 +66,4 @@ Priorizar a entrega do Forte Gestão em homologação. Os trabalhos de isolament
 6. Testar persistência e isolamento do Nana Pay. Verificar comandas após reinício, acesso por estabelecimento e recuperação dos dados.
 7. Registrar evidência de homologação, backups restauráveis, plano de retorno, tráfego e custo antes de trocar domínios, arquivar repositórios ou retirar serviços e bancos.
 
-Cada OS mantém seus vínculos e o estabelecimento de origem. Matriz Monte Carmelo/MG e Filial Caldas Novas/GO continuam identificadas em acessos, estoques e relatórios.
+A OS nasce exclusivamente no Forte Gestão, seja o lançamento feito pelo celular ou pelo computador. A numeração é gerada no backend do Gestão, que grava um único registro oficial por OS. As duas interfaces consultam e atualizam esse mesmo registro. As OS anteriores entram como histórico com seus números, vínculos e estabelecimentos de origem preservados. Na virada, a criação de novas OS pelos fluxos legados deve ser encerrada em conjunto com a ativação do novo fluxo. Matriz Monte Carmelo/MG e Filial Caldas Novas/GO continuam identificadas em acessos, estoques e relatórios.
