@@ -33,12 +33,12 @@ function InternalOrderPreview({order,recipient,busy}){
  return <><button type="button" className="secondary" disabled={busy} aria-expanded={open} onClick={()=>setOpen(v=>!v)}><span className="ft-send-icon" aria-hidden="true" data-symbol={/^Pedro\b/i.test(recipient.nome.trim())?'👦':'👤'} />Prévia para {recipient.nome}</button>{open&&<div className="ow-preview" role="region" aria-label="Prévia interna"><h4>Prévia interna — {recipient.nome}</h4><p>Não registra envio ao fornecedor nem libera carregamento. O WhatsApp abrirá com o resumo pronto para confirmação.</p><div className="ow-actions"><button type="button" onClick={()=>save(purchaseReport({...order,previaInterna:true,motoristaSnapshot:{}}),order.numero+'-PREVIA-INTERNA')}>Baixar PDF da prévia</button><button type="button" onClick={()=>window.open(url,'_blank','noopener,noreferrer')}>Abrir WhatsApp de {recipient.nome}</button><button type="button" className="secondary" onClick={()=>setOpen(false)}>Fechar prévia</button></div><small>Para enviar também o PDF, anexe o arquivo manualmente na conversa.</small></div>}</>;
 }
 
-export function BusinessDocumentSend({order,driver=false,data,onSend,busy=false}){
+export function BusinessDocumentSend({order,driver=false,data,onSend,busy=false,explicitRecipient=false}){
  const [open,setOpen]=useState(false),[sending,setSending]=useState(false),[status,setStatus]=useState('');
  const recipient=driver?(data.motoristas||[]).find(m=>m.id===order.motoristaId):(data.fornecedores||[]).find(f=>f.id===order.fornecedorId);
  const phone=driver?recipient?.whatsapp||recipient?.telefone:recipient?.whatsapp||recipient?.telefone;
  const email=driver?'':recipient?.emailPedidos||recipient?.email||'';
- const label=driver?'Enviar ordem ao motorista':'Enviar pedido';
+ const label=driver?'Enviar ordem ao motorista':explicitRecipient?'Enviar ao fornecedor':'Enviar pedido';
  const channel=driver?'WHATSAPP':supplierConfirmationChannel(recipient);
  async function send(channel){
   if(sending)return;
