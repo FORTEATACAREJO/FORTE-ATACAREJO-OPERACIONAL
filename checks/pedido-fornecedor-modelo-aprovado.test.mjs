@@ -80,3 +80,12 @@ test('pedido ao fornecedor e cópia interna incluem os dados do motorista sem va
  for(const value of ['MOTORISTA TESTE','12345678909','ABC1D23','DEF2E34','GHI3J45','5534990000001','42.000 kg'])assert(external.includes(value));
  assert.doesNotMatch(external,/RNTRC-TESTE|7\.654,32|7654\.32/);
 });
+
+test('pedido de três produtos com motorista e confirmação cabe em uma folha A4',()=>{
+ const order=purchase();
+ order.itens.push({produto:'ARGAMASSA AC2 CIPLAN 20 KG',qtd:100,pesoKg:2000,custoUnitario:15.143,total:1514.3});
+ Object.assign(order,{motorista:'Motorista de Teste',placas:['ABC1D23'],numeroPedidoFornecedor:'0006020972',motoristaSnapshot:{cpf:'00000000001',whatsapp:'5534990000001',capacidadeMaximaKg:40000}});
+ const pdf=purchaseReport(order);
+ assert.equal(pdf.getNumberOfPages(),1);
+ for(const text of ['0006020972','ABC1D23','40.000 kg','ARGAMASSA AC2','5534990000001'])assert(pdf.output().includes(text));
+});
