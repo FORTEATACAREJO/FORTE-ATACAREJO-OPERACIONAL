@@ -7,6 +7,7 @@ import {loadReport} from './orders-reports';
 import {assembleInternalPDF,downloadInternalPDF,internalCover,CLIENT_BILLING_ACCEPT,prepareBillingFile} from './pedidos-ft-internal-package.mjs';
 import './pedidos-ft.css';
 import PedidosFTLoadPanel,{LoadCloseConfirmation,OperationIcon} from './PedidosFTLoadPanel.jsx';
+import {plateKey} from './frota-vinculos.mjs';
 import DriverIntake from './DriverIntake.jsx';
 import {useForteLayer} from './use-forte-navigation.js';
 
@@ -51,7 +52,7 @@ function InternalRecipientsSettings({invoke,onBack}){
  async function save(e){e.preventDefault();if(lock.current||!config)return;lock.current=true;setBusy(true);setStatus('');try{const c=await invoke({action:'INTERNAL_RECIPIENTS_SAVE',revision:config.revision,faturamento,fechamento});fill(c);setStatus('Destinatários gravados com sucesso.');}catch(e){setStatus(e.message);}finally{lock.current=false;setBusy(false);}}
  return <section className="ft-app"><header className="ft-top"><FtTitle subtitle="Configuração exclusiva MASTER"/></header><Panel title="Destinatários internos"><form onSubmit={save}><label>WhatsApp do faturamento<input type="tel" value={faturamento} onChange={e=>setFaturamento(e.target.value)} required disabled={busy||!config}/></label><label>WhatsApp do fechamento<input type="tel" value={fechamento} onChange={e=>setFechamento(e.target.value)} required disabled={busy||!config}/></label><p className="ft-hint">Confira os números: os próximos dossiês serão enviados aos contatos gravados. Alterar telefone não concede acesso ao sistema. O histórico é preservado.</p><button type="submit" className="ft-primary" disabled={busy||!config}>{busy?'Processando…':'Salvar destinatários'}</button>{status&&<p role="status">{status}</p>}</form><button type="button" className="ft-outline" onClick={onBack} disabled={busy}>Voltar</button></Panel></section>;
 }
-function Panel({title,children,aside,part=false,id}){return <section id={id||(/^\d\./.test(title)?'ft-campo-'+title.split('.')[0]:undefined)} className={part?'ft-subsection':'ft-card'}><div className="ft-card-heading"><h3>{title}</h3>{aside}</div>{children}</section>;}
+function Panel({title,children,aside,part=false,id,showTitle=true}){return <section id={id||(/^\d\./.test(title)?'ft-campo-'+title.split('.')[0]:undefined)} className={part?'ft-subsection':'ft-card'}>{(showTitle||aside)&&<div className="ft-card-heading">{showTitle&&<h3>{title}</h3>}{aside}</div>}{children}</section>;}
 function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,onUnlink,supplier,order,onRefreshConfirmation}){
  const [number,setNumber]=useState('');
  const [evidence,setEvidence]=useState('');
@@ -238,10 +239,10 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  const currentLink=fleetLinks.find(link=>link.fim_em==null&&link.motorista_operacional_id===(c?.motoristaId||driver?.id));
  const linkedVehicle=fleetVehicles.find(vehicle=>vehicle.id===currentLink?.veiculo_id);
  const driverPlates=[driver?.placa1,driver?.placa2,driver?.placa3,driver?.placa4].filter(Boolean);
- const registeredPlates=linkedVehicle?.placa?[linkedVehicle.placa,...(linkedVehicle.placas_carretas?.length?linkedVehicle.placas_carretas:driverPlates[0]===linkedVehicle.placa?driverPlates.slice(1):[])]:driverPlates;
+ const registeredPlates=[...new Set([linkedVehicle?.placa,...(linkedVehicle?.placas_carretas||[]),...driverPlates].map(plateKey).filter(Boolean))];
  const assignedDriverName=[driver?.nome,c.motorista,c.motoristaSnapshot?.nome].find(name=>typeof name==='string'&&name.trim())?.trim();
  const vehicleOwner=c.motoristaSnapshot?.proprietario||driver?.proprietario;
- const displayedPlates=savedPlates.length?savedPlates:registeredPlates;
+ const showRegisteredPlates=registeredPlates.length>0&&registeredPlates.join(' / ')!==savedPlates.map(plateKey).join(' / ');
  const saleLabels=new Map(clients.flatMap(client=>[
   ...client.salesGroups.map(sale=>[sale.id,client.nome+' · '+sale.numero]),
   ...client.items.map(item=>[item.id,[client.nome,item.numeroVenda].filter(Boolean).join(' · ')]),
@@ -294,14 +295,13 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {onChangeDriver&&<DriverChange key={c.id} carga={c} options={driverOptions} onSave={onChangeDriver} busy={busy}/> }
    {driver&&onLinkVehicle&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>onLinkVehicle(driver.id)}><OperationIcon symbol="👤"/>Vincular motorista e veículo</button>}
    {driver&&<DriverIntake key={driver.id} driver={driver}/>}
-   {!!displayedPlates.length&&<Field label={savedPlates.length?'Placas':'Placas do cadastro'} value={displayedPlates.join(' / ')}/>}
-   {!savedPlates.length&&displayedPlates.length>0&&<p className="ft-hint">Conjunto cadastrado. Confira as placas ao gravar a ordem.</p>}
+   {!!savedPlates.length&&<Field label="Placas da ordem" value={savedPlates.join(' / ')}/>}
+   {showRegisteredPlates&&<Field label="Placas do cadastro" value={registeredPlates.join(' / ')}/>
    {vehicleOwner&&<Field label="Proprietário" value={vehicleOwner}/>}
    {c.ordemRevisadaEm&&onDriverActions?.(c)}
-   {!c.ordemRevisadaEm&&<p className="ft-hint">Grave e confira a ordem antes de gerar o PDF ou enviar ao motorista.</p>}
   </Panel>
 
-  <Panel part title="3. Como será feita a distribuição?" aside={(!c.destinacaoExclusiva||c.destinoTipo==="VENDA DIRETA")&&<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Adicionar cliente</button>}>
+  <Panel part title="3. Distribuição" showTitle={false} aside={(!c.destinacaoExclusiva||c.destinoTipo==="VENDA DIRETA")&&<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Adicionar cliente</button>}>
    <label>Destino da carga
     <select value={destination} disabled={busy||destinationLocked||!onSetDestination} onChange={event=>{
      const next=event.target.value;
@@ -314,8 +314,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
      <option value="VENDA DIRETA">Venda direta aos clientes</option>
     </select>
    </label>
-   {destinationLocked&&<small className="ft-hint">{c.estoqueConsolidado?'Destino fixado pela entrada no estoque.':'Destino bloqueado para esta carga.'}</small>}
-   {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&<div className="ft-client"><b>Recebimento integral no galpão</b><p><Pill tone={c.estoqueConsolidado?'good':'warn'}>{c.estoqueConsolidado?'Entrada integral registrada no FORTE OP.':'Entrada no estoque pendente'}</Pill></p>{onWarehouseReceipt&&!c.estoqueConsolidado&&<div className="ow-actions"><button type="button" className="ft-primary" disabled={busy} onClick={()=>{if(confirm('Confirma recebimento físico integral de todos os produtos da NF conciliada no galpão?'))onWarehouseReceipt(c.id,true).catch(()=>{});}}>Sim — importar 100%</button><button type="button" className="ft-outline" disabled={busy} onClick={()=>onWarehouseReceipt(c.id,false).catch(()=>{})}>Não — sem entrada</button></div>}{c.recebimentoGalpao?.importar===false&&<small>Importação não confirmada.</small>}</div>}
+   {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!c.estoqueConsolidado&&<div className="ft-client"><Pill tone="warn">Entrada no estoque pendente</Pill>{onWarehouseReceipt&&!c.estoqueConsolidado&&<div className="ow-actions"><button type="button" className="ft-primary" disabled={busy} onClick={()=>{if(confirm('Confirma recebimento físico integral de todos os produtos da NF conciliada no galpão?'))onWarehouseReceipt(c.id,true).catch(()=>{});}}>Sim — importar 100%</button><button type="button" className="ft-outline" disabled={busy} onClick={()=>onWarehouseReceipt(c.id,false).catch(()=>{})}>Não — sem entrada</button></div>}{c.recebimentoGalpao?.importar===false&&<small>Importação não confirmada.</small>}</div>}
    {onLinkSale&&!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<div className="ft-client"><label>Vincular venda à OS<select aria-label="Vincular venda à OS" value={saleToLink} onChange={e=>setSaleToLink(e.target.value)}><option value="">Selecione uma venda disponível</option>{availableSales.filter(g=>g.rows.every(v=>!v.cargaId||v.cargaId===c.id)&&!g.rows.some(v=>(c.vendaIds||[]).includes(v.id)||v.cargaId===c.id)).map(g=><option key={g.id} value={g.id}>{g.numero} · {g.cliente}</option>)}</select></label><button type="button" className="ft-outline" disabled={!saleToLink||busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={async()=>{try{await onLinkSale(c.id,saleToLink);setSaleToLink('');}catch{}}}>Vincular venda selecionada</button></div>}
    {clients.length?clients.map(client=><div className="ft-client" key={client.id}>
     <div className="ft-client-name"><b>{client.nome}</b></div>
