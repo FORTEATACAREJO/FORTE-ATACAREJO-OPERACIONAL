@@ -246,6 +246,8 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   ...client.salesGroups.map(sale=>[sale.id,client.nome+' · '+sale.numero]),
   ...client.items.map(item=>[item.id,[client.nome,item.numeroVenda].filter(Boolean).join(' · ')]),
  ]));
+ const destination=c.destinoTipo==='GALPÃO'&&c.destinacaoExclusiva?'GALPÃO':c.destinoTipo==='VENDA DIRETA'?'VENDA DIRETA':'';
+ const destinationLocked=!!(c.finalizadaEm||c.estoqueConsolidado||c.ordemMotoristaEnviada||c.fretePublicadaId||c.status==='CANCELADA');
  const documentActionsLocked=busy||!!c.finalizadaEm||c.status==='CANCELADA';
  const customerDocs=documents.filter(doc=>doc.clienteId||doc.vendaId);
  const conciliada=r.status==='CONCILIADA';
@@ -300,8 +302,19 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   </Panel>
 
   <Panel part title="3. Como será feita a distribuição?" aside={(!c.destinacaoExclusiva||c.destinoTipo==="VENDA DIRETA")&&<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Adicionar cliente</button>}>
-   <Field label="Distribuição" value={c.destinoTipo==='GALPÃO'&&c.destinacaoExclusiva?'Galpão de Caldas Novas — 100%':c.destinoTipo==='VENDA DIRETA'?'Venda direta aos clientes':'A definir / conferir'}/>
-   {onSetDestination&&<div className="ow-actions"><button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||!!c.estoqueConsolidado||!!c.ordemMotoristaEnviada||!!c.fretePublicadaId||clients.length>0} onClick={()=>{if(confirm('Destinar 100% desta carga ao Galpão de Caldas Novas, sem clientes?'))onSetDestination(c.id,'GALPÃO').catch(()=>{});}}>Galpão de Caldas Novas — 100%</button><button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||!!c.estoqueConsolidado||!!c.ordemMotoristaEnviada||!!c.fretePublicadaId} onClick={()=>onSetDestination(c.id,'VENDA DIRETA').catch(()=>{})}>Clientes</button></div>}
+   <label>Destino da carga
+    <select value={destination} disabled={busy||destinationLocked||!onSetDestination} onChange={event=>{
+     const next=event.target.value;
+     if(!next||next===destination||destinationLocked||busy||!onSetDestination)return;
+     if(next==='GALPÃO'&&(clients.length>0||!confirm('Destinar 100% desta carga ao Galpão de Caldas Novas, sem clientes?')))return;
+     onSetDestination(c.id,next).catch(()=>{});
+    }}>
+     <option value="" disabled>Selecione o destino</option>
+     <option value="GALPÃO" disabled={clients.length>0&&destination!=='GALPÃO'}>Galpão de Caldas Novas — 100%</option>
+     <option value="VENDA DIRETA">Venda direta aos clientes</option>
+    </select>
+   </label>
+   {destinationLocked&&<small className="ft-hint">{c.estoqueConsolidado?'Destino fixado pela entrada no estoque.':'Destino bloqueado para esta carga.'}</small>}
    {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&<div className="ft-client"><b>Recebimento integral no galpão</b><p><Pill tone={c.estoqueConsolidado?'good':'warn'}>{c.estoqueConsolidado?'Entrada integral registrada no FORTE OP.':'Entrada no estoque pendente'}</Pill></p>{onWarehouseReceipt&&!c.estoqueConsolidado&&<div className="ow-actions"><button type="button" className="ft-primary" disabled={busy} onClick={()=>{if(confirm('Confirma recebimento físico integral de todos os produtos da NF conciliada no galpão?'))onWarehouseReceipt(c.id,true).catch(()=>{});}}>Sim — importar 100%</button><button type="button" className="ft-outline" disabled={busy} onClick={()=>onWarehouseReceipt(c.id,false).catch(()=>{})}>Não — sem entrada</button></div>}{c.recebimentoGalpao?.importar===false&&<small>Importação não confirmada.</small>}</div>}
    {onLinkSale&&!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<div className="ft-client"><label>Vincular venda à OS<select aria-label="Vincular venda à OS" value={saleToLink} onChange={e=>setSaleToLink(e.target.value)}><option value="">Selecione uma venda disponível</option>{availableSales.filter(g=>g.rows.every(v=>!v.cargaId||v.cargaId===c.id)&&!g.rows.some(v=>(c.vendaIds||[]).includes(v.id)||v.cargaId===c.id)).map(g=><option key={g.id} value={g.id}>{g.numero} · {g.cliente}</option>)}</select></label><button type="button" className="ft-outline" disabled={!saleToLink||busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={async()=>{try{await onLinkSale(c.id,saleToLink);setSaleToLink('');}catch{}}}>Vincular venda selecionada</button></div>}
    {clients.length?clients.map(client=><div className="ft-client" key={client.id}>
