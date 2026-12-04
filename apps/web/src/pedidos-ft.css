@@ -60,3 +60,5 @@
 #ft-campo-7 .ow-actions>button:has(.ft-send-icon){display:inline-flex;align-items:center;justify-content:center;gap:.4rem}
 #ft-campo-7 .ow-actions>button>.ft-send-icon{flex-shrink:0;margin-inline-end:0}
 @media(max-width:520px){#ft-campo-7 .ow-actions>button:has(.ft-send-icon){flex-direction:column;gap:.3rem}}
+
+.ft-send-icon::before{content:attr(data-symbol)}
