@@ -6,7 +6,7 @@ import {buildPedidosFTDossier,pendingTypes,dossierPending} from './pedidos-ft-mo
 import {loadReport} from './orders-reports';
 import {assembleInternalPDF,downloadInternalPDF,internalCover,CLIENT_BILLING_ACCEPT,prepareBillingFile} from './pedidos-ft-internal-package.mjs';
 import './pedidos-ft.css';
-import PedidosFTLoadPanel,{LoadCloseConfirmation} from './PedidosFTLoadPanel.jsx';
+import PedidosFTLoadPanel,{LoadCloseConfirmation,OperationIcon} from './PedidosFTLoadPanel.jsx';
 import DriverIntake from './DriverIntake.jsx';
 import {useForteLayer} from './use-forte-navigation.js';
 
@@ -254,7 +254,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  return <section className="ft-app ft-overview" aria-label="PEDIDOS FT">
   <header className="ft-top">
    <FtTitle subtitle="Criação e acompanhamento de pedidos"/>
-   <div className="ft-top-actions"><button type="button" className="ft-primary ft-create-btn" onClick={()=>go('novo-fornecedor')}>Novo pedido ao fornecedor</button><FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
+   <div className="ft-top-actions"><button type="button" className="ft-primary ft-create-btn ft-approve-action" onClick={()=>go('novo-fornecedor')}>Novo pedido ao fornecedor</button><FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
   </header>
   <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · <Pill tone={cargasPendentes?'warn':'good'}>{cargasPendentes?`${cargasPendentes} carga(s) a conferir`:'Sem pendências'}</Pill></summary><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div></details>
   <div className="ft-picker"><label htmlFor="ft-carga">Nossa OS</label><select id="ft-carga" aria-label="Selecionar carga do PEDIDOS FT" value={cargaId} onChange={e=>{setSelection(e.target.value);onSelectCarga?.(e.target.value);}}>{cargas.map(x=>{const linked=(data.comprasFornecedor||[]).find(o=>o.id===x.compraFornecedorId||o.cargaId===x.id);return <option key={x.id} value={x.id}>{linked?.numero||x.numeroOS||'OS não vinculada'}</option>;})}</select>
@@ -262,7 +262,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   </div>
 
   <nav className="ft-step-nav" aria-label="Etapas da OS">
-   {[[1,'Operação da carga'],[5,'Documentos'],[6,'Histórico']].map(([field,label])=><button type="button" className="ft-outline" key={field} onClick={()=>jump(field)}>{label}</button>)}
+   {[[1,'📦','Operação da carga'],[5,'📄','Documentos'],[6,'◷','Histórico']].map(([field,icon,label])=><button type="button" className="ft-outline" key={field} onClick={()=>jump(field)}><OperationIcon symbol={icon}/>{label}</button>)}
   </nav>
   <Panel title="Operação da carga" id="ft-operacao-da-carga">
   <Panel part title="1. Compra, fornecedor e paletes" aside={<button type="button" className="ft-text-button" onClick={()=>go('fornecedor',1)}>Abrir compra</button>}>
@@ -287,10 +287,10 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {order&&order.status!=='CANCELADO'&&onPurchaseActions?.(order)}
   </Panel>
 
-  <Panel part title="2. Motorista e carregamento" aside={<button type="button" className="ft-text-button" onClick={()=>go('ordem',2)}>Abrir ordem</button>}>
+  <Panel part title="2. Motorista e carregamento" aside={<button type="button" className="ft-text-button" onClick={()=>go('ordem',2)}><OperationIcon symbol="🚚"/>Abrir ordem</button>}>
    {!assignedDriverName&&<Field label="Motorista" value="A definir"/>}
    {onChangeDriver&&<DriverChange key={c.id} carga={c} options={driverOptions} onSave={onChangeDriver} busy={busy}/> }
-   {driver&&onLinkVehicle&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>onLinkVehicle(driver.id)}>Vincular motorista e veículo</button>}
+   {driver&&onLinkVehicle&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>onLinkVehicle(driver.id)}><OperationIcon symbol="👤"/>Vincular motorista e veículo</button>}
    {driver&&<DriverIntake key={driver.id} driver={driver}/>}
    {!!displayedPlates.length&&<Field label={savedPlates.length?'Placas':'Placas do cadastro'} value={displayedPlates.join(' / ')}/>}
    {!savedPlates.length&&displayedPlates.length>0&&<p className="ft-hint">Conjunto cadastrado. Confira as placas ao gravar a ordem.</p>}
