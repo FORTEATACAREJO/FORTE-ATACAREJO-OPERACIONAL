@@ -101,6 +101,12 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByLabel('Expedição (origem da carga)',{exact:true}).inputValue(),'Arcos');assert(await page.getByLabel('Expedição (origem da carga)',{exact:true}).evaluate(e=>e.readOnly));
  assert.equal(await page.getByRole('navigation',{name:'Navegação do Pedidos FT'}).count(),1);await page.getByRole('button',{name:/Voltar ao Pedidos FT/}).click();
  await page.getByRole('button',{name:'Novo pedido ao fornecedor',exact:true}).click();
+ assert.equal(await page.getByRole('combobox',{name:'Fornecedor',exact:true}).count(),1);
+ assert.equal(await page.getByRole('combobox',{name:'Fornecedor do pedido',exact:true}).count(),0);
+ assert.equal(await page.getByLabel('Pesquisar unidade compradora',{exact:true}).count(),0);
+ assert.equal(await page.getByLabel('Pesquisar prazo do fornecedor',{exact:true}).count(),0);
+ assert.equal(await page.getByLabel('Número do pedido do fornecedor (opcional)',{exact:true}).count(),1);
+ assert(await page.getByRole('button',{name:'Buscar no Gmail — pedido, NF, XML e boletos',exact:true}).isDisabled());
  await page.evaluate(()=>window.disableDrivers());
  await page.getByText('Nenhum motorista habilitado para pedidos',{exact:true}).waitFor();
  assert.equal(await page.getByRole('combobox',{name:'Motorista, CPF ou placa',exact:true}).locator('option').count(),1);
