@@ -353,8 +353,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
     </details>
     {onReviewInternal&&!/CANCELAD/i.test(c.status||'')&&<details name="ft-envios"><summary>Prévia para Pedro e Juliana</summary>{onReviewInternal(c)}</details>}
     {order&&order.status!=='CANCELADO'&&onCustomerQuote&&<details name="ft-envios"><summary>Orçamento do cliente</summary>{onCustomerQuote(order,d.sales)}</details>}
-    <details name="ft-envios"><summary>Enviar dossiês internos</summary>
-     <InternalSend carga={c} role="JULIANA" onSend={onSendInternalDossier}/>
+    <details name="ft-envios"><summary>Enviar dossiê de fechamento</summary>
      <InternalSend carga={c} role="PEDRO" onSend={onSendInternalDossier}/>
     </details>
    </div>
@@ -370,9 +369,6 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {onAttachClientBoletos&&<BillingAttachment key={c.id+":BILLING-ATTACHMENT"} clients={clients} disabled={documentActionsLocked||attachmentBusy}
     onAttach={(files,vendaId,categoria)=>attachBilling(files,{cargaId:c.id,vendaId,categoria})}/>}
    {attachmentBusy&&<p role="status">Preparando anexos…</p>}{attachmentError&&<p className="ft-alert ft-bad" role="alert">{attachmentError}</p>}{attachmentStatus&&<p className="ft-alert ft-good" role="status">{attachmentStatus}</p>}
-   <details className="ft-subsection" key={c.id+":JULIANA"}><summary>Dossiê de faturamento — Juliana</summary>
-    <InternalPackage d={d} role="JULIANA" readDocument={onReadInternalDocument}/>
-   </details>
    <details className="ft-subsection" key={c.id+":PEDRO"}><summary>Dossiê de fechamento — Pedro</summary>
     <InternalPackage d={d} role="PEDRO" readDocument={onReadInternalDocument}/>
     <button type="button" className="ft-outline" onClick={()=>loadReport(data,c).save((order?.numero||c.numeroOS||'OS-NAO-VINCULADA')+'-DOSSIE.pdf')}>Baixar relatório PDF da carga</button>
