@@ -248,3 +248,84 @@
  background: transparent;
  padding: 0;
 }
+
+.pedidos-ft-page .forte-access[data-mode="login"] {
+ background: radial-gradient(ellipse at 50% 0, #fbe8ec, transparent 53%), #f5f1f3 !important;
+ padding: clamp(14px, 5vw, 38px) !important;
+ text-transform: none;
+}
+
+.pedidos-ft-page .forte-access[data-mode="login"] > section {
+ box-sizing: border-box;
+ width: min(100%, 430px);
+ margin: clamp(0px, 4vh, 28px) auto;
+ padding: clamp(20px, 6vw, 34px) !important;
+ border: 1px solid #e6dfe1 !important;
+ border-radius: 20px !important;
+ box-shadow: 0 16px 45px #2a122013 !important;
+}
+
+.pedidos-ft-page .forte-access[data-mode="login"] h1 {
+ display: flex;
+ align-items: center;
+ gap: 13px;
+ margin: 0 0 22px !important;
+ padding: 0 0 18px !important;
+ border: 0 !important;
+ border-bottom: 1px solid #eee5e8 !important;
+ border-radius: 0 !important;
+ background: transparent !important;
+ color: #301b25 !important;
+ font-size: 23px !important;
+ text-transform: none;
+}
+
+.pedidos-ft-page .forte-access[data-mode="login"] .forte-access-icon {
+ flex: 0 0 auto;
+ width: 54px;
+ height: 54px;
+ margin: 0;
+ border-radius: 12px;
+}
+
+.pedidos-ft-page .forte-access[data-mode="login"] h2 {
+ margin: 0 0 18px;
+ color: #221b23;
+ font-size: 26px;
+ letter-spacing: -.025em;
+ text-transform: none;
+}
+
+.pedidos-ft-page .forte-access[data-mode="login"] form { gap: 14px; }
+.pedidos-ft-page .forte-access[data-mode="login"] label { color: #42353e; font-weight: 600; }
+.pedidos-ft-page .forte-access[data-mode="login"] input { min-height: 48px; border-color: #d1c6cb; }
+.pedidos-ft-page .forte-access[data-mode="login"] :focus-visible { outline-color: #ab1330; }
+
+.pedidos-ft-page .forte-access[data-mode="login"] form button {
+ min-height: 48px;
+ margin-top: 2px;
+ background: #99213b !important;
+ color: #fff !important;
+}
+
+.pedidos-ft-page .forte-access[data-mode="login"] .fa-link {
+ width: auto;
+ padding: 8px;
+ background: transparent !important;
+ color: #86213b !important;
+ font-size: 12px;
+}
+
+.pedidos-ft-page .forte-access[data-mode="login"] .ft-access-help,
+.pedidos-ft-page .forte-access[data-mode="login"] a {
+ color: #61525c;
+ font-size: 13px;
+}
+
+.pedidos-ft-page .forte-access[data-mode="login"] .ft-access-help { border-top: 1px solid #eee5e8; padding-top: 12px; }
+.pedidos-ft-page .forte-access[data-mode="login"] .ft-access-help summary { cursor: pointer; }
+.pedidos-ft-page .forte-access[data-mode="login"] .forte-share-actions button {
+ border: 1px solid #ded3d9 !important;
+ background: #fff !important;
+ color: #51404c !important;
+}
