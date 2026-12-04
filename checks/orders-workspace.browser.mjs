@@ -100,6 +100,14 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByRole('button',{name:'Salvar motorista e condições da carga',exact:true}).count(),1,'a ordem deve abrir vinculada a mesma carga do dossiê');
  assert.equal(await page.getByLabel('Expedição (origem da carga)',{exact:true}).inputValue(),'Arcos');assert(await page.getByLabel('Expedição (origem da carga)',{exact:true}).evaluate(e=>e.readOnly));
  assert.equal(await page.getByRole('navigation',{name:'Navegação do Pedidos FT'}).count(),1);await page.getByRole('button',{name:/Voltar ao Pedidos FT/}).click();
+ await page.getByLabel('Mais opções',{exact:true}).click();
+ await page.getByRole('button',{name:'Todas as cargas',exact:true}).click();
+ const operationTabs=page.getByRole('navigation',{name:'Situação das operações'});
+ await operationTabs.getByRole('button',{name:'Concluídas',exact:true}).click();
+ await page.getByText('Nenhuma carga encontrada.',{exact:true}).waitFor();
+ await operationTabs.getByRole('button',{name:'Pendentes',exact:true}).click();
+ await page.getByRole('button',{name:'Abrir carga OS-000001',exact:true}).waitFor();
+ await page.getByRole('button',{name:'Voltar',exact:true}).click();
  await page.getByRole('button',{name:'Novo pedido ao fornecedor',exact:true}).click();
  assert.equal(await page.getByRole('combobox',{name:'Fornecedor',exact:true}).count(),1);
  assert.equal(await page.getByRole('combobox',{name:'Fornecedor do pedido',exact:true}).count(),0);
