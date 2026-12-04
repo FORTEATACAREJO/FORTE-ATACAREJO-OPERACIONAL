@@ -111,11 +111,12 @@ function InternalPackage({d,role,readDocument}){
  return <div className="ow-actions"><button type="button" className="ft-outline" disabled={busy} onClick={()=>internalCover(d,role).save(name+'-CAPA.pdf')}>Baixar capa — {role==='JULIANA'?'Juliana':'Pedro'}</button><button type="button" className="ft-primary" disabled={busy||!readDocument} onClick={prepare}>{busy?'Montando pacote…':role==='JULIANA'?'Preparar dossiê de faturamento — Juliana':'Baixar dossiê imprimível completo — Pedro'}</button>{status&&<p role="status">{status}</p>}</div>;
 }
 
-function InternalSend({carga,role,onSend}){
- const [sending,setSending]=useState(false),[status,setStatus]=useState('');
- const lock=useRef(false),name=role==='PEDRO'?'Pedro':'Juliana';
- async function send(){if(lock.current)return;lock.current=true;setSending(true);setStatus('Gerando e enviando o PDF pelo WhatsApp Business…');try{const r=await onSend(carga.id,role);setStatus(r.message||'Confira o histórico do envio.');}catch(e){setStatus('Não confirmado: '+e.message);}finally{lock.current=false;setSending(false);}}
- return <div className="ow-actions"><button type="button" className="ft-primary" disabled={sending||!onSend||carga.status==='CANCELADA'} onClick={send}><span className="ft-send-icon" aria-hidden="true" data-symbol={role==='PEDRO'?'👦':'👧'} />{sending?'Enviando…':'Enviar dossiê para '+name+' — WhatsApp'}</button>{status&&<p role="status">{status}</p>}</div>;
+function JointPreview({load,renderPreview}){
+ const [prepared,setPrepared]=useState(false);
+ return <details name="ft-envios" onToggle={event=>{if(event.currentTarget.open)setPrepared(true);}}>
+  <summary>Prévia para Pedro e Juliana</summary>
+  {prepared&&renderPreview(load)}
+ </details>;
 }
 const loadDocumentCategories=['PDF NF','XML NF','BOLETO FORNECEDOR','NF PALLETS','COMPROVANTE FRETE','COMPROVANTE ENTREGA'];
 function LoadAttachment({data,load,disabled,renderInput}){
@@ -177,7 +178,7 @@ function DriverChange({carga,options=[],onSave,onAdjustPallets,busy}){
  </div>}</div>;
 }
 
-export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onSendInternalDossier,onInternalRecipients,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>(data.cargas||[]).filter(x=>x?.id).slice().reverse(),[data.cargas]);
  const [selection,setSelection]=useState(initialCargaId);
  const [loadView,setLoadView]=useState(null);
@@ -351,11 +352,8 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
       {c.ordemRevisadaEm&&onDriverActions?.(c)}
      </>}
     </details>
-    {onReviewInternal&&!/CANCELAD/i.test(c.status||'')&&<details name="ft-envios"><summary>Prévia para Pedro e Juliana</summary>{onReviewInternal(c)}</details>}
+    {onReviewInternal&&!/CANCELAD/i.test(c.status||'')&&<JointPreview load={c} renderPreview={onReviewInternal}/>}
     {order&&order.status!=='CANCELADO'&&onCustomerQuote&&<details name="ft-envios"><summary>Orçamento do cliente</summary>{onCustomerQuote(order,d.sales)}</details>}
-    <details name="ft-envios"><summary>Enviar dossiê de fechamento</summary>
-     <InternalSend carga={c} role="PEDRO" onSend={onSendInternalDossier}/>
-    </details>
    </div>
   </Panel>
 
