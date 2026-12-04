@@ -13,7 +13,7 @@ export function reportPDF(title,sections,{generatedAt=new Date().toISOString(),p
  const total=d.getNumberOfPages();for(let n=1;n<=total;n++){d.setPage(n);d.setFontSize(8);d.setTextColor(85);d.text('Forte Atacarejo • (34) 99920-9335',14,288);d.text(n+' / '+total,190,288,{align:'right'});}
  return d;
 }
-export function purchaseReport(order,driver=false){return purchaseDocument(jsPDF,order,driver);}
+export function purchaseReport(order,driver=false,options){return purchaseDocument(jsPDF,order,driver,options);}
 export function loadReport(data,c){
  const d=buildPedidosFTDossier(data,c.id);
  const f=d?.finance;
