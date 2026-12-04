@@ -272,3 +272,13 @@ test('venda bloqueada aguarda MASTER, que grava limite e venda na mesma operaç�
  assert.equal(approved.solicitacoesCredito[0].status,'APROVADA');
  assert.throws(()=>execute(approved,body),/indisponível/);
 });
+
+test('responsável do pedido vem do perfil autenticado e permanece após edição por outro usuário',()=>{
+ const creator={...p,cpf:'00000000001',whatsapp:'5500000000000'};
+ const created=execute(base(),{...supplier,responsavelPedido:{nome:'Identidade enviada pelo navegador'}},creator).state;
+ const original=created.comprasFornecedor[0];
+ const expected={userId:creator.user_id,nome:creator.nome,cpf:creator.cpf,whatsapp:creator.whatsapp};
+ assert.deepEqual(original.responsavelPedido,expected);
+ const edited=execute(created,{...supplier,action:'SUPPLIER_EDIT',id:original.id,motivo:'Revisão'}, {...p,user_id:'other',nome:'Outro usuário'}).state;
+ assert.deepEqual(edited.comprasFornecedor[0].responsavelPedido,expected);
+});

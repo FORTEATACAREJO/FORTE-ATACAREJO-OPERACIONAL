@@ -272,6 +272,11 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   <Panel title="Operação da carga" id="ft-operacao-da-carga">
   <Panel part title="1. Compra, fornecedor e paletes" aside={<button type="button" className="ft-text-button" onClick={()=>go('fornecedor',1)}>Abrir compra</button>}>
    <Field label="Fornecedor" value={supplier?.nome||c.fornecedor}/>
+   {(order?.responsavelPedido||c.responsavelPedido)&&<>
+    <Field label="Responsável pelo pedido" value={(order?.responsavelPedido||c.responsavelPedido).nome}/>
+    <Field label="CPF do responsável" value={(order?.responsavelPedido||c.responsavelPedido).cpf}/>
+    <Field label="WhatsApp do responsável" value={(order?.responsavelPedido||c.responsavelPedido).whatsapp}/>
+   </>}
    {assignedDriverName&&<Field label="Motorista" value={assignedDriverName}/>}
    <Field label="Pagamento do fornecedor" value={order?.pagamento||c.condicaoFornecedor||'Não registrado'}/>
    <Field label="Vencimentos previstos" value={paymentScheduleText(order||c)||'Não registrados'}/>

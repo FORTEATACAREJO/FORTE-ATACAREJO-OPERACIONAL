@@ -111,7 +111,7 @@ export default function PedidosFTApp({profile,grants}){
     {notice&&<p role="alert" className="ft-warning">{notice}</p>}
     {channels&&<section className="ft-channel-check" role="status"><header><h3>Verificação de e-mail e WhatsApp Business</h3><button type="button" onClick={()=>setChannels(null)}>Fechar</button></header>{channels.error?<p className="ft-warning">{channels.error}</p>:<><p><strong>E-mail Hostinger:</strong> {channels.email?.ready?'✓ Caixa autorizada':'⚠ Verificação pendente'} — {channels.email?.detail}</p><p><strong>WhatsApp Business:</strong> {channels.whatsapp?.connected?'✓ Conexão cadastrada':'⚠ Conexão não confirmada'}</p><p><strong>Pedido ao fornecedor em PDF:</strong> {channels.whatsapp?.fornecedor?.ready?'✓ Modelo aprovado':'⚠ Modelo pendente'} — {channels.whatsapp?.fornecedor?.detail}</p><p><strong>Ordem ao motorista em PDF:</strong> {channels.whatsapp?.motorista?.ready?'✓ Modelo aprovado':'⚠ Modelo pendente'} — {channels.whatsapp?.motorista?.detail}</p><small>Essa conferência não dispara mensagens. O aceite de envio não comprova a entrega ao destinatário.</small></>}</section>}
     {data?<OrdersWorkspace standalone extraActions={extraActions} initialTab="dossie" data={data}
-     currentUser={data.usuarios.find(user=>user.id===data.currentUserId)||profile}
+     currentUser={profile}
      onRefresh={refresh} onCommit={commit} onSaveRegistry={saveRegistry} onManageUsers={openUsers}
      onNavigate={()=>setNotice('Esta operação está disponível no Forte OP.')}
      onBilling={()=>setNotice('As cobranças são emitidas no Forte OP.')}/>:<section className="ft-guard">
