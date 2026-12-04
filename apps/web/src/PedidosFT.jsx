@@ -296,7 +296,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {driver&&onLinkVehicle&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>onLinkVehicle(driver.id)}><OperationIcon symbol="👤"/>Vincular motorista e veículo</button>}
    {driver&&<DriverIntake key={driver.id} driver={driver}/>}
    {!!savedPlates.length&&<Field label="Placas da ordem" value={savedPlates.join(' / ')}/>}
-   {showRegisteredPlates&&<Field label="Placas do cadastro" value={registeredPlates.join(' / ')}/>
+   {showRegisteredPlates&&<Field label="Placas do cadastro" value={registeredPlates.join(' / ')}/>}
    {vehicleOwner&&<Field label="Proprietário" value={vehicleOwner}/>}
    {c.ordemRevisadaEm&&onDriverActions?.(c)}
   </Panel>
