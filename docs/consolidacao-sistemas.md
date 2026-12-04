@@ -4,7 +4,7 @@
 
 | GitHub | Supabase | Destino |
 | --- | --- | --- |
-| FORTE-ATACAREJO-OPERACIONAL | FORTE-ATACAREJO-OPERACIONAL | Base do Forte Gestão, com Forte OP, Pedidos FT, Atende, Frete e IA |
+| FORTE-ATACAREJO-OPERACIONAL | FORTE-ATACAREJO-OPERACIONAL | Base do Forte Gestão, com Forte OP, Pedidos FT, Atende, Frete, IA e o site institucional da Forte Atacarejo |
 | FORTE-MC-6 | FORTE-MC-6 | Incorporar ao Gestão após validar usuários, documentos, tarifas e fluxos da ponte de frete |
 | SISTEMAS-FORTE-TECH | FORTE-IA e setor_fiscal_forte_tech_empresas | Migrar Atende e IA antes de avaliar a retirada do Multiempresarial |
 | FORTE-FISCAL | FORTE-FISCAL | Produto independente, com implantação, credenciais e banco próprios |
@@ -12,6 +12,12 @@
 | Branch homolog/nanapay do Operacional | Persistência própria a provisionar | Extrair para repositório privado do Nana Pay. A homologação atual usa memória |
 
 A exclusão da conta Lovable foi agendada para 07/12/2026. O comprovante do agendamento não confirma a situação da cobrança Pro.
+
+## Site institucional da Forte Atacarejo
+
+Integrar o código do site institucional existente ao repositório do Forte Gestão. Preservar páginas, conteúdo, identidade visual e endereços públicos verificados. Identificar o código-fonte, a hospedagem, o domínio canônico, as rotas e os formulários antes da migração.
+
+O site permanece público e o painel operacional exige autenticação. Eventuais formulários do site passam por uma API com validação e permissões restritas antes de entrar no Forte Atende. Testar navegação, formulários, acessos e redirecionamentos em homologação antes de trocar DNS. Preservar os registros de e-mail do domínio.
 
 ## Inventário Render
 
