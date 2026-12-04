@@ -16,6 +16,21 @@ try{
   });
   await page.goto('https://fixture.invalid/');
   await page.evaluate(async()=>{
+   const client={auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}};
+   const {startAccess}=await import('/access-standard.js');
+   startAccess({client,app:'vendas',title:'Pedidos FT',icon:'/icons/pedidos-ft-192.png',content:document.querySelector('#root')});
+  });
+  const login=page.locator('.forte-access[data-mode=login]');
+  await login.getByRole('heading',{name:'Entrar com CPF'}).waitFor();
+  assert(await login.getByRole('button',{name:'ENTRAR',exact:true}).isVisible());
+  assert(await login.getByRole('button',{name:'ESQUECI MINHA SENHA',exact:true}).isVisible());
+  const layout=await login.evaluate(el=>{
+   const rect=selector=>el.querySelector(selector).getBoundingClientRect();
+   return {left:rect('section').left,right:rect('section').right,submit:rect('form button').bottom,privacy:rect('a[href="/termo-unificado.html"]').top};
+  });
+  assert(layout.left>=0&&layout.right<=width&&layout.privacy>layout.submit);
+  await page.reload();
+  await page.evaluate(async()=>{
    const client={auth:{getSession:async()=>({data:{session:{user:{id:'fixture'}}}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})},functions:{invoke:async(name,{body})=>{
     if(name==='access-invites'&&body.action==='LIST')return {data:{invites:[],can_configure:false}};
     if(name==='access-invites'&&body.action==='CAPABILITIES')return {data:{business_credentials:false}};
