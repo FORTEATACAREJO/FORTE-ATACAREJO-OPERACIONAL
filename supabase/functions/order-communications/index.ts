@@ -4,7 +4,7 @@ import {captureInbox,inboxRowFor,persistInbox} from './inbox-store.mjs';
 import {inboxAction} from './inbox-actions.mjs';
 import {internalLoadPreviewData,internalLoadPreviewDocument,internalPurchaseSnapshot,purchaseDocument} from './order-document.mjs';
 import {readBusiness,requireDocumentTemplate} from './business.mjs';
-import {driverDispatchCheck,recordDriverDispatch} from '../orders-workflow/driver-dispatch.mjs';
+import {driverDispatchCheck,driverOrderSnapshot,recordDriverDispatch} from '../orders-workflow/driver-dispatch.mjs';
 import {supplierDispatchCapacity} from '../orders-workflow/capacity.mjs';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import {jsPDF} from 'npm:jspdf@3.0.2';
@@ -32,7 +32,24 @@ async function verifyDriverVehicleLink(db:any,empresa:string,load:any){
  if(vehicleError||!vehicle||vehicle.ativo===false||normalizePlate(vehicle.placa)!==normalizePlate(load.placas?.[0]))
   throw new Error('A placa do vínculo não confere com a ordem revisada. Confira a carga.');
 }
-function supplierPDF(j:any){return new Uint8Array(purchaseDocument(jsPDF,j.order,j.audience==='MOTORISTA').output('arraybuffer'));}
+async function driverPDFDetails(db:any,empresa:string,state:any,c:any){
+ const order=driverOrderSnapshot(c);
+ const driver=(state.motoristas||[]).find((m:any)=>m.id===c.motoristaId);
+ const vehicleId=c.veiculoId;
+ let pix;
+ if(vehicleId&&c.vinculoFrotaId){
+  await verifyDriverVehicleLink(db,empresa,c);
+  const result=await db.from('fc_veiculo_pix').select('chave_pix').eq('veiculo_id',vehicleId).maybeSingle();
+  if(result.error)throw Error('Não foi possível consultar a chave Pix da ordem.');
+  pix=result.data?.chave_pix;
+ }
+ const d=c.motoristaSnapshot||{};
+ Object.assign(order.motoristaSnapshot,{whatsapp:d.whatsapp||d.telefone||driver?.whatsapp||driver?.telefone,capacidadeMaximaKg:d.capacidadeMaximaKg??driver?.capacidadeMaximaKg});
+ const mode=String(c.modalidadeFrete||'').toUpperCase();
+ const amount=c.freteValor!=null&&c.freteValor!==''&&Number.isFinite(Number(c.freteValor))&&Number(c.freteValor)>=0&&(mode!=='CIF'||Number(c.freteValor)>0)?Number(c.freteValor):null;
+ return {order,freightPayment:{mode,amount,pix}};
+}
+function supplierPDF(j:any){return new Uint8Array(purchaseDocument(jsPDF,j.order,j.audience==='MOTORISTA',{freightPayment:j.driverFreightPayment}).output('arraybuffer'));}
 async function sendJob(j:any,business?:any,template?:string){
  if(j.canal==='EMAIL'&&j.audience==='FORNECEDOR'){
   return await sendSupplierEmailHostinger(env('FORTE_ATENDE_HOSTINGER_MAIL_TOKEN'),j,supplierPDF(j));
@@ -97,6 +114,13 @@ Deno.serve(async req=>{
   const grant=await client.rpc('access_current_module',{p_app:'vendas'});if(grant.error||!grant.data?.allowed)return Response.json({error:'Módulo sem aprovação.'},{status:403,headers:cors});
   const {data:p}=await client.from('fc_perfis').select('*').eq('user_id',user.id).single();if(p)p.perfil=grant.data.role;if(!p?.ativo||p.trocar_senha||p.status_aprovacao!=='APROVADO'||!['MASTER','ADMINISTRADOR','OPERADOR_GERAL','VENDEDOR_INTERNO'].includes(p.perfil)||!['MASTER','ADMINISTRADOR'].includes(p.perfil)&&p.permissoes?.vendas!==true&&p.permissoes?.['carga-direta']!==true&&p.permissoes?.['VENDAS E COMPRAS']?.editar!==true)return Response.json({error:'Sem permissão.'},{status:403,headers:cors});
   const body=await req.json();const gmailTenant=await admin().from('gmail_hub_config').select('empresa_id').eq('id',true).maybeSingle();if(p.empresa_id!==env('WHATSAPP_TENANT_ID')&&p.empresa_id!==gmailTenant.data?.empresa_id)return Response.json({error:'Integração de mensagens ainda não configurada para esta empresa.'},{status:409,headers:cors});
+  if(body.action==='DRIVER_PDF_PREVIEW'){
+   if(p.perfil!=='MASTER')return Response.json({error:'Prévia com Pix restrita ao MASTER.'},{status:403,headers:cors});
+   const db=admin(),row=await rowFor(db,p.empresa_id);
+   const c=(row.estado.cargas||[]).find((x:any)=>x.id===body.cargaId&&!/CANCELAD/i.test(x.status||''));
+   if(!c)throw Error('Ordem indisponível.');
+   return Response.json(await driverPDFDetails(db,p.empresa_id,row.estado,c),{headers:{...cors,'Cache-Control':'no-store'}});
+  }
   if(body.action==='CHANNEL_STATUS')return Response.json(await channelStatus(),{headers:cors});
   if(['INTERNAL_RECIPIENTS_GET','INTERNAL_RECIPIENTS_SAVE'].includes(body.action)){
    if(p.perfil!=='MASTER')return Response.json({error:'Configuração exclusiva do MASTER.'},{status:403,headers:cors});
@@ -230,10 +254,11 @@ Deno.serve(async req=>{
   if(body.jobId&&!ids.length){const known=(initial.estado.comunicacoes||[]).find(j=>j.id===body.jobId);if(!known)throw Error('Envio não localizado nesta empresa.');outcomes.push({id:known.id,state:known.state,reason:known.reason||(['SENDING','UNCERTAIN'].includes(known.state)?'Resultado em processamento ou incerto. Confira antes de reenviar.':''),providerId:known.providerId});}
   for(const id of ids){const row=await rowFor(db,p.empresa_id),j=row.estado.comunicacoes.find((j:any)=>j.id===id);if(!j||!['QUEUED','BLOCKED',...(body.jobId?['FAILED']:[])].includes(j.state))continue;const customer=row.estado.clientes?.find((c:any)=>c.id===j.clienteId);if(j.audience==='CLIENTE'&&!CUSTOMER_AUTOMATIC_MESSAGES_ENABLED){j.state='CANCELLED';j.reason='ENVIOS AUTOMÁTICOS AO CLIENTE DESATIVADOS — USO INTERNO';j.cancelledAt=new Date().toISOString();await persist(db,p.empresa_id,row);outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}if(j.audience==='CLIENTE'&&customer?.whatsappAutorizado!==true){j.state='BLOCKED';j.reason='AUTORIZAÇÃO DO CLIENTE PENDENTE';await persist(db,p.empresa_id,row);blocked++;continue;}
    if(j.audience==='FORNECEDOR'){try{supplierDispatchCapacity(row.estado,j);}catch(e){j.state='BLOCKED';j.reason='CAPACIDADE: '+e.message;await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}}
-   if(j.audience==='MOTORISTA'){try{driverDispatchCheck(row.estado,j);await verifyDriverVehicleLink(db,p.empresa_id,(row.estado.cargas||[]).find((c:any)=>c.id===j.cargaId));}catch(e){j.state='BLOCKED';j.reason=e.message;await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}}
+   let driverPDF;
+   if(j.audience==='MOTORISTA'){try{const c=driverDispatchCheck(row.estado,j);await verifyDriverVehicleLink(db,p.empresa_id,c);driverPDF=await driverPDFDetails(db,p.empresa_id,row.estado,c);}catch(e){j.state='BLOCKED';j.reason=e.message;await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}}
    const permittedTenant=j.canal==='EMAIL'&&j.audience==='FORNECEDOR'?p.empresa_id===gmailTenant.data?.empresa_id:(p.empresa_id===env('WHATSAPP_TENANT_ID')||p.empresa_id===gmailTenant.data?.empresa_id);const configured=permittedTenant&&(j.canal==='EMAIL'?j.audience==='FORNECEDOR'?Boolean(env('FORTE_ATENDE_HOSTINGER_MAIL_TOKEN')):env('RESEND_API_KEY')&&env('ORDERS_EMAIL_FROM'):(await getBusiness()).token&&(await getBusiness()).phone);if(!configured){j.state='BLOCKED';j.reason='INTEGRAÇÃO NÃO CONFIGURADA';await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}
    let template;if(j.canal==='WHATSAPP'&&['FORNECEDOR','MOTORISTA'].includes(j.audience)){try{template=await requireDocumentTemplate(await getBusiness(),j.kind,env);}catch(e){j.state='BLOCKED';j.reason=e.message;await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}}
-   j.state='SENDING';j.attemptAt=new Date().toISOString();await persist(db,p.empresa_id,row);let providerId='',failure='',uncertain=false;try{providerId=await sendJob(j,business,template);}catch(e){failure=e.message;uncertain=e.uncertain===true||j.canal==='EMAIL';}
+   j.state='SENDING';j.attemptAt=new Date().toISOString();await persist(db,p.empresa_id,row);let providerId='',failure='',uncertain=false;try{providerId=await sendJob(driverPDF?{...j,order:driverPDF.order,driverFreightPayment:driverPDF.freightPayment}:j,business,template);}catch(e){failure=e.message;uncertain=e.uncertain===true||j.canal==='EMAIL';}
    // Claim before contacting the provider; a timeout or interrupted invocation is never retried automatically.
    for(let attempt=0;attempt<3;attempt++){const latest=await rowFor(db,p.empresa_id),current=latest.estado.comunicacoes.find((x:any)=>x.id===id);if(!current||current.state!=='SENDING')break;current.state=providerId?'SENT':uncertain?'UNCERTAIN':'FAILED';current.providerId=providerId;current.reason=failure;current.sentAt=providerId?new Date().toISOString():null;if(providerId&&current.audience==='FORNECEDOR'){const o=latest.estado.comprasFornecedor.find((x:any)=>x.id===current.compraFornecedorId);if(o){o.status='AGUARDANDO RETORNO DO FORNECEDOR';o.envioAceitoEm=current.sentAt;}}
     if(providerId&&current.audience==='MOTORISTA'){try{recordDriverDispatch(latest.estado,current,current.sentAt);}catch{current.reason='Meta aceitou o envio, mas a carga mudou. Confira o histórico antes de continuar.';}}

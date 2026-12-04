@@ -270,7 +270,12 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  function reviewedDriver(c,edit){
   const snapshot=driverOrderSnapshot(c);
   return <ReviewedPDFSend key={JSON.stringify([snapshot,c.ordemRevisadaEm])} previewLabel="Prévia da ordem de carregamento"
-   sendLabel="Enviar PDF ao motorista" makePDF={()=>purchaseReport(snapshot,true)} busy={busy}
+   sendLabel="Enviar PDF ao motorista" makePDF={async()=>{
+    if(!supabase)return purchaseReport(snapshot,true);
+    const {data:preview,error}=await supabase.functions.invoke('order-communications',{body:{action:'DRIVER_PDF_PREVIEW',cargaId:c.id}});
+    if(error||!preview?.order)throw Error(preview?.error||error?.message||'Prévia da ordem indisponível.');
+    return purchaseReport(preview.order,true,{freightPayment:preview.freightPayment});
+   }} busy={busy}
    blocked={!c.ordemRevisadaEm||!c.numeroPedidoFornecedor?'Prepare e grave a ordem antes de enviar.':''}
    edit={!c.ordemRevisadaEm&&edit} onSend={()=>sendBusiness(c,true)}/>;
  }
