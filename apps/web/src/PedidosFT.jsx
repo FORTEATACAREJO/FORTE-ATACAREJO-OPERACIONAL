@@ -287,7 +287,6 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <button type="button" className="ft-outline" onClick={()=>go('ordem',1)}>Ajustar quantidade de paletes</button>
    {needsPalletAttention&&!pallets.needsRelease&&<p className="ft-warning" role="status">Revise a preferência de paletes no cadastro do fornecedor e confira esta carga.</p>}
    </div>
-   {order&&order.status!=='CANCELADO'&&onPurchaseActions?.(order)}
   </Panel>
 
   <Panel part title="2. Motorista e carregamento" aside={<button type="button" className="ft-text-button" onClick={()=>go('ordem',2)}><OperationIcon symbol="🚚"/>Abrir ordem</button>}>
@@ -298,7 +297,6 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {!!savedPlates.length&&<Field label="Placas da ordem" value={savedPlates.join(' / ')}/>}
    {showRegisteredPlates&&<Field label="Placas do cadastro" value={registeredPlates.join(' / ')}/>}
    {vehicleOwner&&<Field label="Proprietário" value={vehicleOwner}/>}
-   {c.ordemRevisadaEm&&onDriverActions?.(c)}
   </Panel>
 
   <Panel part title="3. Distribuição" showTitle={false} aside={(!c.destinacaoExclusiva||c.destinoTipo==="VENDA DIRETA")&&<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Adicionar cliente</button>}>
@@ -340,6 +338,17 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
 
   </Panel>
 
+  <Panel title="Envios da carga" id="ft-campo-7">
+   {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<div className="ft-subsection"><h4>Pedido ao fornecedor</h4>{onPurchaseActions(order)}</div>}
+   <div className="ft-subsection"><h4>Ordem de carregamento</h4>
+    {c.ordemRevisadaEm?onDriverActions?.(c):<button type="button" className="ft-outline" onClick={()=>go('ordem',7)}>Conferir ordem para envio</button>}
+   </div>
+   <details className="ft-subsection" key={c.id+":DOSSIER-SEND"}><summary>Enviar dossiês internos</summary>
+    <InternalSend carga={c} role="JULIANA" onSend={onSendInternalDossier}/>
+    <InternalSend carga={c} role="PEDRO" onSend={onSendInternalDossier}/>
+   </details>
+  </Panel>
+
   <Panel title="5. Documentos da carga">
    {onSyncSupplierDocs&&<button type="button" className="ft-outline ft-warning-action" disabled={syncBusy||documentActionsLocked} onClick={()=>syncDocs(c.id)}>Importar documentos do Gmail</button>}
    {syncStatus&&<p role="status">{syncStatus}</p>}
@@ -352,11 +361,9 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {attachmentBusy&&<p role="status">Preparando anexos…</p>}{attachmentError&&<p className="ft-alert ft-bad" role="alert">{attachmentError}</p>}{attachmentStatus&&<p className="ft-alert ft-good" role="status">{attachmentStatus}</p>}
    <details className="ft-subsection" key={c.id+":JULIANA"}><summary>Dossiê de faturamento — Juliana</summary>
     <InternalPackage d={d} role="JULIANA" readDocument={onReadInternalDocument}/>
-    <InternalSend carga={c} role="JULIANA" onSend={onSendInternalDossier}/>
    </details>
    <details className="ft-subsection" key={c.id+":PEDRO"}><summary>Dossiê de fechamento — Pedro</summary>
     <InternalPackage d={d} role="PEDRO" readDocument={onReadInternalDocument}/>
-    <InternalSend carga={c} role="PEDRO" onSend={onSendInternalDossier}/>
     <button type="button" className="ft-outline" onClick={()=>loadReport(data,c).save((order?.numero||c.numeroOS||'OS-NAO-VINCULADA')+'-DOSSIE.pdf')}>Baixar relatório PDF da carga</button>
    </details>
    <LoadCloseConfirmation key={c.id} load={c} onClose={onFinalize} busy={busy}/>
