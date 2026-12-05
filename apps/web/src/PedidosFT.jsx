@@ -230,13 +230,20 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  if(loadView==='destinatarios'&&onInternalRecipients)return <InternalRecipientsSettings invoke={onInternalRecipients} onBack={()=>setLoadView(null)}/>;
  const go=(target,field=0)=>onGo?.(target,d?.carga?.id||'',field);
  const agentButton=<button type="button" className="ft-outline" onClick={()=>setLoadView('agente-master')}>Pedido com Agente Master</button>;
- if(loadView==='agente-master')return <section className="ft-app" aria-label="Pedidos com Agente Master">
-  <header className="ft-top">
-   <FtTitle subtitle="Pedidos com Agente Master"/>
-   <button type="button" className="ft-outline" onClick={()=>setLoadView(null)}>Voltar</button>
-  </header>
-  <PedidosFTAgentEntry draftKey={currentUser?.user_id?'forte-agente-rascunho:'+(currentUser.empresa_id||'')+':'+currentUser.user_id:undefined} onContinuePurchase={onContinueAgentPurchase} data={data} fleetLinks={fleetLinks} fleetVehicles={fleetVehicles} busy={busy}/>
- </section>;
+ const startManual=()=>onContinueAgentPurchase?setLoadView('pedido-manual'):go('novo-fornecedor');
+ if(loadView==='agente-master'||loadView==='pedido-manual'){
+  const manual=loadView==='pedido-manual';
+  const title=manual?'Pedido manual ao fornecedor':'Pedidos com Agente Master';
+  return <section className="ft-app" aria-label={title}>
+   <header className="ft-top">
+    <FtTitle subtitle={title}/>
+    <button type="button" className="ft-outline" onClick={()=>setLoadView(null)}>Voltar</button>
+   </header>
+   <PedidosFTAgentEntry manual={manual} draftKey={currentUser?.user_id?'forte-agente-rascunho:'+(currentUser.empresa_id||'')+':'+currentUser.user_id:undefined}
+    onContinuePurchase={onContinueAgentPurchase} data={data} fleetLinks={fleetLinks} fleetVehicles={fleetVehicles} busy={busy}/>
+   {manual&&<button type="button" className="ft-outline" onClick={()=>go('novo-fornecedor')}>Abrir formulário completo</button>}
+  </section>;
+ }
  if(loadView)return <section className="ft-app" aria-label="PEDIDOS FT">
   <header className="ft-top">
    <FtTitle heading={loadHeading} subtitle={loadView==='relatorios'?'Relatórios':'Todas as cargas'}/>
@@ -250,7 +257,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    setLoadView(null);
   }}/>
  </section>;
- if(!d)return <section className="ft-app" aria-label="PEDIDOS FT"><header className="ft-top"><FtTitle subtitle="Criação e acompanhamento de pedidos"/><FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={setLoadView}/></header><Panel title="Nenhuma carga localizada"><p>Cadastre um pedido ao fornecedor para iniciar o primeiro dossiê.</p><button type="button" className="ft-primary" onClick={()=>go('novo-fornecedor')}>Criar pedido ao fornecedor</button>{agentButton}</Panel></section>;
+ if(!d)return <section className="ft-app" aria-label="PEDIDOS FT"><header className="ft-top"><FtTitle subtitle="Criação e acompanhamento de pedidos"/><FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={setLoadView}/></header><Panel title="Nenhuma carga localizada"><p>Cadastre um pedido ao fornecedor para iniciar o primeiro dossiê.</p><button type="button" className="ft-primary" onClick={startManual}>Criar pedido ao fornecedor</button>{agentButton}</Panel></section>;
  const {carga:c,order,supplier,driver,clients,reconciliation:r,finance,pallets,documents,items,timeline}=d;
  const savedPlates=(c?.placas||[]).filter(Boolean);
  const currentLink=fleetLinks.find(link=>link.fim_em==null&&link.motorista_operacional_id===(c?.motoristaId||driver?.id));
@@ -274,7 +281,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  return <section className="ft-app ft-overview" aria-label="PEDIDOS FT">
   <header className="ft-top">
    <FtTitle subtitle="Criação e acompanhamento de pedidos"/>
-   <div className="ft-top-actions"><button type="button" className="ft-primary ft-create-btn ft-approve-action" onClick={()=>go('novo-fornecedor')}>Novo pedido ao fornecedor</button><FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
+   <div className="ft-top-actions"><button type="button" className="ft-primary ft-create-btn ft-approve-action" onClick={startManual}>Novo pedido ao fornecedor</button><FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
    {agentButton}
   </header>
   <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · <Pill tone={cargasPendentes?'warn':'good'}>{cargasPendentes?`${cargasPendentes} carga(s) a conferir`:'Sem pendências'}</Pill></summary><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div></details>
