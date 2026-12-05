@@ -18,7 +18,7 @@ const isCiplan=s=>/CIPLAN/i.test(String(s?.nome||s?.id||''));
 export function transportPreview(freight,ciplan,transport){
  return freight==='FOB'&&!ciplan?{motorista:transport.motorista,placas:[...transport.placas],provisorio:transport.provisorio}:{};
 }
-export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles=[],busy=false}){
+export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles=[],busy=false,onContinuePurchase}){
  const [driverQuery,setDriverQuery]=useState('');
  const [open,setOpen]=useState(true),[form,setForm]=useState(initial),[review,setReview]=useState(null),[approved,setApproved]=useState(false);
  const suppliers=(data.fornecedores||[]).filter(s=>s.id&&s.ativo!==false);
@@ -63,7 +63,7 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
  }
  return <section className="ft-card" aria-label="Agente Master — compras">
   <div className="ft-card-heading"><h3>AGENTE MASTER — PEDIDO AO FORNECEDOR</h3><button type="button" className={open?'ft-outline':'ft-primary'} disabled={busy} aria-expanded={open} onClick={()=>open?close():setOpen(true)}>{open?'Recolher formulário':'Abrir formulário do agente'}</button></div>
-  <p className="ft-hint">Homologação. Preencha o pedido, gere a prévia e simule a aprovação. O envio ao fornecedor e a criação da OS ainda não estão habilitados.</p>
+  <p className="ft-hint">Confira a prévia e continue para gravar o pedido. O envio é confirmado na OS.</p>
   {open&&<div>
    <label>Fornecedor<select aria-label="Fornecedor" value={form.supplier} disabled={!!review} onChange={e=>{const id=e.target.value;update({supplier:id,items:[],origin:'',term:''});}}><option value="">Selecione</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select></label>
    <label>Comprador<select aria-label="Comprador" value="FORTE ATACAREJO LTDA" disabled={!!review} onChange={()=>{}}><option>FORTE ATACAREJO LTDA</option></select></label>
@@ -91,13 +91,18 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
    <p className="ft-hint">{ciplan||freight==='CIF'?'Motorista e placas exclusivos do registro interno.':transport.provisorio?'FOB: dados provisórios; substituir após contratação e somente usar se o fornecedor aceitar.':'FOB: dados do transporte seguem na prévia externa.'}</p>
    {!review&&<><ul>{errors.map(e=><li key={e}>{e}</li>)}</ul><button type="button" className="ft-primary" disabled={busy||!!errors.length} onClick={prepare}>Gerar prévia do pedido</button></>}
    {review&&<section aria-label="Prévia exata do pedido ao fornecedor" className="ft-client">
-    <h4>Prévia ao fornecedor — simulação</h4>
+    <h4>Prévia do pedido ao fornecedor</h4>
     {Object.entries({Fornecedor:review.external.fornecedor,Comprador:review.external.comprador,CNPJ:review.external.cnpj,'Código do cliente':review.external.codigo,Data:review.external.data.split('-').reverse().join('/'),Pagamento:review.external.pagamento,Vencimentos:paymentScheduleText({vencimentosPagamento:review.external.vencimentos}),Expedição:review.external.expedicao,Frete:review.external.frete}).map(([label,value])=><div className="ft-line" key={label}><span>{label}</span><b>{value}</b></div>)}
     {review.external.produtos.map(p=><div className="ft-line" key={p.id}><span>{p.produto} — {p.pesoKg} kg</span><b>{fmt(p.qtd)} sacos · {fmt(p.qtd/p.pallet)} palete(s)</b></div>)}
     <p><b>{fmt(review.external.totalSacos)} sacos · {fmt(review.external.pesoTotalKg)} kg</b></p>
     {review.external.motorista&&<><p>Motorista: {review.external.motorista}</p><p>Placas: {review.external.placas.join(' / ')}</p>{review.external.provisorio&&<p className="ft-warning">Dados provisórios — substituir antes da expedição; uso condicionado ao aceite do fornecedor.</p>}</>}
     <h4>Registro interno — não transmitido</h4><p>{review.internal.motorista} · {review.internal.placas.join(' / ')}</p>
-    {!approved?<><p>Autoriza o envio simulado desta versão?</p><button type="button" className="ft-primary" onClick={()=>setApproved(true)}>APROVADO — SIMULAR ENVIO</button></>:<p role="status">Aprovação simulada. Nenhum dado transmitido ao fornecedor.</p>}
+    {onContinuePurchase?<button type="button" className="ft-primary" disabled={busy} onClick={()=>onContinuePurchase({
+     fornecedorId:form.supplier,unidadeId:form.unit,pagamento:review.external.pagamento,origem:review.external.expedicao,
+     modalidadeFrete:review.external.frete,motoristaId:review.internal.provisorio?'':form.driver,
+     itens:review.external.produtos.map(item=>({produtoId:item.id,qtd:item.qtd}))
+    })}>Continuar para gravar a OS</button>:
+    !approved?<button type="button" className="ft-primary" onClick={()=>setApproved(true)}>Simular aprovação</button>:<p role="status">Aprovação simulada.</p>}
     <button type="button" className="ft-outline" onClick={()=>{setReview(null);setApproved(false);}}>Corrigir pedido</button>
     <button type="button" className="ft-outline" onClick={()=>{setForm(initial());setDriverQuery('');setReview(null);setApproved(false);}}>Cancelar pedido</button>
    </section>}
