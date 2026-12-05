@@ -300,6 +300,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   </header>
   <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · <Pill tone={cargasPendentes?'warn':'good'}>{cargasPendentes?`${cargasPendentes} carga(s) a conferir`:'Sem pendências'}</Pill></summary><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div></details>
   <div className="ft-picker"><label htmlFor="ft-carga">Nossa OS</label><select id="ft-carga" aria-label="Selecionar carga do PEDIDOS FT" value={cargaId} onChange={e=>{setSelection(e.target.value);onSelectCarga?.(e.target.value);}}>{cargas.map(x=>{const linked=(data.comprasFornecedor||[]).find(o=>o.id===x.compraFornecedorId||o.cargaId===x.id);return <option key={x.id} value={x.id}>{linked?.numero||x.numeroOS||'OS não vinculada'}</option>;})}</select>
+   {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<section className="ft-subsection" aria-label="Pedido ao fornecedor" key={'supplier-send-'+c.id}><h3>Pedido ao fornecedor</h3><div className="ft-send-list">{onPurchaseActions(order)}</div></section>}
    <SupplierOrderNumber key={c.id} supplier={supplier} order={order} onRefreshConfirmation={onRefreshConfirmation} value={c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor} canConfirm={!!order?.id&&!!onConfirmSupplierOrder&&!c.finalizadaEm&&c.status!=='CANCELADA'&&order.status!=='CANCELADO'} busy={busy} onConfirm={(numero,evidencia)=>onConfirmSupplierOrder(order.id,numero,evidencia)} onSearch={onSearchSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchSupplierOrder(order.id):undefined} onLink={onLinkSupplierOrder?messageId=>onLinkSupplierOrder(order.id,messageId):undefined} onUnlink={onUnlinkSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')&&!c.finalizadaEm&&!c.fretePublicadaId&&!c.ordemEnviadaEm?(numero,motivo)=>onUnlinkSupplierOrder(order?.id,c.id,numero,motivo):undefined}/>
   </div>
 
@@ -386,7 +387,6 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
 
   <Panel title="Envios da carga" id="ft-campo-7">
    <div className="ft-send-list" key={c.id}>
-    {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<details name="ft-envios"><summary>Pedido ao fornecedor</summary>{onPurchaseActions(order)}</details>}
     <details name="ft-envios"><summary>Ordem de carregamento</summary>
      {onReviewDriver?onReviewDriver(c,<button type="button" className="ft-outline" onClick={()=>go('ordem',7)}>Preparar ordem</button>):<>
       <button type="button" className="ft-outline" onClick={()=>go('ordem',7)}>{c.ordemRevisadaEm?'Abrir ordem':'Conferir ordem para envio'}</button>
