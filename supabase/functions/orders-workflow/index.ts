@@ -149,9 +149,11 @@ Deno.serve(async(req)=>{
   if(b.action==='PAYMENT_SYNC')return Response.json({ok:true,...await distributeReceipt(b.cargaId,b.documentoId)},{headers:cors});
   // Escolher o motorista recupera o veículo vinculado, que permanece até
   // desvinculação manual; consultar novamente ao gravar evita placa obsoleta.
-  const driverId=String(b.motoristaId||'').trim();
+  const sendingSupplier=b.action==='SUPPLIER_SEND';
+  const supplierOrder=sendingSupplier?(row.estado.comprasFornecedor||[]).find(o=>o.id===b.id):null;
+  const driverId=String(sendingSupplier?supplierOrder?.motoristaId||'':b.motoristaId||'').trim();
   const activeActions=new Set(['SUPPLIER_CREATE','SUPPLIER_EDIT','SUPPLIER_SAVE','LOAD_ASSIGN','LOADING_SAVE','LOAD_SHIPMENT']);
-  if(driverId&&activeActions.has(b.action)&&!(row.estado.workflowEvents||[]).some((e:any)=>e.requestId===b.requestId)){
+  if(driverId&&(sendingSupplier||activeActions.has(b.action))&&!(row.estado.workflowEvents||[]).some((e:any)=>e.requestId===b.requestId)){
    const {data:association,error:linkError}=await stateClient.from('fc_frota_vinculos')
     .select('id,veiculo_id').eq('empresa_id',p.empresa_id)
     .eq('motorista_operacional_id',driverId).is('fim_em',null).maybeSingle();
@@ -161,14 +163,14 @@ Deno.serve(async(req)=>{
      .select('id,placa,capacidade_kg,ativo,transportadora_nome,transportadora_cnpj')
      .eq('empresa_id',p.empresa_id).eq('id',association.veiculo_id).single();
     if(vehicleError||!vehicle||vehicle.ativo===false)throw new Error('O veículo vinculado não está disponível. Revise o cadastro.');
-    if(b.veiculoId&&String(b.veiculoId)!==String(vehicle.id))
+    if(sendingSupplier?(String(supplierOrder.veiculoId)!==String(vehicle.id)||String(supplierOrder.vinculoFrotaId)!==String(association.id)):b.veiculoId&&String(b.veiculoId)!==String(vehicle.id))
      throw new Error('O vínculo deste motorista mudou. Atualize a tela antes de gravar.');
     b.internalFleetVehicle={
      motoristaId:driverId,id:vehicle.id,vinculoId:association.id,placa:vehicle.placa,
      capacidade_kg:vehicle.capacidade_kg,transportadora_nome:vehicle.transportadora_nome,
      transportadora_cnpj:vehicle.transportadora_cnpj
     };
-   }else if(b.veiculoId){
+   }else if(b.veiculoId||supplierOrder?.vinculoFrotaId){
     throw new Error('O vínculo do motorista com o veículo foi encerrado. Atualize a tela e selecione novamente.');
    }
   }
