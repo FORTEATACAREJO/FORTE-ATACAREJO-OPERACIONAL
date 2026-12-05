@@ -161,3 +161,15 @@
 .pedidos-ft-page .ft-admin-dialog .forte-invite-actions{position:static!important;display:flex!important;flex-wrap:wrap!important;gap:8px!important;padding:4px 0!important}
 .pedidos-ft-page .ft-admin-dialog .forte-invite-actions button{flex:1 1 140px!important}
 @media(max-width:600px){.pedidos-ft-page .pedidos-ft-standalone .ft-admin-tools dialog.ft-admin-dialog[open]:not([hidden]){padding:12px!important;max-height:calc(100dvh - 24px)!important;border-radius:12px!important}.pedidos-ft-page .ft-admin-dialog .ft-admin-modal-header{top:-12px}}
+
+/* Ficha compacta: cabeçalho legível e blocos de edição sem rolagem desnecessária. */
+.pedidos-ft-page .ft-quick-modal>header{background:#fff!important;color:#19283b!important;border-bottom:1px solid #e1e6eb;padding:0 0 12px!important;position:sticky;top:0;z-index:2;flex-wrap:wrap}
+.pedidos-ft-page .ft-quick-modal>header h2{color:#19283b!important}
+.pedidos-ft-page .ft-quick-modal>header p{color:#4b5563!important;font-size:13px}
+.ft-quick-modal .ft-customer-fieldset{border:0;padding:0;margin:0;min-width:0}
+.ft-quick-modal .ft-customer-lookup{background:#f3f6fa;border:1px solid #dbe3ec;border-radius:10px;padding:12px;margin-bottom:14px}
+.ft-quick-modal .ft-consult{background:#175ac6!important;color:#fff!important}
+.ft-quick-modal .ft-registry-save{background:#17643b!important;color:#fff!important}
+.ft-quick-modal .ft-customer-section{border:1px solid #dce3eb;border-radius:10px;margin:0 0 10px;padding:0 12px}
+.ft-quick-modal .ft-customer-section>summary{cursor:pointer;font-weight:700;padding:12px 0;color:#19283b}
+.ft-quick-modal .ft-customer-section .ft-quick-grid{margin-top:8px}
