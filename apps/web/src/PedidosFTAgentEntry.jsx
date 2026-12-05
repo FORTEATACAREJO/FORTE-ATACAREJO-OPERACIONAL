@@ -9,7 +9,6 @@ import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
 const fmt=n=>Number(n).toLocaleString('pt-BR');
 const ficticio={motorista:'FICTÍCIO',placas:['ABC1234'],provisorio:true};
 const initial=()=>({supplier:'',unit:'',date:paymentBaseDate(new Date()),term:'',origin:'',driver:'FICTICIO',items:[]});
-const qtyOptions=Array.from({length:2000},(_,i)=>i+1);
 const isCiplan=s=>/CIPLAN/i.test(String(s?.nome||s?.id||''));
 export function transportPreview(freight,ciplan,transport){
  return freight==='FOB'&&!ciplan?{motorista:transport.motorista,placas:[...transport.placas],provisorio:transport.provisorio}:{};
@@ -36,7 +35,7 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
  const errors=[];
  if(!supplier||!unit||!code)errors.push('Selecione fornecedor, CNPJ e código cadastrado.');
  if(!freight||!origins.some(o=>o.nome===form.origin)||!terms.includes(form.term)||!schedule.vencimentosPagamento.length)errors.push('Confira frete, expedição, data e pagamento.');
- if(!lines.length||lines.some(l=>!l.produto||!Number.isInteger(l.qtd)||l.qtd<=0||l.pesoKg<=0))errors.push('Selecione produtos, quantidades e pesos cadastrados.');
+ if(!lines.length||lines.some(l=>!l.produto||!Number.isInteger(l.qtd)||l.qtd<=0||l.qtd>2000||l.pesoKg<=0))errors.push('Selecione os produtos e informe de 1 a 2.000 sacos por item.');
  if(!transport.motorista||!transport.placas[0])errors.push('Selecione motorista com veículo vinculado ou FICTÍCIO.');
  const update=patch=>{setForm(f=>({...f,...patch}));setReview(null);setApproved(false);};
  const close=()=>{setOpen(false);setReview(null);setApproved(false);};
@@ -59,7 +58,7 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
    <label>Expedição<select aria-label="Expedição" value={form.origin} disabled={!!review} onChange={e=>update({origin:e.target.value})}><option value="">Selecione</option>{origins.map(o=><option key={o.nome} value={o.nome}>{o.nome}</option>)}</select></label>
    <label>Frete<select aria-label="Frete" value={freight} disabled={!!review} onChange={()=>{}}><option value={freight}>{freight||'A confirmar no cadastro'}</option></select></label>
    <h4>Produtos comprados</h4>
-   {form.items.map((i,index)=><div className="ft-client" key={index}><label>Produto {index+1}<select aria-label={'Produto '+(index+1)} value={i.id} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,id:e.target.value}:x)})}><option value="">Selecione</option>{products.filter(p=>p.id===i.id||!form.items.some(x=>x.id===p.id)).map(p=><option key={p.id} value={p.id}>{p.nome} — {p.pesoKg} kg</option>)}</select></label><label>Quantidade (sacos)<select aria-label={'Quantidade (sacos) '+(index+1)} value={i.qtd} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,qtd:Number(e.target.value)}:x)})}>{qtyOptions.map(q=><option key={q} value={q}>{fmt(q)}</option>)}</select></label><button type="button" className="ft-outline" disabled={!!review} onClick={()=>update({items:form.items.filter((_,j)=>j!==index)})}>Excluir produto</button></div>)}
+   {form.items.map((i,index)=><div className="ft-client" key={index}><label>Produto {index+1}<select aria-label={'Produto '+(index+1)} value={i.id} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,id:e.target.value}:x)})}><option value="">Selecione</option>{products.filter(p=>p.id===i.id||!form.items.some(x=>x.id===p.id)).map(p=><option key={p.id} value={p.id}>{p.nome} — {p.pesoKg} kg</option>)}</select></label><label>Quantidade (sacos)<input type="number" inputMode="numeric" min="1" max="2000" step="1" aria-label={'Quantidade (sacos) '+(index+1)} value={i.qtd} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,qtd:e.target.value}:x)})}/></label><button type="button" className="ft-outline" disabled={!!review} onClick={()=>update({items:form.items.filter((_,j)=>j!==index)})}>Excluir produto</button></div>)}
    <button type="button" className="ft-outline" disabled={!!review||form.items.length>=products.length} onClick={()=>update({items:[...form.items,{id:'',qtd:100}]})}>+ Incluir produto</button>
    <p><strong>{fmt(total)} sacos · {fmt(weight)} kg</strong></p>
    <h4>Motorista e veículo</h4>
