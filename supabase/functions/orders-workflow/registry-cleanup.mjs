@@ -18,12 +18,13 @@ function registryStore(s){return s.saneamentoCadastros||{consultas:{},historico:
 const clientFields=['razaoSocial','nomeFantasia','cep','logradouro','numero','complemento','bairro','cidade','uf','situacaoCadastral','dataAbertura','atividadePrincipal','inscricaoEstadual'];
 export function propose(record,kind,result){
  const d=result?.dados||{},patch={},conflicts=[];
+ if(record.uf&&d.uf&&String(record.uf).toUpperCase()!==String(d.uf).toUpperCase())conflicts.push('uf');
  const keys=kind==='clientes'?clientFields:['razaoSocial','inscricaoEstadual'];
  for(const k of keys){
   if(blank(d[k]))continue;
   // State registration is never inferred for a different or unknown UF.
   if(k==='inscricaoEstadual'&&((record.uf&&record.uf!==d.uf)||!d.uf||result.iePendente))continue;
-  if(blank(record[k]))patch[k]=d[k];else if(String(record[k]).trim().toUpperCase()!==String(d[k]).trim().toUpperCase())conflicts.push(k);
+  if(blank(record[k]))patch[k]=d[k];else if(String(record[k]).trim().toUpperCase()!==String(d[k]).trim().toUpperCase())if(!conflicts.includes(k))conflicts.push(k);
  }
  if(kind==='clientes'&&result.simples&&blank(record.optanteSimples))patch.optanteSimples=result.simples;
  // Existing business contacts, legal name used for sales, credit and prices are not overwritten.
