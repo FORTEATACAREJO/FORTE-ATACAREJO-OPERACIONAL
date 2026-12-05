@@ -5,11 +5,11 @@ const root=new URL('../apps/web/src/',import.meta.url);
 const directory=readFileSync(new URL('DriverDirectory.jsx',root),'utf8');
 const fleet=readFileSync(new URL('FleetLinkManager.jsx',root),'utf8');
 
-test('apenas dois cadastros visíveis, motorista e veículo',()=>{
- assert.match(directory,/\['motoristas','Motoristas'\],\['veiculos','Veículos'\]/);
+test('ficha do motorista abre os veículos vinculados na mesma tela',()=>{
+ assert.match(directory,/view==='motoristas'/);
  assert.doesNotMatch(directory,/\['cadastros','Veículos e transportadoras'\]/);
  assert.doesNotMatch(directory,/\['vinculos','Vincular \/ desvincular'\]/);
- assert.match(directory,/view==='veiculos'&&<FleetLinkManager/);
+ assert.match(directory,/vehicleEditorId===m\.id&&<FleetLinkManager[^>]*initialDriverId=\{m\.id\} compact/);
 });
 test('transportadora fica na mesma ficha do veículo e pode ser editada',()=>{
  assert.match(fleet,/Cadastro do veículo com transportadora/);
