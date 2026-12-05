@@ -163,6 +163,9 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await driverModal.waitFor();
  assert.equal(await driverModal.locator('.ft-driver-card .ft-driver-name').first().innerText(),'Motorista');
  assert.equal(await driverModal.getByRole('button',{name:'SELECIONAR PARA O PEDIDO',exact:true}).count(),0);
+ const documentos=driverModal.locator('.ft-driver-card summary').filter({hasText:'Documentos e atualização cadastral'});
+ assert.equal(await documentos.count(),2);
+ for(const resumo of await documentos.all()) await resumo.click();
  assert.equal(await driverModal.getByRole('button',{name:'CONFERIR / LIBERAR MOTORISTA',exact:true}).count(),2);
  await driverModal.getByRole('button',{name:'CONFERIR / LIBERAR MOTORISTA',exact:true}).first().click();
  const review=driverModal.getByRole('region',{name:'Conferir e habilitar Motorista'});
