@@ -322,11 +322,9 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {items.map((item,i)=><div className="ft-line" key={item.produtoId||i}><span>{text(item.produto)}</span><b>{number(item.qtd)} sacos</b></div>)}
    {!items.length&&<p className="ft-hint">Nenhum produto na carga.</p>}
    <div className="ft-subsection"><div className="ft-subsection-heading"><h4>Paletes da carga</h4><Pill tone={needsPalletAttention?'warn':'good'}>{pallets.label}</Pill></div>
-   <Field label="Regra de paletes definida em" value={(c.regraPallets||order?.regraPallets)?'Condição registrada no pedido ou na carga':supplier?.condicaoPaletes?'Cadastro do fornecedor':'Condição do pedido — conferir fornecedor'}/>
    <Field label="Quantidade registrada" value={pallets.quantity===null?'Pendente':number(pallets.quantity)+' paletes'}/>
    {String(pallets.rule).startsWith('Solicitar')?<Pill tone={pallets.needsRelease?(pallets.returnRecord?.status==='RECUSADO'?'bad':'warn'):'good'}>{pallets.needsRelease?(pallets.returnRecord?.status==='RECUSADO'?'NÃO AUTORIZADO':pallets.returnRecord?.status==='PARCIAL'?'LIBERAÇÃO PARCIAL':'AGUARDANDO LIBERAÇÃO'):'LIBERADO PELO FORNECEDOR'}</Pill>:<Field label="Situação" value={pallets.status}/>}
    {pallets.returnRecord&&<small>Retorno: {pallets.returnRecord.channel} · {pallets.returnRecord.quantity} paletes · {new Date(pallets.returnRecord.at).toLocaleString('pt-BR')}</small>}
-   {pallets.needsRelease&&<p className="ft-warning" role="status">Aguardando autorização explícita do fornecedor vinculada à OS pelo WhatsApp ou e-mail.</p>}
    {needsPalletAttention&&!pallets.needsRelease&&<p className="ft-warning" role="status">Revise a preferência de paletes no cadastro do fornecedor e confira esta carga.</p>}
    </div>
   </Panel>
