@@ -99,7 +99,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
     const next={...old};
     for(const [k,v] of Object.entries(result.dados))if(!String(old[k]??'').trim()||refresh&&!['telefone','email','whatsapp'].includes(k))next[k]=v;
     if(!String(old.nome||'').trim())next.nome=result.dados.nomeFantasia||result.dados.razaoSocial;
-    return {...next,consultaCadastral:{documento:doc,source:result.source,consultadoEm:result.consultadoEm,dados:result.dados,iePendente:result.iePendente}};
+    return {...next,consultaCadastral:{documento:doc,source:result.source,consultadoEm:result.consultadoEm,dados:result.dados,iePendente:result.iePendente,inscricoesEstaduais:result.inscricoesEstaduais,simples:result.simples}};
    });
    setLookupStatus((result.cache?'Dados recuperados da ficha salva.':'Dados recebidos da CNPJ.ws. Confira e salve a ficha.')+(result.iePendente?' IE não confirmada; confira antes de uso fiscal.':''));
   }catch(e){setError(e.message);}finally{lookupLock.current=false;setLookupBusy(false);}
