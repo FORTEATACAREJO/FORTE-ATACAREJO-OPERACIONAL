@@ -1,3 +1,4 @@
+import {masterPreview} from './master-preview.mjs';
 import {freightReceipt} from './freight-receipts.mjs';
 import {findFreightRate,resolveFreightRate} from './freight-rates.mjs';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
@@ -43,6 +44,11 @@ Deno.serve(async(req)=>{
   const permission=await client.rpc('fc_operacao_autorizada');if(permission.error||permission.data!==true)return Response.json({error:'Aplicativo sem aprovação operacional.'},{status:403,headers:cors});
   const stateClient=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
   const {data:row,error:loadError}=await stateClient.from('fc_app_state').select('estado,versao').eq('empresa_id',p.empresa_id).single();if(loadError||!row)throw new Error('Base não encontrada. Atualize os dados.');
+  if(b.action==='MASTER_PREVIEW'){
+   if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))return Response.json({error:'Agente Master restrito à administração.'},{status:403,headers:cors});
+   const preview=await masterPreview(b.command,row.estado,Deno.env.get('OPENAI_API_KEY'));
+   return Response.json({preview,requiresReview:true,executionEnabled:false},{headers:cors});
+  }
   if(b.action==='SUPPLIER_DOCS_SYNC'){
    if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))return Response.json({error:'Conferência de documentos restrita à administração.'},{status:403,headers:cors});
    const c=(row.estado.cargas||[]).find(x=>x.id===b.cargaId&&x.status!=='CANCELADA');

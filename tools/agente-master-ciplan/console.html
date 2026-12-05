@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FORTE | Agente Master</title><style>
+*{box-sizing:border-box}body{margin:0;background:#eef2f6;color:#172436;font:16px system-ui,sans-serif}header{background:#14283e;color:white;padding:24px 20px}header div,main{max-width:780px;margin:auto}h1{font-size:24px;margin:4px 0}h2{font-size:18px;margin:0 0 12px}p{line-height:1.5}main{padding:18px}.panel{background:white;border:1px solid #d5dfe9;border-radius:16px;padding:18px;margin-bottom:16px}.tag{font-size:12px;letter-spacing:1px;color:#bdd6ef}.notice{font-size:14px;color:#4b5c70}textarea{width:100%;min-height:170px;border:1px solid #aebdcb;border-radius:12px;padding:12px;font:inherit;resize:vertical}button{border:1px solid #aebdcb;border-radius:10px;padding:12px 16px;font:600 15px system-ui;color:#162b42;background:white;cursor:pointer}button.primary{background:#163f6b;color:white;border-color:#163f6b}button:disabled{opacity:.5;cursor:default}.actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.result{white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.6}.total{font-size:26px;font-weight:700;color:#163f6b}[hidden]{display:none!important}.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:12px;margin-top:12px}.fields label{font-size:13px}.fields input,.fields select{width:100%;font:inherit;border:1px solid #aebdcb;border-radius:8px;padding:9px}.line{display:flex;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid #e3e8ed;align-items:flex-start}.line span:first-child{color:#4b5c70;flex:1}.line strong{text-align:right;flex:1}.section-title{margin-top:22px;font-weight:700}.approve{background:#16633e;color:white;border-color:#16633e}.notice.warn{color:#8b3c08}label{display:block;margin-bottom:8px;font-weight:600}button:focus-visible,textarea:focus-visible{outline:3px solid #447bbb;outline-offset:2px}</style></head><body>
+<header><div><div class="tag">FORTE TECH · HOMOLOGAÇÃO</div><h1>Agente Master</h1><div>Central de comando operacional</div></div></header>
+<main><section class="panel" id="realAccess"><h2>Acesso operacional</h2><p class="notice">Entre com seu CPF e senha da Forte. Somente Master e Administrador. A IA recebe o comando comercial, não a senha. Nenhuma compra será enviada nesta etapa.</p><form id="masterLogin" autocomplete="on"><div class="fields"><label>CPF<input id="loginCpf" name="username" inputmode="numeric" autocomplete="username" required maxlength="14"></label><label>Senha<input id="loginPassword" name="password" type="password" inputmode="numeric" autocomplete="current-password" required></label></div><div class="actions"><button type="submit" class="primary" id="loginButton">Entrar no Agente Master</button></div></form><div class="actions"><button id="realPreview" class="primary" hidden>Interpretar com IA e consultar cadastros</button><button id="masterLogout" hidden>Sair</button></div><p id="authStatus" role="status" class="notice">Sessão não iniciada.</p><div id="realResult" hidden role="status"></div></section><section class="panel"><h2>Novo comando</h2><p class="notice">O botão Gerar prévia faz uma demonstração local. Para consultar os cadastros, entre acima e use o botão de IA. Não inclua senhas ou dados bancários no comando comercial.</p><label for="command">Dite ou escreva a compra (clientes podem ser incluídos depois)</label><textarea id="command" placeholder="Comprar na CIPLAN 100 sacos de argamassa AC2 CIPLAN 20 kg, 100 sacos de argamassa AC3 CIPLAN 20 kg e 720 sacos de cimento CP II Z 32 50 kg. Prazo 14 dias."></textarea><div class="fields"><label>Data-base prevista<input type="date" id="baseDate"></label><label>Expedição<input id="expedition" placeholder="Sobradinho - DF"></label><label>Frete<select id="freight"><option value="">A informar</option><option>CIF</option><option>FOB</option></select></label><label>Paletes<select id="palletRule"><option value="">A informar</option><option value="SEM">Sem paletes</option><option value="COM">Com paletes</option></select></label><label>Quantidade de paletes<input id="palletCount" type="number" min="0" step="1" disabled></label></div><div class="actions"><button id="voice">🎙 Ditar localmente</button><button id="sample">Carregar exemplo</button><button class="primary" id="preview">Gerar prévia</button></div><p id="voiceStatus" class="notice" role="status"></p></section>
+<section class="panel"><h2>Prévia do pedido ao fornecedor</h2><div id="total" class="total"></div><div id="result" role="status">Nenhum comando processado.</div><div id="approval" hidden><h2 class="section-title">Posso enviar esse pedido para o fornecedor?</h2><div class="actions"><button class="approve" id="approve" disabled>Simular aprovação</button><button id="correct">Solicitar alteração</button></div><p id="approvalStatus" class="notice warn" role="status"></p></div><p class="notice">Homologação local: interpretação inicial por padrões, sem IA conectada ou confirmação dos cadastros, cotação ou envio. A aprovação é apenas uma simulação.</p></section></main>
+<script>
+"use strict";
+const el=id=>document.getElementById(id);
+const example="Comprar na CIPLAN 100 sacos de argamassa AC2 CIPLAN 20 kg, 100 sacos de argamassa AC3 CIPLAN 20 kg e 720 sacos de cimento CP II Z 32 50 kg. Prazo 14 dias.";
+const money=n=>new Intl.NumberFormat("pt-BR",{style:"currency",currency:"BRL"}).format(n/100);
+const format=n=>new Intl.NumberFormat("pt-BR").format(n);
+const productPattern="(?:argamassa\\s+)?AC\\s*[123](?:\\s+CIPLAN)?(?:\\s+20\\s*kg)?|(?:cimento\\s+)?CP\\s*(?:II|2)(?:\\s+Z\\s*32)?(?:\\s+50\\s*kg)?|Extra\\s+Forte(?:\\s+40\\s*kg)?|ARI(?:\\s+40\\s*kg)?";
+function product(v){return v.trim().toUpperCase().replace(/\s+/g," ")}
+function parse(input){
+ const text=input.trim().slice(0,8000), errors=[];
+ const supplier=text.match(/\b(?:comprar|pedido)\s+(?:na|no|da|do)\s+(CIPLAN|CSN|VOTORANTIM|NACIONAL|CAMPE[AÃ]O|LIZ)\b/i);
+ const driver=text.match(/\bmotorista\s+([^.;\n]+)/i);
+ const term=text.match(/\bprazo\s+([\d/]+(?:\s+dias?)?|à vista|a vista)/i);
+ const firstSale=text.search(/\bvenda\b/i), buy=text.slice(0,firstSale<0?text.length:firstSale);
+ const items=[...buy.matchAll(new RegExp("\\b(\\d{1,7})\\s+sacos?\\s+(?:de\\s+)?("+productPattern+")\\b","gi"))].map(m=>({q:Number(m[1]),p:product(m[2]),kg:Number(m[2].match(/(\d+)\s*kg/i)?.[1]||0)}));
+ if(!supplier)errors.push("Fornecedor não identificado.");
+ if(!items.length||items.some(x=>x.q<=0))errors.push("Confira os produtos e quantidades.");
+ if((buy.match(/\b\d+\s+sacos?\b/gi)||[]).length!==items.length)errors.push("Há produtos não interpretados.");
+ if(!term)errors.push("Prazo de compra não identificado.");
+ if(firstSale>=0)errors.push("Nesta tela, envie somente a compra. Clientes serão incluídos por comando posterior na OS.");
+ const days=term?(/vista/i.test(term[1])?[0]:term[1].replace(/\s+dias?/i,"").split("/").map(Number)):[];
+ if(days.some(n=>!Number.isInteger(n)||n<0||n>365))errors.push("Prazo inválido.");
+ return {supplier:supplier?supplier[1].toUpperCase():"A informar",driver:driver?driver[1]:"A vincular",term:term?term[1].toUpperCase():"A informar",days,items,errors}
+}
+function dates(base,days){if(!base||!days.length)return "A informar";return days.map(n=>{const d=new Date(base+"T12:00:00Z");d.setUTCDate(d.getUTCDate()+n);return n+" D: "+d.toLocaleDateString("pt-BR",{timeZone:"UTC"})}).join(" · ")}
+function line(label,value){const div=document.createElement("div");div.className="line";const a=document.createElement("span"),b=document.createElement("strong");a.textContent=label;b.textContent=value;div.append(a,b);el("result").append(div)}
+function heading(s){const h=document.createElement("div");h.className="section-title";h.textContent=s;el("result").append(h)}
+let snapshot=null;
+function invalidate(){snapshot=null;el("approval").hidden=true;el("approve").disabled=true;el("approvalStatus").textContent="";el("total").textContent="";el("result").textContent="Comando alterado. Gere uma nova prévia."}
+function render(){const r=parse(el("command").value), expedition=el("expedition").value.trim(),freight=el("freight").value,rule=el("palletRule").value,base=el("baseDate").value,count=rule==="SEM"?0:Number(el("palletCount").value);
+ if(!expedition)r.errors.push("Informe a expedição.");
+ if(!freight)r.errors.push("Informe o frete.");
+ if(!base)r.errors.push("Informe a data-base prevista.");
+ if(!rule||rule==="COM"&&(!Number.isSafeInteger(count)||count<=0))r.errors.push("Confira a regra e quantidade de paletes.");
+ el("result").replaceChildren();el("total").textContent="";
+ line("FORNECEDOR",r.supplier);line("PAGAMENTO DO FORNECEDOR",r.term);line("VENCIMENTOS PREVISTOS",dates(base,r.days));line("EXPEDIÇÃO (ORIGEM DA CARGA)",expedition||"A informar");line("COMPRADOR","FORTE ATACAREJO LTDA");line("FRETE",freight||"A informar");line("MOTORISTA",r.driver);heading("PRODUTOS COMPRADOS");for(const x of r.items)line(x.p,format(x.q)+" SACOS");
+ line("QUANTIDADE TOTAL",format(r.items.reduce((a,x)=>a+x.q,0))+" SACOS");line("PESO TOTAL",r.items.length&&r.items.every(x=>x.kg>0)?format(r.items.reduce((a,x)=>a+x.q*x.kg,0))+" KG":"A conferir");
+ heading("PALETES DA CARGA");line("REGRA DE PALETES",rule==="SEM"?"SEM PALETES":rule==="COM"?"COM PALETES":"A informar");line("QUANTIDADE REGISTRADA",rule?format(count)+" PALETES":"A informar");line("SITUAÇÃO",rule?"CONDIÇÃO INFORMADA NA PRÉVIA":"PENDENTE");heading("CONFERÊNCIA");for(const e of r.errors)line("PENDÊNCIA",e);line("CLIENTES","Inclusão posterior na OS");
+ snapshot=r.errors.length?null:JSON.stringify({r,expedition,freight,rule,base,count});el("approval").hidden=false;el("approve").disabled=!snapshot;el("approvalStatus").textContent=r.errors.length?"Complete as pendências.":"Prévia local sem validação de cadastros ou cotação.";
+}
+el("sample").onclick=()=>{el("command").value=example;el("baseDate").value="2026-11-30";el("expedition").value="SOBRADINHO - DF";el("freight").value="CIF";el("palletRule").value="SEM";el("palletCount").value="0";el("palletCount").disabled=true;render()};
+el("preview").onclick=render;
+el("correct").onclick=()=>{invalidate();el("command").focus()};
+el("approve").onclick=()=>{if(!snapshot)return;el("approvalStatus").textContent="Aprovação simulada. Nenhum pedido foi enviado ou gravado.";el("approve").disabled=true};
+for(const id of ["command","baseDate","expedition","freight","palletRule","palletCount"])el(id).addEventListener("input",()=>{if(id==="palletRule"){el("palletCount").disabled=el(id).value!=="COM";el("palletCount").value=el(id).value==="SEM"?"0":""}invalidate()});
+el("voice").onclick=async()=>{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;const status=el("voiceStatus");if(!SR||typeof SR.available!=="function"){status.textContent="Ditado local não disponível neste navegador. Use o teclado ou digite.";return}try{const available=await SR.available({langs:["pt-BR"],processLocally:true});if(available!=="available"){status.textContent="Reconhecimento local em português não instalado ou indisponível. Nenhum áudio enviado.";return}const rec=new SR();if(!("processLocally" in rec))throw Error("local");rec.processLocally=true;rec.lang="pt-BR";rec.onresult=e=>{el("command").value+=(el("command").value?" ":"")+e.results[0][0].transcript;el("command").dispatchEvent(new Event("input"))};rec.onerror=()=>{status.textContent="Falha no ditado local."};rec.onend=()=>{el("voice").disabled=false};el("voice").disabled=true;status.textContent="Ouvindo localmente…";rec.start()}catch(e){el("voice").disabled=false;status.textContent="Ditado local indisponível. Nenhum envio ao servidor."}};
+const test=parse(example);if(test.errors.length||test.items.length!==3||test.items.reduce((a,x)=>a+x.q,0)!==920||test.items.reduce((a,x)=>a+x.q*x.kg,0)!==40000||dates("2026-11-30",test.days)!=="14 D: 14/12/2026"){el("preview").disabled=true;el("sample").disabled=true;el("result").textContent="Falha no teste interno da prévia."}
+
+const apiBase="https://gtwecfyffjszghnvtlzr.supabase.co";
+const publicKey="sb_publishable_RP8g0VoZdWh8e9R7Nb9mYw_GSXjSuD3";
+let masterToken=null, loginEpoch=0, previewEpoch=0;
+async function api(name,payload,token){
+ const headers={"Content-Type":"application/json",apikey:publicKey};
+ if(token)headers.Authorization="Bearer "+token;
+ const res=await fetch(apiBase+"/functions/v1/"+name,{method:"POST",headers,body:JSON.stringify(payload),cache:"no-store",credentials:"omit",redirect:"error",signal:AbortSignal.timeout(35000)});
+ let data;try{data=await res.json()}catch{throw Error("Resposta indisponível ("+res.status+").")}
+ if(!res.ok||data.error){const err=Error(data.error||"Falha ("+res.status+").");err.status=res.status;throw err}return data
+}
+function resetReal(){previewEpoch++;el("realResult").hidden=true;el("realResult").replaceChildren();el("realPreview").disabled=false}
+function logout(){loginEpoch++;masterToken=null;resetReal();el("masterLogin").hidden=false;el("masterLogout").hidden=true;el("realPreview").hidden=true;el("loginPassword").value="";el("authStatus").textContent="Sessão encerrada neste navegador."}
+el("masterLogout").onclick=logout;
+el("masterLogin").onsubmit=async e=>{e.preventDefault();const id=++loginEpoch;const status=el("authStatus");el("loginButton").disabled=true;status.textContent="Conferindo acesso…";try{
+ const cpf=el("loginCpf").value.replace(/\D/g,""),password=el("loginPassword").value;el("loginPassword").value="";
+ const auth=await api("agente-master-login",{cpf,password});if(id!==loginEpoch)return;
+ const state=await api("agente-master-preview",{action:"STATUS"},auth.access_token);if(id!==loginEpoch)return;
+ masterToken=auth.access_token;el("masterLogin").hidden=true;el("masterLogout").hidden=false;el("realPreview").hidden=false;status.textContent=state.aiConfigured?"Sessão autorizada. IA configurada; valide com um comando.":"Sessão autorizada. Chave de IA não configurada.";
+ }catch(err){masterToken=null;status.textContent=err.message||"Acesso indisponível."}finally{el("loginButton").disabled=false}};
+function realLine(label,value){const row=document.createElement("div");row.className="line";const a=document.createElement("span"),b=document.createElement("strong");a.textContent=label;b.textContent=String(value??"A informar");row.append(a,b);el("realResult").append(row)}
+function match(x){return x?.status==="MATCH"?x.nome||"Cadastro localizado":({MISSING:"A informar",AMBIGUOUS:"Mais de um cadastro — conferir",NOT_FOUND:"Não encontrado — conferir"}[x?.status]||"A conferir")}
+el("realPreview").onclick=async()=>{if(!masterToken)return;const command=el("command").value.trim();if(!command){el("authStatus").textContent="Digite ou dite um comando primeiro.";return}resetReal();const id=++previewEpoch;el("realPreview").disabled=true;el("authStatus").textContent="Interpretando e consultando os cadastros…";try{
+ const extra=[["Data-base prevista",el("baseDate").value],["Expedição",el("expedition").value],["Frete",el("freight").value],["Paletes",el("palletRule").value],["Quantidade de paletes",el("palletCount").value]].filter(x=>x[1]!=="").map(x=>x.join(": ")).join("\n");
+ const data=await api("agente-master-preview",{action:"PREVIEW",command:command+(extra?"\nCampos complementares informados:\n"+extra:"")},masterToken);if(id!==previewEpoch)return;const p=data.preview;if(!p)throw Error("Prévia não recebida.");
+ el("realResult").hidden=false;realLine("FORNECEDOR",match(p.fornecedor));realLine("COMPRADOR / UNIDADE",match(p.unidade));realLine("MOTORISTA",match(p.motorista));realLine("PRAZO",p.prazoCompra);realLine("EXPEDIÇÃO",p.expedicao);realLine("FRETE",p.frete);realLine("DESTINO",p.destino);
+ for(const x of p.compras||[])realLine("COMPRA · "+match(x.produto),x.quantidade==null?"Quantidade a conferir":format(x.quantidade)+" sacos");
+ for(const x of p.vendas||[])realLine("VENDA · "+match(x.cliente),match(x.produto)+" · "+(x.quantidade??"A conferir")+" · "+(x.preco==null?"Preço a conferir":money(Math.round(x.preco*100))));
+ realLine("SITUAÇÃO","Prévia real de IA — conferência obrigatória, envio bloqueado");el("authStatus").textContent="Resposta da IA recebida. Confira os vínculos.";
+ }catch(err){if(id!==previewEpoch)return;if(err.status===401){logout();el("authStatus").textContent="Sessão expirada ou inválida. Entre novamente."}else el("authStatus").textContent=err.message||"Falha na interpretação."}finally{if(id===previewEpoch)el("realPreview").disabled=false}};
+for(const id of ["command","baseDate","expedition","freight","palletRule","palletCount"])el(id).addEventListener("input",resetReal);
+el("sample").addEventListener("click",resetReal);
+</script></body></html>
