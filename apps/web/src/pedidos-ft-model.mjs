@@ -93,7 +93,7 @@ export function buildPedidosFTDossier(state,cargaId){
  return {
   carga:c,order,supplier,driver,items,sales:sold,clients:[...clients.values()].map(({deliverySales,...client})=>({...client,delivery:deliveryDestinations(deliverySales)})),
   documents:docs,communications:chats,returns,reconciliation,finance,
-  pallets:{rule,label:palletLabel(rule),quantity:pallets,status:palletStatus,needsRelease:requested&&!evidence},
+  pallets:{rule,label:palletLabel(rule),quantity:pallets,status:palletStatus,needsRelease:requested&&!evidence,returnRecord:c.retornoPalletsFornecedor||order?.retornoPalletsFornecedor||null,evidence},
   timeline:timeline.slice(0,30)
  };
 }
