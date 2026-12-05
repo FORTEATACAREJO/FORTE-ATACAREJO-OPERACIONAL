@@ -89,11 +89,12 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  const sends=page.locator('#ft-campo-7');
  assert.equal(await sends.locator('.ft-send-list > details[open]').count(),0);
  assert((await sends.boundingBox()).height<440);
- await sends.getByText('Pedido ao fornecedor',{exact:true}).click();
- const supplierSend=sends.getByRole('button',{name:'Enviar PDF ao fornecedor',exact:true});
+ const supplierPanel=page.getByRole('region',{name:'Pedido ao fornecedor',exact:true});
+ assert(await supplierPanel.isVisible());
+ const supplierSend=supplierPanel.getByRole('button',{name:'Enviar PDF ao fornecedor',exact:true});
  assert(await supplierSend.isDisabled());
- await sends.getByRole('button',{name:'Prévia do pedido ao fornecedor',exact:true}).click();
- const supplierPreview=sends.getByRole('region',{name:'Prévia do pedido ao fornecedor'});
+ await supplierPanel.getByRole('button',{name:'Prévia do pedido ao fornecedor',exact:true}).click();
+ const supplierPreview=supplierPanel.getByRole('region',{name:'Prévia do pedido ao fornecedor'});
  assert.match(await supplierPreview.locator('object').getAttribute('data'),/^blob:/);
  assert.equal(await supplierPreview.locator('object').isVisible(),size.width>700);
  assert(await supplierPreview.getByRole('link',{name:'Abrir a prévia do PDF em tela cheia'}).isVisible());
