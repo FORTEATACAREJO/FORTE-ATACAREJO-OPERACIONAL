@@ -1,6 +1,7 @@
 import PedidosFTAgentEntry from './PedidosFTAgentEntry.jsx';
 import {supplierConfirmationChannel,phone} from '../../../supabase/functions/orders-workflow/communications.mjs';
-import {documentStatus} from '../../../supabase/functions/orders-workflow/domain.mjs';
+import {lastDriverFreightRate} from '../../../supabase/functions/orders-workflow/freight-rates.mjs';
+import {documentStatus,supplierInvoiceReady} from '../../../supabase/functions/orders-workflow/domain.mjs';
 import {paymentScheduleText} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {buildPedidosFTDossier,pendingTypes,dossierPending} from './pedidos-ft-model.mjs';
@@ -167,6 +168,15 @@ function BillingAttachment({clients,disabled,onAttach}){
  </details>;
 }
 
+function AgreedFreight({load,loads,busy,onSave}){
+ const saved=load.fretePorTon??'';
+ const [rate,setRate]=useState(()=>saved||lastDriverFreightRate(loads,load.motoristaId));
+ return <div className="ft-subsection">
+  <label>Frete combinado (R$ por tonelada)<input type="number" inputMode="decimal" min="0.01" step="0.01" value={rate} onChange={event=>setRate(event.target.value)}/></label>
+  {Number(rate)>0&&<small>Total pelo peso da carga: {money(Number(rate)*Number(load.pesoKg||0)/1000)}</small>}
+  <button type="button" className="ft-outline" disabled={busy||!(Number(rate)>0)||Number(rate)===Number(saved)} onClick={()=>onSave(load.id,rate).catch(()=>{})}>Salvar frete combinado</button>
+ </div>;
+}
 function DriverChange({carga,options=[],onSave,onAdjustPallets,busy}){
  const [open,setOpen]=useState(false),[id,setId]=useState(''),[query,setQuery]=useState(''),[error,setError]=useState('');
  const normalize=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -185,7 +195,7 @@ function DriverChange({carga,options=[],onSave,onAdjustPallets,busy}){
  </div>}</div>;
 }
 
-export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>(data.cargas||[]).filter(x=>x?.id).slice().reverse(),[data.cargas]);
  const [selection,setSelection]=useState(initialCargaId);
  const [loadView,setLoadView]=useState(null);
@@ -260,6 +270,9 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  </section>;
  if(!d)return <section className="ft-app" aria-label="PEDIDOS FT"><header className="ft-top"><FtTitle subtitle="Criação e acompanhamento de pedidos"/><FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={setLoadView}/></header><Panel title="Nenhuma carga localizada"><p>Cadastre um pedido ao fornecedor para iniciar o primeiro dossiê.</p><button type="button" className="ft-primary" onClick={startManual}>Criar pedido ao fornecedor</button>{agentButton}</Panel></section>;
  const {carga:c,order,supplier,driver,clients,reconciliation:r,finance,pallets,documents,items,timeline}=d;
+ const invoice=c.nfPreenchimento||order?.nfPreenchimento;
+ const invoiceReady=supplierInvoiceReady(data.documentos||[],c,invoice);
+ const invoiceMatchesLoad=invoiceReady&&invoice.itens.length===c.itens?.length&&invoice.itens.every(i=>c.itens.some(row=>row.produtoId===i.produtoId&&Number(row.qtd)===Number(i.qtd)));
  const savedPlates=(c?.placas||[]).filter(Boolean);
  const currentLink=fleetLinks.find(link=>link.fim_em==null&&link.motorista_operacional_id===(c?.motoristaId||driver?.id));
  const linkedVehicle=fleetVehicles.find(vehicle=>vehicle.id===currentLink?.veiculo_id);
@@ -318,6 +331,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
 
   <Panel part title="2. Motorista e carregamento" showTitle={false}>
    {!assignedDriverName&&<Field label="Motorista" value="A definir"/>}
+   {onSaveAgreedFreight&&c.modalidadeFrete==='FOB'&&c.motoristaId&&!c.finalizadaEm&&c.status!=='CANCELADA'&&!documents.some(doc=>doc.categoria==='COMPROVANTE FRETE'&&doc.validationStatus==='VALIDADO')&&<AgreedFreight key={JSON.stringify([c.id,c.motoristaId,c.fretePorTon])} load={c} loads={cargas} busy={busy} onSave={onSaveAgreedFreight}/>}
    <DriverChange key={c.id} carga={c} options={driverOptions} onSave={onChangeDriver} onAdjustPallets={()=>go('ordem',1)} busy={busy}/>
    {driver&&<details className="ft-subsection" key={driver.id}><summary>Cadastro do motorista</summary>
    {driver&&onLinkVehicle&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>onLinkVehicle(driver.id)}><OperationIcon symbol="👤"/>Vincular motorista e veículo</button>}
@@ -341,7 +355,10 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
      <option value="VENDA DIRETA">Venda direta aos clientes</option>
     </select>
    </label>
-   {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!c.estoqueConsolidado&&<div className="ft-client"><Pill tone="warn">Entrada no estoque pendente</Pill>{onWarehouseReceipt&&!c.estoqueConsolidado&&<div className="ow-actions"><button type="button" className="ft-primary" disabled={busy} onClick={()=>{if(confirm('Confirma recebimento físico integral de todos os produtos da NF conciliada no galpão?'))onWarehouseReceipt(c.id,true).catch(()=>{});}}>Sim — importar 100%</button><button type="button" className="ft-outline" disabled={busy} onClick={()=>onWarehouseReceipt(c.id,false).catch(()=>{})}>Não — sem entrada</button></div>}{c.recebimentoGalpao?.importar===false&&<small>Importação não confirmada.</small>}</div>}
+   {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!c.estoqueConsolidado&&<div className="ft-client">
+    {invoiceMatchesLoad?<><Pill tone="warn">Entrada no estoque pendente</Pill>{onWarehouseReceipt&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>{if(confirm('Confirma recebimento físico integral de todos os produtos da NF conciliada no galpão?'))onWarehouseReceipt(c.id,true).catch(()=>{});}}>Confirmar entrada integral</button>}</>:
+     <Pill tone="warn">{invoiceReady?'Concilie a quantidade integral da carga com a NF-e':'Aguardando PDF e XML da NF-e validados'}</Pill>}
+   </div>}
    {onLinkSale&&!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<div className="ft-client"><label>Vincular venda à OS<select aria-label="Vincular venda à OS" value={saleToLink} onChange={e=>setSaleToLink(e.target.value)}><option value="">Selecione uma venda disponível</option>{availableSales.filter(g=>g.rows.every(v=>!v.cargaId||v.cargaId===c.id)&&!g.rows.some(v=>(c.vendaIds||[]).includes(v.id)||v.cargaId===c.id)).map(g=><option key={g.id} value={g.id}>{g.numero} · {g.cliente}</option>)}</select></label><button type="button" className="ft-outline" disabled={!saleToLink||busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={async()=>{try{await onLinkSale(c.id,saleToLink);setSaleToLink('');}catch{}}}>Vincular venda selecionada</button></div>}
    {clients.length?clients.map(client=><div className="ft-client" key={client.id}>
     <div className="ft-client-name"><b>{client.nome}</b></div>
