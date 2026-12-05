@@ -4,13 +4,13 @@ import {activeLink,canLink,driverName,plateKey,validPlate,vehicleDriver} from '.
 import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
 import './frota-vinculos.css';
 
-const emptyVehicle={placa:'',proprietario_nome:'',carreta1:'',carreta2:'',carreta3:'',chave_pix:'',transportadora_nome:'',transportadora_cnpj:'',transportadora_whatsapp:''};
+const emptyVehicle={capacidade_kg:'',placa:'',proprietario_nome:'',carreta1:'',carreta2:'',carreta3:'',chave_pix:'',transportadora_nome:'',transportadora_cnpj:'',transportadora_whatsapp:''};
 const emptyLink={motorista_operacional_id:'',veiculo_id:'',observacao:''};
 const pretty=v=>v?new Date(v).toLocaleString('pt-BR'):'';
-const vehicleNotices=v=>[!v.proprietario_nome?'Proprietário a conferir':null,!v.proprietario_documento?'CPF/CNPJ do proprietário a conferir':null,!v.crlv_referencia?'CRLV a conferir':null,!v.rntrc?'RNTRC a conferir':null,!(Number(v.capacidade_kg)>0)?'Capacidade a conferir':null,v.ativo===false?'Veículo não liberado para transporte':null].filter(Boolean);
+const vehicleNotices=v=>[!v.proprietario_nome?'Proprietário a conferir':null,!v.crlv_referencia?'CRLV a conferir':null,!v.rntrc?'RNTRC a conferir':null,!(Number(v.capacidade_kg)>0)?'Capacidade a conferir':null,v.ativo===false?'Veículo não liberado para transporte':null].filter(Boolean);
 const carrierLabel=(vehicle,link)=>link?.transportadora_nome_snapshot||vehicle?.transportadora_nome||'Transportadora não informada';
 
-export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged}){
+export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged,compact=false}){
  const [vehicles,setVehicles]=useState([]),[links,setLinks]=useState([]),[registeredDrivers,setRegisteredDrivers]=useState([]);
  const [vehicle,setVehicle]=useState(emptyVehicle),[editingVehicleId,setEditingVehicleId]=useState('');
  const [choice,setChoice]=useState(()=>({...emptyLink,motorista_operacional_id:initialDriverId}));
@@ -34,7 +34,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
  async function load(){
   if(!supabase)throw Error('Supabase não configurado.');
   const [vr,lr,dr]=await Promise.all([
-   supabase.from('fc_veiculos').select('id,empresa_id,placa,tipo,marca_modelo,capacidade_kg,proprietario_nome,proprietario_documento,crlv_referencia,transportadora_nome,transportadora_cnpj,transportadora_whatsapp,rntrc,ativo,placas_carretas').order('placa').limit(500),
+   supabase.from('fc_veiculos').select('id,empresa_id,placa,tipo,marca_modelo,capacidade_kg,proprietario_nome,crlv_referencia,transportadora_nome,transportadora_cnpj,transportadora_whatsapp,rntrc,ativo,placas_carretas').order('placa').limit(500),
    supabase.from('fc_frota_vinculos').select('id,empresa_id,motorista_operacional_id,veiculo_id,transportadora_nome_snapshot,transportadora_cnpj_snapshot,inicio_em,fim_em,observacao').order('inicio_em',{ascending:false}).limit(1000),
    supabase.from('fc_motoristas').select('id,nome,ativo').order('nome').limit(500)
   ]);
@@ -67,7 +67,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    const result=await supabase.from('fc_veiculo_pix').select('chave_pix').eq('veiculo_id',row.id).maybeSingle();
    if(result.error)throw Error(result.error.message);
    const [carreta1='',carreta2='',carreta3='']=row.placas_carretas||[];
-   setVehicle({placa:row.placa,proprietario_nome:row.proprietario_nome||'',carreta1,carreta2,carreta3,chave_pix:result.data?.chave_pix||'',transportadora_nome:row.transportadora_nome||'',transportadora_cnpj:row.transportadora_cnpj||'',transportadora_whatsapp:row.transportadora_whatsapp||''});
+   setVehicle({capacidade_kg:row.capacidade_kg??'',placa:row.placa,proprietario_nome:row.proprietario_nome||'',carreta1,carreta2,carreta3,chave_pix:result.data?.chave_pix||'',transportadora_nome:row.transportadora_nome||'',transportadora_cnpj:row.transportadora_cnpj||'',transportadora_whatsapp:row.transportadora_whatsapp||''});
    setEditingVehicleId(row.id);
   }catch(e){setMessage(e.message);}
   finally{setBusy(false);}
@@ -83,7 +83,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    if(!validPlate(plate)||carretas.some(p=>!validPlate(p)))throw Error('Confira as placas do cavalo e das carretas.');
    const result=await supabase.rpc('fc_gravar_ficha_veiculo',{
     p_id:editingVehicleId||null,p_placa:plate,p_proprietario:vehicle.proprietario_nome,
-    p_carretas:carretas,p_pix:vehicle.chave_pix,
+    p_carretas:carretas,p_pix:vehicle.chave_pix,p_capacidade_kg:vehicle.capacidade_kg?Number(vehicle.capacidade_kg):null,
     p_transportadora:{nome:vehicle.transportadora_nome,cnpj:vehicle.transportadora_cnpj.replace(/\D/g,''),whatsapp:vehicle.transportadora_whatsapp.replace(/\D/g,'')}
    });
    if(result.error)throw Error(result.error.code==='23505'?'Placa já cadastrada. Utilize Editar veículo.':result.error.message);
@@ -123,11 +123,11 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
   });
  }
  const linkForm=<>
-  <h3>Vincular motorista e veículo</h3>
-  <p>Selecione o motorista, escolha o veículo e confirme o vínculo.</p>
+  <h3>{compact?'Conjunto veicular':'Vincular motorista e veículo'}</h3>
+  {!compact&&<p>Selecione o motorista, escolha o veículo e confirme o vínculo.</p>}
   <form className="ft-fleet-pair-form" onSubmit={linkDriver} aria-label="Vincular motorista a veículo">
    <div className="ft-fleet-pair-grid">
-    <section className="ft-fleet-column" aria-label="Motoristas">
+    {!compact&&<section className="ft-fleet-column" aria-label="Motoristas">
      <h4>1. Escolha o motorista</h4>
      {!initialDriverId&&<input type="search" aria-label="Buscar motorista" placeholder="Nome" value={driverQuery} onChange={e=>setDriverQuery(e.target.value)}/>}
      <div className="ft-fleet-select-list" role="group" aria-label="Selecionar motorista">
@@ -136,13 +136,13 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
       </button>;})}
       {!shownDrivers.length&&<p>Nenhum motorista encontrado.</p>}
      </div>
-    </section>
+    </section>}
     <section className="ft-fleet-column" aria-label="Veículos">
-     <h4>2. Escolha o veículo</h4>
+     <h4>{compact?'Placa do conjunto':'2. Escolha o veículo'}</h4>
      {!selectedDriver&&<p>Selecione um motorista para buscar a placa.</p>}
      <input type="search" disabled={!selectedDriver||!!driverLink||busy} aria-label="Buscar veículo pela placa" placeholder="Placa" value={vehicleQuery} onChange={e=>setVehicleQuery(e.target.value)}/>
      <div className="ft-fleet-select-list" role="group" aria-label="Selecionar veículo">
-      {selectedDriver&&shownVehicles.map(v=>{const l=vehicleDriver({links:current,vehicleId:v.id});return <button key={v.id} type="button" aria-pressed={displayedVehicleId===v.id} disabled={busy||loading||!!driverLink} onClick={()=>setChoice(s=>({...s,veiculo_id:v.id}))}>
+      {selectedDriver&&(compact?shownVehicles.filter(v=>driverLink?v.id===displayedVehicleId:!vehicleDriver({links:current,vehicleId:v.id})):shownVehicles).map(v=>{const l=vehicleDriver({links:current,vehicleId:v.id});return <button key={v.id} type="button" aria-pressed={displayedVehicleId===v.id} disabled={busy||loading||!!driverLink} onClick={()=>setChoice(s=>({...s,veiculo_id:v.id}))}>
        <strong>{v.placa}</strong><small>{v.tipo}</small><small>{l?'Vinculado · '+driverName(allDrivers,l.motorista_operacional_id):v.ativo===false?'Cadastro pendente · vínculo para planejamento':'Disponível'}</small>
       </button>;})}
       {selectedDriver&&!shownVehicles.length&&<p>{loading?'Consultando veículos…':'Nenhum veículo encontrado.'}</p>}
@@ -168,12 +168,14 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
   {!loading&&!loaded&&<button type="button" disabled={busy} onClick={()=>transact(async()=>null)}>Atualizar veículos e vínculos</button>}
   {initialDriverId&&<p className="ft-fleet-linked">Motorista da carga: <strong>{driverName(allDrivers,initialDriverId)}</strong>. Vincule uma placa existente ou cadastre um veículo abaixo. O vínculo não altera automaticamente uma ordem já gravada; volte à carga para conferir e salvar a ordem.</p>}
   {linkForm}
-  <details><summary>Cadastro e consulta de veículos</summary>
+  {compact&&selectedVehicle&&isAdmin&&<button type="button" disabled={busy} onClick={()=>editExisting(selectedVehicle)}>Editar dados do conjunto</button>}
+  <details open={compact&&(!!editingVehicleId||!driverLink)?true:undefined}><summary>{compact?'Dados do conjunto veicular':'Cadastro e consulta de veículos'}</summary>
   <h3>Cadastro de veículos</h3>
-  <p>O veículo é cadastrado por placa. <strong>Transportadora e proprietário ficam nesta mesma ficha</strong>; o motorista é escolhido separadamente.</p>
-  {isAdmin&&<form className="ft-fleet-form" onSubmit={saveVehicle} aria-label="Cadastro do veículo com transportadora">
+  {!compact&&<p>Transportadora e proprietário ficam nesta mesma ficha.</p>}
+  {isAdmin&&(!compact||!driverLink||editingVehicleId)&&<form className="ft-fleet-form" onSubmit={saveVehicle} aria-label="Cadastro do veículo com transportadora">
    <label>Placa do cavalo<input required value={vehicle.placa} onChange={e=>setVehicle(v=>({...v,placa:e.target.value}))} placeholder="AAA1B23" maxLength={8}/></label>
    {['carreta1','carreta2','carreta3'].map((key,index)=><label key={key}>Placa da carreta {index+1} (opcional)<input value={vehicle[key]} onChange={e=>setVehicle(v=>({...v,[key]:e.target.value}))} maxLength={8}/></label>)}
+   <label>Capacidade máxima do conjunto (kg)<input type="number" min="1" step="1" value={vehicle.capacidade_kg} onChange={e=>setVehicle(v=>({...v,capacidade_kg:e.target.value}))}/></label>
    <label>Nome completo do proprietário<input required value={vehicle.proprietario_nome} onChange={e=>setVehicle(v=>({...v,proprietario_nome:e.target.value}))}/></label>
    <label>Chave Pix do frete<input required autoComplete="off" value={vehicle.chave_pix} onChange={e=>setVehicle(v=>({...v,chave_pix:e.target.value}))}/></label>
    <details><summary>Transportadora (opcional)</summary>
@@ -184,8 +186,8 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
     {editingVehicleId&&<button type="button" disabled={busy} onClick={cancelEdit}>CANCELAR EDIÇÃO</button>}
    </div>
   </form>}
-  <h3>Veículos cadastrados ({vehicles.length})</h3>
-  <div className="ft-fleet-items">{vehicles.map(v=><article key={v.id}>
+  {!compact&&<h3>Veículos cadastrados ({vehicles.length})</h3>}
+  <div className="ft-fleet-items">{(compact?vehicles.filter(v=>v.id===displayedVehicleId):vehicles).map(v=><article key={v.id}>
    <b>{v.placa} · {v.tipo}</b>
    {!!v.placas_carretas?.length&&<span>Carretas: {v.placas_carretas.join(' / ')}</span>}
    <span>Transportadora: {v.transportadora_nome||'A preencher na ficha do veículo'}</span>
@@ -195,7 +197,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
   </article>)}</div>
   </details>
   <h3>Vínculos atuais ({current.length})</h3>
-  <div className="ft-fleet-items">{current.map(l=><article key={l.id}>
+  <div className="ft-fleet-items">{(compact?current.filter(l=>l.motorista_operacional_id===initialDriverId):current).map(l=><article key={l.id}>
    <b>{driverName(allDrivers,l.motorista_operacional_id)}</b>
    <span>{vehicleById.get(l.veiculo_id)?.placa||'Veículo não encontrado'} · {carrierLabel(vehicleById.get(l.veiculo_id),l)}</span>
    <small>Vinculado em {pretty(l.inicio_em)}. Vínculo não autoriza expedição.</small>
@@ -203,7 +205,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
   </article>)}</div>
   {current.length===0&&<p>Nenhum motorista vinculado. Não haverá associação automática pela placa.</p>}
   <h3>Histórico de vínculos ({history.length})</h3>
-  <div className="ft-fleet-items">{history.map(l=><article key={l.id}>
+  <div className="ft-fleet-items">{(compact?history.filter(l=>l.motorista_operacional_id===initialDriverId):history).map(l=><article key={l.id}>
    <b>{driverName(allDrivers,l.motorista_operacional_id)}</b>
    <span>{vehicleById.get(l.veiculo_id)?.placa||'Veículo não encontrado'} · {carrierLabel(vehicleById.get(l.veiculo_id),l)}</span>
    <small>{pretty(l.inicio_em)} até {pretty(l.fim_em)}</small>

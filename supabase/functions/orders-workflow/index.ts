@@ -1,3 +1,5 @@
+import {registryPreview,nextDocument,cachedLookup,fetchRegistryDocument,applyRegistryBatch,reverseRegistryBatch} from './registry-cleanup.mjs';
+import {lookupCustomerDirectory} from './customer-directory.mjs';
 import {freightReceipt} from './freight-receipts.mjs';
 import {findFreightRate,resolveFreightRate} from './freight-rates.mjs';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
@@ -43,6 +45,57 @@ Deno.serve(async(req)=>{
   const permission=await client.rpc('fc_operacao_autorizada');if(permission.error||permission.data!==true)return Response.json({error:'Aplicativo sem aprovação operacional.'},{status:403,headers:cors});
   const stateClient=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
   const {data:row,error:loadError}=await stateClient.from('fc_app_state').select('estado,versao').eq('empresa_id',p.empresa_id).single();if(loadError||!row)throw new Error('Base não encontrada. Atualize os dados.');
+  // All bulk operations use the authenticated master, tenant state and optimistic version checks.
+  if(['REGISTRY_STATUS','REGISTRY_NEXT','REGISTRY_RETRY_ERRORS','REGISTRY_APPLY','REGISTRY_REVERSE'].includes(b.action)){
+   if(p.perfil!=='MASTER')return Response.json({error:'Saneamento restrito ao Master.'},{status:403,headers:cors});
+   const state=row.estado,now=Date.now(),at=new Date(now).toISOString();
+   const store=state.saneamentoCadastros??={consultas:{},historico:[]};
+   const preview=(s:any,version:number)=>Response.json({...registryPreview(s),version},{headers:cors});
+   async function persist(s:any,version:number){
+    const {data:saved,error}=await stateClient.rpc('fc_gravar_workflow',{p_empresa:p.empresa_id,p_actor:user.id,p_versao:version,p_estado:s});
+    if(error||Number(saved)!==Number(version)+1)throw Error('Os dados mudaram. Atualize a análise antes de continuar.');
+    return Number(saved);
+   }
+   if(b.action==='REGISTRY_STATUS')return preview(state,row.versao);
+   if(b.action==='REGISTRY_RETRY_ERRORS'){
+    if(store.lock&&Number(store.lock.expires)>now)throw Error('Uma consulta está em processamento.');
+    for(const [key,v] of Object.entries(store.consultas))if((v as any).error)delete store.consultas[key];
+    return preview(state,await persist(state,row.versao));
+   }
+   if(b.action==='REGISTRY_APPLY'||b.action==='REGISTRY_REVERSE'){
+    if(Number(b.version)!==Number(row.versao)||b.confirmado!==true)throw Error('Confira a prévia atualizada e confirme a operação.');
+    if(store.lock&&Number(store.lock.expires)>now)throw Error('Aguarde a consulta em andamento.');
+    if(b.action==='REGISTRY_APPLY')applyRegistryBatch(state,{id:crypto.randomUUID(),at,actor:user.id});
+    else reverseRegistryBatch(state,{id:String(b.batchId||''),at,actor:user.id});
+    return preview(state,await persist(state,row.versao));
+   }
+   const doc=nextDocument(state);
+   if(!doc)return preview(state,row.versao);
+   if(store.lock&&Number(store.lock.expires)>now||Number(store.nextAt||0)>now)return preview(state,row.versao);
+   const cached=cachedLookup(state,doc);
+   if(cached){store.consultas[doc]={result:cached};return preview(state,await persist(state,row.versao));}
+   // Reserve the next request before making it. A separate request cannot use this same slot.
+   const lease=crypto.randomUUID();
+   store.lock={id:lease,expires:now+30000};store.nextAt=now+25000;
+   await persist(state,row.versao);
+   let entry:any;
+   let rateLimited=false;
+   try{entry={result:await fetchRegistryDocument(doc,{now:at})};}
+   catch(e){rateLimited=(e as any)?.status===429;entry={error:rateLimited?'Limite da API atingido':String((e as Error)?.message||'Falha de consulta').slice(0,160),at};}
+   for(let attempt=0;attempt<3;attempt++){
+    const fresh=await stateClient.from('fc_app_state').select('estado,versao').eq('empresa_id',p.empresa_id).single();
+    if(fresh.error||!fresh.data)throw Error('Não foi possível salvar o retorno cadastral.');
+    const current=fresh.data.estado.saneamentoCadastros;
+    if(current?.lock?.id!==lease)throw Error('Reserva de consulta expirou. Atualize a análise.');
+    current.consultas[doc]=entry;delete current.lock;
+    if(rateLimited)current.nextAt=Math.max(Number(current.nextAt||0),Date.now()+65000);
+    try{return preview(fresh.data.estado,await persist(fresh.data.estado,fresh.data.versao));}catch(e){if(attempt===2)throw e;}
+   }
+  }
+  if(b.action==='CUSTOMER_DIRECTORY'){
+   if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))return Response.json({error:'Consulta cadastral restrita à administração.'},{status:403,headers:cors});
+   return Response.json(await lookupCustomerDirectory(row.estado,b.documento,{refresh:b.refresh===true}),{headers:cors});
+  }
   if(b.action==='SUPPLIER_DOCS_SYNC'){
    if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))return Response.json({error:'Conferência de documentos restrita à administração.'},{status:403,headers:cors});
    const c=(row.estado.cargas||[]).find(x=>x.id===b.cargaId&&x.status!=='CANCELADA');
@@ -160,13 +213,13 @@ Deno.serve(async(req)=>{
    if(linkError)throw new Error('Não foi possível conferir o veículo vinculado: '+linkError.message);
    if(association){
     const {data:vehicle,error:vehicleError}=await stateClient.from('fc_veiculos')
-     .select('id,placa,capacidade_kg,ativo,transportadora_nome,transportadora_cnpj')
+     .select('id,placa,placas_carretas,capacidade_kg,ativo,transportadora_nome,transportadora_cnpj')
      .eq('empresa_id',p.empresa_id).eq('id',association.veiculo_id).single();
     if(vehicleError||!vehicle||vehicle.ativo===false)throw new Error('O veículo vinculado não está disponível. Revise o cadastro.');
     if(sendingSupplier?(String(supplierOrder.veiculoId)!==String(vehicle.id)||String(supplierOrder.vinculoFrotaId)!==String(association.id)):b.veiculoId&&String(b.veiculoId)!==String(vehicle.id))
      throw new Error('O vínculo deste motorista mudou. Atualize a tela antes de gravar.');
     b.internalFleetVehicle={
-     motoristaId:driverId,id:vehicle.id,vinculoId:association.id,placa:vehicle.placa,
+     motoristaId:driverId,id:vehicle.id,vinculoId:association.id,placa:vehicle.placa,placas_carretas:vehicle.placas_carretas,
      capacidade_kg:vehicle.capacidade_kg,transportadora_nome:vehicle.transportadora_nome,
      transportadora_cnpj:vehicle.transportadora_cnpj
     };

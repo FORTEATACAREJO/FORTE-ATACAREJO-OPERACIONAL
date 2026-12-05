@@ -89,18 +89,25 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  const sends=page.locator('#ft-campo-7');
  assert.equal(await sends.locator('.ft-send-list > details[open]').count(),0);
  assert((await sends.boundingBox()).height<440);
- await sends.getByText('Pedido ao fornecedor',{exact:true}).click();
- const supplierSend=sends.getByRole('button',{name:'Enviar PDF ao fornecedor',exact:true});
+ const supplierPanel=page.getByRole('region',{name:'Pedido ao fornecedor',exact:true});
+ assert(await supplierPanel.isVisible());
+ const supplierSend=supplierPanel.getByRole('button',{name:'Enviar PDF ao fornecedor',exact:true});
  assert(await supplierSend.isDisabled());
- await sends.getByRole('button',{name:'Prévia do pedido ao fornecedor',exact:true}).click();
- const supplierPreview=sends.getByRole('region',{name:'Prévia do pedido ao fornecedor'});
- assert.match(await supplierPreview.locator('object').getAttribute('data'),/^blob:/);
- assert.equal(await supplierPreview.locator('object').isVisible(),size.width>700);
- assert(await supplierPreview.getByRole('link',{name:'Abrir a prévia do PDF em tela cheia'}).isVisible());
+ await supplierPanel.getByRole('button',{name:'Prévia do pedido ao fornecedor',exact:true}).click();
+ const supplierPreview=supplierPanel.getByRole('region',{name:'Prévia do pedido ao fornecedor'});
+ const saveReview=supplierPanel.getByRole('button',{name:'Salvar conferência',exact:true});
+ assert(await saveReview.isDisabled());
+ const external=supplierPreview.getByRole('link',{name:'Abrir prévia em outra aba'});
+ assert.match(await external.getAttribute('href'),/^blob:/);
+ const popupPromise=page.waitForEvent('popup');
+ await external.click();
+ const popup=await popupPromise;
+ await popup.close();
  assert(await supplierSend.isDisabled());
- await supplierPreview.getByRole('button',{name:'Marcar como conferido',exact:true}).click();
- await supplierPreview.getByRole('button',{name:'PDF conferido',exact:true}).waitFor();
- assert(await supplierSend.isEnabled());
+ await saveReview.click();
+ await supplierPanel.getByRole('button',{name:'Conferência salva',exact:true}).waitFor();
+ assert(await page.evaluate(()=>Boolean(window.fixtureState.comprasFornecedor[0].espelhoConferido?.at)));
+ assert(await supplierSend.isDisabled(),'Pedido com transporte incompleto continua bloqueado para envio');
  await sends.getByText('Ordem de carregamento',{exact:true}).click();
  assert(await sends.getByRole('button',{name:'Enviar PDF ao motorista',exact:true}).isDisabled());
  await sends.getByText('Orçamento do cliente',{exact:true}).click();
@@ -120,7 +127,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await page.getByRole('button',{name:'Alterar motorista',exact:true}).click();
  const change=page.getByRole('region',{name:'Alterar motorista da carga'});await change.waitFor();assert(await change.getByRole('button',{name:'Salvar novo motorista'}).isDisabled());await page.evaluate(()=>window.addReplacementDriver());await change.getByRole('combobox',{name:'Novo motorista da carga'}).selectOption('m2');await change.getByRole('button',{name:'Salvar novo motorista'}).click();await page.waitForFunction(()=>window.fixtureState.cargas[0].motoristaId==='m2');assert.equal(await page.evaluate(()=>window.fixtureState.comprasFornecedor[0].numero),'OS-000001');assert.deepEqual(await page.evaluate(()=>window.fixtureState.cargas[0].placas),[]);assert.equal(await page.getByRole('button',{name:'Link de atualização cadastral'}).count(),0);
  await page.getByText('Cadastro do motorista',{exact:true}).click();
- await page.getByRole('button',{name:'Vincular motorista e veículo',exact:true}).click();const linkModal=page.getByRole('dialog',{name:'Motoristas FORTE-OP'});await linkModal.waitFor();const linkForm=linkModal.getByRole('form',{name:'Vincular motorista a veículo'});await linkForm.waitFor();const left=linkForm.getByRole('region',{name:'Motoristas',exact:true});const right=linkForm.getByRole('region',{name:'Veículos',exact:true});assert.equal(await left.getByRole('button',{name:/Motorista substituto/}).getAttribute('aria-pressed'),'true');assert.equal(await left.getByRole('button',{name:/^Motorista ·|^Motorista Sem vínculo/}).count(),0);const vehicleRect=await right.boundingBox(),confirmRect=await linkForm.getByRole('button',{name:'VINCULAR MOTORISTA',exact:true}).boundingBox();assert(vehicleRect.y+vehicleRect.height<=confirmRect.y+1,'confirmação abaixo da seleção de veículo');assert(await linkForm.getByRole('region',{name:'Veículos',exact:true}).getByRole('searchbox',{name:'Buscar veículo pela placa'}).isVisible());assert.equal(await linkForm.getByRole('button',{name:'VINCULAR MOTORISTA',exact:true}).isDisabled(),true);await linkModal.getByRole('button',{name:/VOLTAR AO PEDIDO/}).click();assert.equal(await page.getByLabel('Selecionar carga do PEDIDOS FT',{exact:true}).locator('option').first().innerText(),'OS-000001');
+ await page.getByRole('button',{name:'Vincular motorista e veículo',exact:true}).click();const linkModal=page.getByRole('dialog',{name:'Motoristas FORTE-OP'});await linkModal.waitFor();const linkForm=linkModal.getByRole('form',{name:'Vincular motorista a veículo'});await linkForm.waitFor();const left=linkForm.getByRole('region',{name:'Motoristas',exact:true});const right=linkForm.getByRole('region',{name:'Veículos',exact:true});assert.equal(await left.count(),0);assert(await linkModal.getByText(/Motorista da carga: Motorista substituto/i).isVisible());const vehicleRect=await right.boundingBox(),confirmRect=await linkForm.getByRole('button',{name:'VINCULAR MOTORISTA',exact:true}).boundingBox();assert(vehicleRect.y+vehicleRect.height<=confirmRect.y+1,'confirmação abaixo da seleção de veículo');assert(await linkForm.getByRole('region',{name:'Veículos',exact:true}).getByRole('searchbox',{name:'Buscar veículo pela placa'}).isVisible());assert.equal(await linkForm.getByRole('button',{name:'VINCULAR MOTORISTA',exact:true}).isDisabled(),true);await linkModal.getByRole('button',{name:/VOLTAR AO PEDIDO/}).click();assert.equal(await page.getByLabel('Selecionar carga do PEDIDOS FT',{exact:true}).locator('option').first().innerText(),'OS-000001');
 
  await page.getByRole('button',{name:'Link de atualização cadastral'}).click();const intake=page.getByRole('region',{name:'Atualização cadastral por link'});await intake.waitFor();const box=intake.getByRole('checkbox',{name:'Categoria CNH',exact:true});await box.waitFor();assert.equal(await box.evaluate(e=>Math.round(e.getBoundingClientRect().width)),20);assert.equal(await box.evaluate(e=>Math.round(e.getBoundingClientRect().height)),20);assert.equal(await box.evaluate(e=>getComputedStyle(e.closest('label')).flexDirection),'row');assert(await intake.getByRole('heading',{name:'Motorista',exact:true}).isVisible());assert(await intake.getByRole('heading',{name:'Veículo',exact:true}).isVisible());assert(await intake.getByRole('heading',{name:'Proprietário',exact:true}).isVisible());assert.equal(await intake.getByRole('checkbox',{name:'CPF ou CNPJ do proprietário',exact:true}).count(),0);assert.equal(await intake.getByRole('checkbox',{name:'CNH frente',exact:true}).count(),0);assert(await intake.getByRole('checkbox',{name:'Chave Pix do frete',exact:true}).isVisible());const initial=await box.isChecked();await box.click();assert.equal(await box.isChecked(),!initial);await intake.getByRole('button',{name:'Limpar seleção'}).click();assert.equal(await intake.getByRole('button',{name:'Gerar link individual (7 dias)'}).isDisabled(),true);
 

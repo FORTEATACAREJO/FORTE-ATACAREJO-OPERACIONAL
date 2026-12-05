@@ -43,10 +43,11 @@ function FtOptions({onSelect,extraActions,canConfigure,onRegistry,onUsers}){
    <button type="button" onClick={()=>select(()=>onSelect('relatorios'))}>Relatórios</button>
    {canConfigure&&<button type="button" onClick={()=>select(()=>onSelect('destinatarios'))}>Destinatários internos</button>}
    {onRegistry&&<>
+    <button type="button" onClick={()=>select(()=>onRegistry('produtos'))}>Produtos</button>
     <button type="button" onClick={()=>select(()=>onRegistry('fornecedores'))}>Fornecedores</button>
-    {onUsers&&<button type="button" onClick={()=>select(onUsers)}>Usuários</button>}
-    <button type="button" onClick={()=>select(()=>onRegistry('motoristas'))}>Motoristas</button>
     <button type="button" onClick={()=>select(()=>onRegistry('clientes'))}>Clientes</button>
+    <button type="button" onClick={()=>select(()=>onRegistry('motoristas'))}>Motoristas e veículos</button>
+    {onUsers&&<button type="button" onClick={()=>select(onUsers)}>Usuários</button>}
    </>}
    {extraActions}
   </div>
@@ -300,6 +301,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   </header>
   <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · <Pill tone={cargasPendentes?'warn':'good'}>{cargasPendentes?`${cargasPendentes} carga(s) a conferir`:'Sem pendências'}</Pill></summary><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div></details>
   <div className="ft-picker"><label htmlFor="ft-carga">Nossa OS</label><select id="ft-carga" aria-label="Selecionar carga do PEDIDOS FT" value={cargaId} onChange={e=>{setSelection(e.target.value);onSelectCarga?.(e.target.value);}}>{cargas.map(x=>{const linked=(data.comprasFornecedor||[]).find(o=>o.id===x.compraFornecedorId||o.cargaId===x.id);return <option key={x.id} value={x.id}>{linked?.numero||x.numeroOS||'OS não vinculada'}</option>;})}</select>
+   {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<section className="ft-subsection" aria-label="Pedido ao fornecedor" key={'supplier-send-'+c.id}><h3>Pedido ao fornecedor</h3><div className="ft-send-list">{onPurchaseActions(order)}</div></section>}
    <SupplierOrderNumber key={c.id} supplier={supplier} order={order} onRefreshConfirmation={onRefreshConfirmation} value={c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor} canConfirm={!!order?.id&&!!onConfirmSupplierOrder&&!c.finalizadaEm&&c.status!=='CANCELADA'&&order.status!=='CANCELADO'} busy={busy} onConfirm={(numero,evidencia)=>onConfirmSupplierOrder(order.id,numero,evidencia)} onSearch={onSearchSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchSupplierOrder(order.id):undefined} onLink={onLinkSupplierOrder?messageId=>onLinkSupplierOrder(order.id,messageId):undefined} onUnlink={onUnlinkSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')&&!c.finalizadaEm&&!c.fretePublicadaId&&!c.ordemEnviadaEm?(numero,motivo)=>onUnlinkSupplierOrder(order?.id,c.id,numero,motivo):undefined}/>
   </div>
 
@@ -320,11 +322,9 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {items.map((item,i)=><div className="ft-line" key={item.produtoId||i}><span>{text(item.produto)}</span><b>{number(item.qtd)} sacos</b></div>)}
    {!items.length&&<p className="ft-hint">Nenhum produto na carga.</p>}
    <div className="ft-subsection"><div className="ft-subsection-heading"><h4>Paletes da carga</h4><Pill tone={needsPalletAttention?'warn':'good'}>{pallets.label}</Pill></div>
-   <Field label="Regra de paletes definida em" value={(c.regraPallets||order?.regraPallets)?'Condição registrada no pedido ou na carga':supplier?.condicaoPaletes?'Cadastro do fornecedor':'Condição do pedido — conferir fornecedor'}/>
    <Field label="Quantidade registrada" value={pallets.quantity===null?'Pendente':number(pallets.quantity)+' paletes'}/>
-   <Field label="Situação" value={pallets.status}/>
-   {pallets.needsRelease&&onReleasePallets&&<button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={()=>onReleasePallets(c.id)}>Registrar liberação do fornecedor</button>}
-   {pallets.needsRelease&&<p className="ft-warning" role="status">Solicitação de paletes: comprovação de liberação do vendedor pendente antes da expedição.</p>}
+   {String(pallets.rule).startsWith('Solicitar')?<Pill tone={pallets.needsRelease?(pallets.returnRecord?.status==='RECUSADO'?'bad':'warn'):'good'}>{pallets.needsRelease?(pallets.returnRecord?.status==='RECUSADO'?'NÃO AUTORIZADO':pallets.returnRecord?.status==='PARCIAL'?'LIBERAÇÃO PARCIAL':'AGUARDANDO LIBERAÇÃO'):'LIBERADO PELO FORNECEDOR'}</Pill>:<Field label="Situação" value={pallets.status}/>}
+   {pallets.returnRecord&&<small>Retorno: {pallets.returnRecord.channel} · {pallets.returnRecord.quantity} paletes · {new Date(pallets.returnRecord.at).toLocaleString('pt-BR')}</small>}
    {needsPalletAttention&&!pallets.needsRelease&&<p className="ft-warning" role="status">Revise a preferência de paletes no cadastro do fornecedor e confira esta carga.</p>}
    </div>
   </Panel>
@@ -386,7 +386,6 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
 
   <Panel title="Envios da carga" id="ft-campo-7">
    <div className="ft-send-list" key={c.id}>
-    {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<details name="ft-envios"><summary>Pedido ao fornecedor</summary>{onPurchaseActions(order)}</details>}
     <details name="ft-envios"><summary>Ordem de carregamento</summary>
      {onReviewDriver?onReviewDriver(c,<button type="button" className="ft-outline" onClick={()=>go('ordem',7)}>Preparar ordem</button>):<>
       <button type="button" className="ft-outline" onClick={()=>go('ordem',7)}>{c.ordemRevisadaEm?'Abrir ordem':'Conferir ordem para envio'}</button>
