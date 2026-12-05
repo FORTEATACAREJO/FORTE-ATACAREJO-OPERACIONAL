@@ -8,7 +8,7 @@ export async function lookupCustomerDirectory(state,document,{refresh=false,fetc
  const cnpj=digits(document);if(!validCnpj(cnpj))throw Error('Informe um CNPJ válido.');
  const matches=(state.clientes||[]).filter(c=>digits(c.documento)===cnpj);
  if(matches.length>1)throw Error('CNPJ duplicado na base. Confira as fichas existentes.');
- const stored=state.saneamentoCadastros?.consultas?.[cnpj]?.result||matches[0]?.consultaCadastral;
+ const stored=[state.saneamentoCadastros?.consultas?.[cnpj]?.result,matches[0]?.consultaCadastral].filter(x=>x?.documento===cnpj&&x?.source==='CNPJ_WS'&&x?.dados?.razaoSocial).sort((a,b)=>(Date.parse(b.consultadoEm)||0)-(Date.parse(a.consultadoEm)||0))[0];
  if(!refresh&&stored?.documento===cnpj&&stored?.dados?.razaoSocial&&stored?.source==='CNPJ_WS')return {...stored,cache:true};
  const response=await fetcher('https://publica.cnpj.ws/cnpj/'+cnpj,{signal:AbortSignal.timeout(5000),headers:{Accept:'application/json'}});
  if(!response.ok)throw Object.assign(Error(response.status===404?'CNPJ não localizado.':response.status===429?'Limite da API atingido. Aguarde nova janela de consulta.':'Consulta cadastral indisponível. Tente novamente.'),{status:response.status});
