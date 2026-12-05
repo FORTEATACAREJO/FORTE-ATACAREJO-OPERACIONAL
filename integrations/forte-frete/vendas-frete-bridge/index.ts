@@ -39,7 +39,7 @@ Deno.serve(async(req)=>{
    if(r.status==='PEDIDO_VINCULADO'&&r.carga_vendas_id){const sync=await admin.rpc('frete_sincronizar_comprovante',{p_carga_vendas:r.carga_vendas_id});if(sync.error)throw sync.error;}
    return Response.json(result,{headers});
   }
-  const {data:drivers,error:driversError}=await admin.from('motoristas').select(DRIVER_FIELDS.replace('componentes,rntrc,proprietario_nome)', 'componentes,rntrc,proprietario_nome,proprietario_cpf_cnpj,favorecido_id)')+',proprietario_cpf_cnpj,documentos_motorista(id,tipo,status)').in('status_cadastro',['aprovado','legado']);if(driversError)throw driversError;
+  const {data:drivers,error:driversError}=await admin.from('motoristas').select(DRIVER_FIELDS.replace('componentes,rntrc,proprietario_nome)', 'componentes,rntrc,proprietario_nome,favorecido_id)')+',documentos_motorista(id,tipo,status)').in('status_cadastro',['aprovado','legado']);if(driversError)throw driversError;
   if(body.action==='LIST_DRIVERS')return Response.json({motoristas:directoryRows(drivers||[])},{headers});
   if(!['PUBLISH','SYNC_PAYMENT','DRIVER_DETAILS'].includes(body.action))throw new Error('Ação inválida.');
   const {data:row,error:stateError}=await vendas.rpc('fc_carregar_estado');if(stateError)throw stateError;
