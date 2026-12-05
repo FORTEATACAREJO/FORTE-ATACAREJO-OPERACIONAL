@@ -23,11 +23,11 @@ function FtTitle({subtitle,heading}) {
   <div><h2 ref={heading} tabIndex={heading?-1:undefined}>PEDIDOS FT</h2><p>{subtitle}</p></div>
  </div>;
 }
-function FtOptions({onSelect,extraActions,canConfigure}){
+function FtOptions({onSelect,extraActions,canConfigure,onRegistry,onUsers}){
  const options=useRef(null);
- function select(view){
+ function select(action){
   options.current.open=false;
-  onSelect(view);
+  action();
  }
  return <details className={`ft-options${extraActions?" ft-admin-tools":""}`} ref={options} onKeyDown={event=>{
   if(event.key==='Escape'&&options.current.open){
@@ -37,9 +37,15 @@ function FtOptions({onSelect,extraActions,canConfigure}){
  }}>
   <summary aria-label="Mais opções" className="ft-outline"><span aria-hidden="true">⋮</span></summary>
   <div className="ft-options-list">
-   <button type="button" onClick={()=>select('cargas')}>Todas as cargas</button>
-   <button type="button" onClick={()=>select('relatorios')}>Relatórios</button>
-   {canConfigure&&<button type="button" onClick={()=>select('destinatarios')}>Destinatários internos</button>}
+   <button type="button" onClick={()=>select(()=>onSelect('cargas'))}>Todas as cargas</button>
+   <button type="button" onClick={()=>select(()=>onSelect('relatorios'))}>Relatórios</button>
+   {canConfigure&&<button type="button" onClick={()=>select(()=>onSelect('destinatarios'))}>Destinatários internos</button>}
+   {onRegistry&&<>
+    <button type="button" onClick={()=>select(()=>onRegistry('fornecedores'))}>Fornecedores</button>
+    {onUsers&&<button type="button" onClick={()=>select(onUsers)}>Usuários</button>}
+    <button type="button" onClick={()=>select(()=>onRegistry('motoristas'))}>Motoristas</button>
+    <button type="button" onClick={()=>select(()=>onRegistry('clientes'))}>Clientes</button>
+   </>}
    {extraActions}
   </div>
  </details>;
@@ -178,7 +184,7 @@ function DriverChange({carga,options=[],onSave,onAdjustPallets,busy}){
  </div>}</div>;
 }
 
-export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>(data.cargas||[]).filter(x=>x?.id).slice().reverse(),[data.cargas]);
  const [selection,setSelection]=useState(initialCargaId);
  const [loadView,setLoadView]=useState(null);
@@ -227,7 +233,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <FtTitle heading={loadHeading} subtitle={loadView==='relatorios'?'Relatórios':'Todas as cargas'}/>
    <div className="ft-top-actions">
     <button type="button" className="ft-outline" onClick={()=>setLoadView(null)}>Voltar</button>
-    <FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/>
+    <FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/>
    </div>
   </header>
   <PedidosFTLoadPanel data={data} cargas={cargas} onClose={onFinalize} onPurge={onPurgeTestOrder} busy={busy} showReports={loadView==='relatorios'} pendingFilter={pendingFilter} onOpen={id=>{
@@ -235,7 +241,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    setLoadView(null);
   }}/>
  </section>;
- if(!d)return <section className="ft-app" aria-label="PEDIDOS FT"><header className="ft-top"><FtTitle subtitle="Criação e acompanhamento de pedidos"/><FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={setLoadView}/></header><Panel title="Nenhuma carga localizada"><p>Cadastre um pedido ao fornecedor para iniciar o primeiro dossiê.</p><button type="button" className="ft-primary" onClick={()=>go('novo-fornecedor')}>Criar pedido ao fornecedor</button></Panel></section>;
+ if(!d)return <section className="ft-app" aria-label="PEDIDOS FT"><header className="ft-top"><FtTitle subtitle="Criação e acompanhamento de pedidos"/><FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={setLoadView}/></header><Panel title="Nenhuma carga localizada"><p>Cadastre um pedido ao fornecedor para iniciar o primeiro dossiê.</p><button type="button" className="ft-primary" onClick={()=>go('novo-fornecedor')}>Criar pedido ao fornecedor</button></Panel></section>;
  const {carga:c,order,supplier,driver,clients,reconciliation:r,finance,pallets,documents,items,timeline}=d;
  const savedPlates=(c?.placas||[]).filter(Boolean);
  const currentLink=fleetLinks.find(link=>link.fim_em==null&&link.motorista_operacional_id===(c?.motoristaId||driver?.id));
@@ -259,7 +265,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  return <section className="ft-app ft-overview" aria-label="PEDIDOS FT">
   <header className="ft-top">
    <FtTitle subtitle="Criação e acompanhamento de pedidos"/>
-   <div className="ft-top-actions"><button type="button" className="ft-primary ft-create-btn ft-approve-action" onClick={()=>go('novo-fornecedor')}>Novo pedido ao fornecedor</button><FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
+   <div className="ft-top-actions"><button type="button" className="ft-primary ft-create-btn ft-approve-action" onClick={()=>go('novo-fornecedor')}>Novo pedido ao fornecedor</button><FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
   </header>
   <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · <Pill tone={cargasPendentes?'warn':'good'}>{cargasPendentes?`${cargasPendentes} carga(s) a conferir`:'Sem pendências'}</Pill></summary><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div></details>
   <div className="ft-picker"><label htmlFor="ft-carga">Nossa OS</label><select id="ft-carga" aria-label="Selecionar carga do PEDIDOS FT" value={cargaId} onChange={e=>{setSelection(e.target.value);onSelectCarga?.(e.target.value);}}>{cargas.map(x=>{const linked=(data.comprasFornecedor||[]).find(o=>o.id===x.compraFornecedorId||o.cargaId===x.id);return <option key={x.id} value={x.id}>{linked?.numero||x.numeroOS||'OS não vinculada'}</option>;})}</select>
