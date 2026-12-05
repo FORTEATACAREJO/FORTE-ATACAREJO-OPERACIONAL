@@ -71,3 +71,21 @@
 .ft-send-list>details>summary{padding:.65rem 0;min-height:44px;box-sizing:border-box;cursor:pointer;font-weight:650}
 .ft-send-list>details[open]{padding-bottom:.65rem}
 .ft-send-list>details>.ow-preview{margin:0}
+
+
+/* Padrão de ações aprovado: somente botões explicitamente classificados. */
+.ft-app button.ft-action,.ow button.ft-action{
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;
+ min-height:44px;max-width:100%;padding:9px 12px;border-radius:8px;
+ border:1px solid transparent;font-weight:650;line-height:1.25;
+ white-space:normal;text-align:center;box-sizing:border-box;
+}
+.ft-app button.ft-action-save,.ow button.ft-action-save,
+.ft-app button.ft-action-send,.ow button.ft-action-send{background:#15803d;color:#fff;border-color:#15803d}
+.ft-app button.ft-action-edit,.ow button.ft-action-edit{background:#2563eb;color:#fff;border-color:#2563eb}
+.ft-app button.ft-action-preview,.ow button.ft-action-preview{background:#a16207;color:#fff;border-color:#a16207}
+.ft-app button.ft-action-delete,.ow button.ft-action-delete{background:#dc2626;color:#fff;border-color:#dc2626}
+.ft-app button.ft-action-back,.ow button.ft-action-back{background:#f1f1f1;color:#222;border-color:#dedede}
+.ft-app button.ft-action:focus-visible,.ow button.ft-action:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
+.ft-app button.ft-action:disabled,.ow button.ft-action:disabled{background:#e5e7eb;color:#6b7280;border-color:#d1d5db;cursor:not-allowed;opacity:1}
+.ft-action-icon{flex:0 0 18px;width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
