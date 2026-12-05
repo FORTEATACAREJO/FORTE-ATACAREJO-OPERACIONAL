@@ -235,7 +235,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <FtTitle subtitle="Pedidos com Agente Master"/>
    <button type="button" className="ft-outline" onClick={()=>setLoadView(null)}>Voltar</button>
   </header>
-  <PedidosFTAgentEntry onContinuePurchase={onContinueAgentPurchase} data={data} fleetLinks={fleetLinks} fleetVehicles={fleetVehicles} busy={busy}/>
+  <PedidosFTAgentEntry draftKey={currentUser?.user_id?'forte-agente-rascunho:'+(currentUser.empresa_id||'')+':'+currentUser.user_id:undefined} onContinuePurchase={onContinueAgentPurchase} data={data} fleetLinks={fleetLinks} fleetVehicles={fleetVehicles} busy={busy}/>
  </section>;
  if(loadView)return <section className="ft-app" aria-label="PEDIDOS FT">
   <header className="ft-top">

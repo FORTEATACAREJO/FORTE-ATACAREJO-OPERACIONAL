@@ -18,8 +18,29 @@ const isCiplan=s=>/CIPLAN/i.test(String(s?.nome||s?.id||''));
 export function transportPreview(freight,ciplan,transport){
  return freight==='FOB'&&!ciplan?{motorista:transport.motorista,placas:[...transport.placas],provisorio:transport.provisorio}:{};
 }
-export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles=[],busy=false,onContinuePurchase}){
+function readDraft(key){
+ if(!key)return null;
+ try{
+  const saved=JSON.parse(localStorage.getItem(key));
+  if(!saved?.form||!Array.isArray(saved.form.items)||!Number.isFinite(Date.parse(saved.savedAt)))return null;
+  return saved;
+ }catch{return null;}
+}
+export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles=[],busy=false,onContinuePurchase,draftKey}){
  const [driverQuery,setDriverQuery]=useState('');
+ const [draft,setDraft]=useState(()=>readDraft(draftKey)),[draftStatus,setDraftStatus]=useState('');
+ function saveDraft(){
+  const saved={form,savedAt:new Date().toISOString()};
+  try{
+   localStorage.setItem(draftKey,JSON.stringify(saved));setDraft(saved);
+   setDraftStatus('Rascunho salvo neste aparelho.');
+  }catch{setDraftStatus('Não foi possível salvar o rascunho neste aparelho.');}
+ }
+ function restoreDraft(){
+  if(!draft)return;
+  setForm({...initial(),...draft.form});setDriverQuery('');setReview(null);setApproved(false);setOpen(true);
+  setDraftStatus('Rascunho reaberto para edição.');
+ }
  const [open,setOpen]=useState(true),[form,setForm]=useState(initial),[review,setReview]=useState(null),[approved,setApproved]=useState(false);
  const suppliers=(data.fornecedores||[]).filter(s=>s.id&&s.ativo!==false);
  const units=(data.unidades||[]).filter(u=>u.id&&u.ativo!==false&&u.cnpj);
@@ -63,7 +84,12 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
  }
  return <section className="ft-card" aria-label="Agente Master — compras">
   <div className="ft-card-heading"><h3>AGENTE MASTER — PEDIDO AO FORNECEDOR</h3><button type="button" className={open?'ft-outline':'ft-primary'} disabled={busy} aria-expanded={open} onClick={()=>open?close():setOpen(true)}>{open?'Recolher formulário':'Abrir formulário do agente'}</button></div>
-  <p className="ft-hint">Confira a prévia e continue para gravar o pedido. O envio é confirmado na OS.</p>
+  {draftKey&&<div className="ow-actions">
+  <button type="button" className="ft-outline" disabled={busy} onClick={saveDraft}>Salvar rascunho</button>
+  {draft&&<button type="button" className="ft-outline" disabled={busy} onClick={restoreDraft}>Retomar rascunho</button>}
+  {draftStatus&&<p role="status">{draftStatus}</p>}
+ </div>}
+ <p className="ft-hint">Confira a prévia e continue para gravar o pedido. O envio é confirmado na OS.</p>
   {open&&<div>
    <label>Fornecedor<select aria-label="Fornecedor" value={form.supplier} disabled={!!review} onChange={e=>{const id=e.target.value;update({supplier:id,items:[],origin:'',term:''});}}><option value="">Selecione</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select></label>
    <label>Comprador<select aria-label="Comprador" value="FORTE ATACAREJO LTDA" disabled={!!review} onChange={()=>{}}><option>FORTE ATACAREJO LTDA</option></select></label>
