@@ -26,14 +26,22 @@ export function LoadCloseConfirmation({load,onClose,busy=false}){
 }
 
 function TestOrderPurge({load,os,onPurge,busy}){
- const [marked,setMarked]=useState(false),[confirmation,setConfirmation]=useState(''),[motivo,setMotivo]=useState(''),[status,setStatus]=useState(''),[saving,setSaving]=useState(false);
+ const [status,setStatus]=useState(''),[saving,setSaving]=useState(false);
  const lock=useRef(false);
  if(!onPurge)return null;
- async function purge(){if(lock.current||!marked||confirmation!==os||motivo.trim().length<5)return;lock.current=true;setSaving(true);setStatus('');try{if(!confirm('Confirmo que a OS é somente teste, que qualquer mensagem já enviada não gerou pedido externo e que a exclusão não apaga mensagens do destinatário. Excluir definitivamente?'))return;await onPurge(load.id,os,motivo.trim(),true);setMarked(false);}catch(e){setStatus(e.message||'Exclusão bloqueada.');}finally{lock.current=false;setSaving(false);}}
- return <details><summary>Excluir pedido de teste — MASTER</summary><p className="ft-hint">Exclui a OS e o pedido interno sem efeitos externos. Vendas serão desvinculadas e preservadas. Documentos, cobranças e efeitos fiscais ou logísticos bloqueiam a exclusão. Envio de teste concluído pode ser removido do sistema após confirmação; a mensagem original permanece no destinatário.</p><label style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={marked} disabled={busy||saving} onChange={e=>setMarked(e.target.checked)}/> Confirmo que esta carga é somente de teste</label>{marked&&<><label>Digite {os} para confirmar<input value={confirmation} disabled={busy||saving} onChange={e=>setConfirmation(e.target.value)} autoComplete="off"/></label><label>Motivo da exclusão<textarea value={motivo} maxLength={500} disabled={busy||saving} onChange={e=>setMotivo(e.target.value)}/></label><button type="button" className="ft-outline ft-cancel-action" disabled={busy||saving||confirmation!==os||motivo.trim().length<5} onClick={purge}>{saving?'Excluindo…':'Excluir definitivamente esta OS'}</button></>}{status&&<p role="alert">{status}</p>}</details>;
+ async function purge(){
+  if(lock.current||!confirm('Excluir '+os+'? Confirme que é somente teste e que nenhum envio gerou pedido externo. Vendas serão preservadas; efeitos fiscais, financeiros ou logísticos bloqueiam a exclusão.'))return;
+  lock.current=true;setSaving(true);setStatus('');
+  try{await onPurge(load.id,os,'Exclusão de operação de teste confirmada pelo MASTER',true);}
+  catch(e){setStatus(e.message||'Exclusão bloqueada.');}
+  finally{lock.current=false;setSaving(false);}
+ }
+ return <div><button type="button" className="ft-outline ft-cancel-action" disabled={busy||saving} onClick={purge}>{saving?'Excluindo…':'Excluir operação de teste'}</button>{status&&<p role="alert">{status}</p>}</div>;
 }
-export default function PedidosFTLoadPanel({data,cargas,showReports,onOpen,onClose,onPurge,busy=false,pendingFilter=''}){
+export default function PedidosFTLoadPanel({data,cargas,showReports,onOpen,onClose,onPurge,onPurgeBatch,busy=false,pendingFilter=''}){
  const [query,setQuery]=useState('');
+ const [selected,setSelected]=useState([]),[batchStatus,setBatchStatus]=useState(''),[batchBusy,setBatchBusy]=useState(false);
+ const batchLock=useRef(false);
  const [status,setStatus]=useState(()=>showReports||pendingFilter?'':'Pendentes');
  const suppliers=new Map((data.fornecedores||[]).map(supplier=>[supplier.id,supplier.nome]));
  const orders=data.comprasFornecedor||[];
@@ -55,6 +63,15 @@ export default function PedidosFTLoadPanel({data,cargas,showReports,onOpen,onClo
   (!status||status===current)&&
   searchKey([os,supplier,official,load.motorista].join(' ')).includes(term)
  );
+ const visibleSelected=filtered.filter(r=>selected.includes(r.load.id)).map(r=>r.load.id);
+ const allSelected=filtered.length>0&&visibleSelected.length===filtered.length;
+ async function purgeBatch(){
+  if(batchLock.current||!visibleSelected.length||!confirm('Excluir '+visibleSelected.length+' operação(ões)? Confirme que todas são testes e que nenhum envio gerou pedido externo. Vendas e auditoria serão preservadas. Se houver vínculo impeditivo, nenhuma será excluída.'))return;
+  batchLock.current=true;setBatchBusy(true);setBatchStatus('');
+  try{await onPurgeBatch(visibleSelected,'Exclusão em lote de operações de teste confirmada pelo MASTER');setSelected([]);setBatchStatus('Exclusão confirmada pelo servidor.');}
+  catch(e){setBatchStatus(e.message||'Exclusão bloqueada.');}
+  finally{batchLock.current=false;setBatchBusy(false);}
+ }
  function downloadSummary(){
   const sections=statuses.map(title=>({
    title,
@@ -69,10 +86,12 @@ export default function PedidosFTLoadPanel({data,cargas,showReports,onOpen,onClo
   <OperationStatusTabs status={status} onChange={setStatus}/>
   <label>Buscar carga<input type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="OS, fornecedor, pedido ou motorista"/></label>
   <p className="ft-hint">{filtered.length} de {records.length} cargas</p>
+  {!showReports&&onPurgeBatch&&filtered.length>0&&<div><label><input type="checkbox" checked={allSelected} disabled={busy||batchBusy} onChange={e=>setSelected(e.target.checked?filtered.map(r=>r.load.id):[])}/> Selecionar todas as cargas exibidas</label><button type="button" className="ft-outline ft-cancel-action" disabled={busy||batchBusy||!visibleSelected.length} onClick={purgeBatch}>{batchBusy?'Excluindo…':'Excluir selecionadas ('+visibleSelected.length+')'}</button>{batchStatus&&<p role="status">{batchStatus}</p>}</div>}
   {showReports&&<button type="button" className="ft-primary" disabled={!filtered.length} onClick={downloadSummary}>Baixar resumo das cargas em PDF</button>}
   {filtered.length?<ul className="ft-doc-list ft-load-list">
    {filtered.map(({load,supplier,official,os,status:current})=><li key={load.id}>
     <div>
+     {!showReports&&onPurgeBatch&&<label><input type="checkbox" aria-label={'Selecionar '+os} checked={selected.includes(load.id)} disabled={busy||batchBusy} onChange={e=>setSelected(old=>e.target.checked?[...new Set([...old,load.id])]:old.filter(id=>id!==load.id))}/> Selecionar</label>}
      <b>{os}{supplier&&' · '+supplier}</b>
      <span className={'ft-pill '+('ft-'+tones[current])}>{current==='Concluídas'?'FINALIZADA':current}</span>
      {current!=='Concluídas'&&load.fase&&<small>{load.fase}</small>}
