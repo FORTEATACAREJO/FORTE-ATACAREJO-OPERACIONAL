@@ -292,7 +292,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const missingTransport=!order.placas?.length||!driver?.cpf||!(driver.whatsapp||driver.telefone)||!(Number(driver.capacidadeMaximaKg||driver.capacidadeAlvoKg)>=Number(order.pesoKg));
   const blocked=order.pedidoRegistradoExternamente&&order.numeroPedidoFornecedor?'Pedido já registrado na indústria.':missingContact?'Cadastre o contato do fornecedor.':missingTransport?'Confira o cadastro do motorista e do conjunto antes de enviar.':'';
   return <ReviewedPDFSend key={JSON.stringify([order.id,order.revisao,order.itens,order.numeroPedidoFornecedor,order.motoristaSnapshot,order.placas,channel,email,supplier?.whatsapp])}
-   previewLabel="Prévia do pedido ao fornecedor" sendLabel="Enviar PDF ao fornecedor" makePDF={()=>purchaseReport(order)}
+   externalReview previewLabel="Prévia do pedido ao fornecedor" sendLabel="Enviar PDF ao fornecedor" makePDF={()=>purchaseReport(order)}
    onConfirm={()=>run({action:'SUPPLIER_PREVIEW',id:order.id})} onSend={()=>sendBusiness(order,false,channel,true)} busy={busy} blocked={blocked}/>;
  }
  function reviewedDriver(c,edit){

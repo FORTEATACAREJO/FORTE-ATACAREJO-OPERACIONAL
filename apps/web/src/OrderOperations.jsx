@@ -99,8 +99,9 @@ export function CustomerQuote({sales,reference,initiallyOpen=false}){
  </>;
 }
 
-export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend,busy,autoPreview=false,blocked='',edit}){
+export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend,busy,autoPreview=false,externalReview=false,blocked='',edit}){
  const [url,setURL]=useState(''),[reviewed,setReviewed]=useState(false),[working,setWorking]=useState(false),[status,setStatus]=useState('');
+ const [opened,setOpened]=useState(false);
  const lock=useRef(false), previewAt=useRef(null),reviewToken=useRef(null),started=useRef(false);
  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url);},[url]);
  async function perform(fn){
@@ -111,6 +112,7 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
  }
  function preview(){
   setReviewed(false);
+  setOpened(false);
   setURL('');
   perform(async()=>{
    previewAt.current=new Date().toISOString();
@@ -128,10 +130,11 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
   {(!autoPreview||(!url&&status)||/a prévia mudou/i.test(status))&&<button type="button" className="secondary" disabled={busy||working} onClick={preview}>{autoPreview?'Tentar abrir o PDF novamente':previewLabel}</button>}
   {autoPreview&&!url&&working&&<p role="status">Preparando PDF…</p>}
   {url&&<div className="ow-preview" role="region" aria-label={previewLabel}>
-   <object className="ow-pdf-embed" title={previewLabel} data={url} type="application/pdf" width="100%" height="480"><p>Abra o PDF para conferir o documento.</p></object>
-   <a href={url} target="_blank" rel="noreferrer">Abrir a prévia do PDF em tela cheia</a>
-   <button type="button" className="secondary" disabled={busy||working||reviewed||!!blocked} onClick={()=>perform(async()=>{await onConfirm?.();setReviewed(true);})}>{reviewed?'PDF conferido':'Marcar como conferido'}</button>
+   {!externalReview&&<object className="ow-pdf-embed" title={previewLabel} data={url} type="application/pdf" width="100%" height="480"><p>Abra o PDF para conferir o documento.</p></object>}
+   <a href={url} target="_blank" rel="noopener noreferrer" onClick={()=>setOpened(true)}>{externalReview?'Abrir prévia em outra aba':'Abrir a prévia do PDF em tela cheia'}</a>
+   {!externalReview&&<button type="button" className="secondary" disabled={busy||working||reviewed||!!blocked} onClick={()=>perform(async()=>{await onConfirm?.();setReviewed(true);})}>{reviewed?'PDF conferido':'Marcar como conferido'}</button>}
   </div>}
+  {externalReview&&url&&<button type="button" disabled={!opened||busy||working||reviewed} onClick={()=>perform(async()=>{await onConfirm();setReviewed(true);})}>{reviewed?'Conferência salva':'Salvar conferência'}</button>}
   {edit}
   {blocked&&<p className="ow-hint">{blocked}</p>}
   {(!autoPreview||url)&&<button type="button" disabled={!reviewed||busy||working||!!blocked} onClick={()=>perform(async()=>setStatus(await onSend(previewAt.current,reviewToken.current)))}>{sendLabel}</button>}
