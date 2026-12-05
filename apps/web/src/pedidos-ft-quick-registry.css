@@ -173,3 +173,5 @@
 .ft-quick-modal .ft-customer-section{border:1px solid #dce3eb;border-radius:10px;margin:0 0 10px;padding:0 12px}
 .ft-quick-modal .ft-customer-section>summary{cursor:pointer;font-weight:700;padding:12px 0;color:#19283b}
 .ft-quick-modal .ft-customer-section .ft-quick-grid{margin-top:8px}
+
+.ft-clean-stat{display:grid;gap:4px;padding:12px;background:#f4f7fa;border:1px solid #dbe3ec;border-radius:10px}.ft-clean-stat strong{font-size:22px;color:#19283b}.ft-clean-list{max-height:48dvh;overflow:auto;margin-top:12px}.ft-clean-list p{overflow-wrap:anywhere}.ft-clean-list summary{font-size:14px}
