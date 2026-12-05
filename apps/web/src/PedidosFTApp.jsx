@@ -22,7 +22,7 @@ export default function PedidosFTApp({profile,grants}){
  },[allowed,refresh]);
 
  const saveRegistry=useCallback(async(kind,item,original,prices=[])=>{
-  if(!['fornecedores','clientes'].includes(kind))throw Error('Cadastro não permitido neste atalho.');
+  if(!['produtos','fornecedores','clientes'].includes(kind))throw Error('Cadastro não permitido neste atalho.');
   const latest=await loadCloudState();
   if(!latest)throw Error('Base indisponível. Nenhum cadastro foi modificado.');
   const records=latest[kind]||[];
@@ -32,7 +32,15 @@ export default function PedidosFTApp({profile,grants}){
    if(JSON.stringify(current)!==JSON.stringify(original))throw Error('Outro usuário alterou este cadastro. Reabra a edição para não sobrescrever alterações.');
   }else if(records.some(r=>r.id===item.id))throw Error('Identificação de cadastro em uso. Tente novamente.');
   if(kind==='fornecedores'&&!validSupplierCatalog(item.produtosNegociados||[],latest,item.id))throw Error('Produto não vinculado ao catálogo deste fornecedor ou custo inválido. Atualize o cadastro.');
-  const terms=kind==='fornecedores'?supplierRegisteredTerms(item):customerRegisteredTerms(item);
+  if(kind==='produtos'){
+   const norm=v=>String(v||'').trim().toLocaleLowerCase('pt-BR');
+   if(!norm(item.nome)||!norm(item.marca)||!Number.isFinite(Number(item.pesoKg))||Number(item.pesoKg)<=0)throw Error('Confira nome, marca e peso do produto.');
+   if(records.some(p=>p.id!==item.id&&(norm(p.nome)===norm(item.nome)&&norm(p.marca)===norm(item.marca)||norm(item.codigoInterno)&&norm(p.codigoInterno)===norm(item.codigoInterno))))throw Error('Produto ou código interno já cadastrado.');
+  }else{
+   const digits=v=>String(v||'').replace(/\D/g,'');const doc=digits(kind==='clientes'?item.documento:item.cnpj);
+   if(doc&&records.some(p=>p.id!==item.id&&digits(kind==='clientes'?p.documento:p.cnpj)===doc))throw Error('CPF/CNPJ já cadastrado.');
+  }
+  const terms=kind==='fornecedores'?supplierRegisteredTerms(item):kind==='clientes'?customerRegisteredTerms(item):[];
   const next={...latest,pagamentos:registerSharedTerms(latest.pagamentos||[],terms),[kind]:original?records.map(r=>r.id===item.id?item:r):[...records,item]};
   if(kind==='clientes'&&prices.length){
    if(prices.some(p=>!(latest.produtos||[]).some(x=>x.id===p.produtoId&&x.ativo!==false)||!Number.isFinite(p.precoFinal)||p.precoFinal<=0))throw Error('Confira produtos e preços na base atual.');
@@ -40,6 +48,8 @@ export default function PedidosFTApp({profile,grants}){
   }
   const saved=await saveCloudState(next);
   if(!saved)throw Error('Servidor não confirmou o cadastro.');
+  const confirmedRecord=saved[kind]?.find(row=>row.id===item.id);
+  if(!confirmedRecord)throw Error('Cadastro não localizado na releitura.');
   setData(applyAuthUser(saved));
   if(kind==='fornecedores'){
    const confirmed=saved.fornecedores?.find(f=>f.id===item.id);
