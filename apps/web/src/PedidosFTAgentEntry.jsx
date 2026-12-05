@@ -9,6 +9,10 @@ import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
 const fmt=n=>Number(n).toLocaleString('pt-BR');
 const ficticio={motorista:'FICTÍCIO',placas:['ABC1234'],provisorio:true};
 const initial=()=>({supplier:'',unit:'',date:paymentBaseDate(new Date()),term:'',origin:'',driver:'FICTICIO',items:[]});
+const unitsPerPallet=product=>{
+ const size=Number(product?.palletQtd||product?.qtdPorPallet||product?.sacosPorPallet||product?.unidadesPorPallet);
+ return Number.isSafeInteger(size)&&size>0?size:0;
+};
 const isCiplan=s=>/CIPLAN/i.test(String(s?.nome||s?.id||''));
 export function transportPreview(freight,ciplan,transport){
  return freight==='FOB'&&!ciplan?{motorista:transport.motorista,placas:[...transport.placas],provisorio:transport.provisorio}:{};
@@ -29,13 +33,17 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
  const legacy=driver?[driver.placa1,driver.placa2,driver.placa3,driver.placa4].filter(Boolean):[];
  const plates=vehicle?.placa?[vehicle.placa,...(vehicle.placas_carretas?.length?vehicle.placas_carretas:legacy[0]===vehicle.placa?legacy.slice(1):[])]:legacy;
  const transport=form.driver==='FICTICIO'?ficticio:{motorista:driver?.nome||'',placas:plates,provisorio:false};
- const lines=form.items.map(i=>{const p=products.find(p=>p.id===i.id);return {id:i.id,produto:p?.nome||'',pesoKg:Number(p?.pesoKg||0),qtd:Number(i.qtd)};});
+ const lines=form.items.map(i=>{const p=products.find(p=>p.id===i.id);return {id:i.id,produto:p?.nome||'',pesoKg:Number(p?.pesoKg||0),qtd:Number(i.qtd),pallet:unitsPerPallet(p)};});
  const total=lines.reduce((a,b)=>a+b.qtd,0),weight=lines.reduce((a,b)=>a+b.qtd*b.pesoKg,0);
  const schedule=paymentSchedule(form.term,form.date);
  const errors=[];
  if(!supplier||!unit||!code)errors.push('Selecione fornecedor, CNPJ e código cadastrado.');
  if(!freight||!origins.some(o=>o.nome===form.origin)||!terms.includes(form.term)||!schedule.vencimentosPagamento.length)errors.push('Confira frete, expedição, data e pagamento.');
  if(!lines.length||lines.some(l=>!l.produto||!Number.isInteger(l.qtd)||l.qtd<=0||l.qtd>2000||l.pesoKg<=0))errors.push('Selecione os produtos e informe de 1 a 2.000 sacos por item.');
+ for(const line of lines.filter(line=>line.produto)){
+  if(!line.pallet)errors.push('Cadastre a quantidade por palete de '+line.produto+'.');
+  else if(line.qtd>0&&line.qtd%line.pallet!==0)errors.push(line.produto+' — use múltiplos de '+fmt(line.pallet)+' sacos.');
+ }
  if(!transport.motorista||!transport.placas[0])errors.push('Selecione motorista com veículo vinculado ou FICTÍCIO.');
  const update=patch=>{setForm(f=>({...f,...patch}));setReview(null);setApproved(false);};
  const close=()=>{setOpen(false);setReview(null);setApproved(false);};
@@ -58,8 +66,8 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
    <label>Expedição<select aria-label="Expedição" value={form.origin} disabled={!!review} onChange={e=>update({origin:e.target.value})}><option value="">Selecione</option>{origins.map(o=><option key={o.nome} value={o.nome}>{o.nome}</option>)}</select></label>
    <label>Frete<select aria-label="Frete" value={freight} disabled={!!review} onChange={()=>{}}><option value={freight}>{freight||'A confirmar no cadastro'}</option></select></label>
    <h4>Produtos comprados</h4>
-   {form.items.map((i,index)=><div className="ft-client" key={index}><label>Produto {index+1}<select aria-label={'Produto '+(index+1)} value={i.id} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,id:e.target.value}:x)})}><option value="">Selecione</option>{products.filter(p=>p.id===i.id||!form.items.some(x=>x.id===p.id)).map(p=><option key={p.id} value={p.id}>{p.nome} — {p.pesoKg} kg</option>)}</select></label><label>Quantidade (sacos)<input type="number" inputMode="numeric" min="1" max="2000" step="1" aria-label={'Quantidade (sacos) '+(index+1)} value={i.qtd} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,qtd:e.target.value}:x)})}/></label><button type="button" className="ft-outline" disabled={!!review} onClick={()=>update({items:form.items.filter((_,j)=>j!==index)})}>Excluir produto</button></div>)}
-   <button type="button" className="ft-outline" disabled={!!review||form.items.length>=products.length} onClick={()=>update({items:[...form.items,{id:'',qtd:100}]})}>+ Incluir produto</button>
+   {form.items.map((i,index)=><div className="ft-client" key={index}><label>Produto {index+1}<select aria-label={'Produto '+(index+1)} value={i.id} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,id:e.target.value,qtd:unitsPerPallet(products.find(p=>p.id===e.target.value))||''}:x)})}><option value="">Selecione</option>{products.filter(p=>p.id===i.id||!form.items.some(x=>x.id===p.id)).map(p=><option key={p.id} value={p.id}>{p.nome} — {p.pesoKg} kg</option>)}</select></label><label>Quantidade (sacos)<input type="number" inputMode="numeric" min={lines[index].pallet||1} max="2000" step={lines[index].pallet||1} aria-label={'Quantidade (sacos) '+(index+1)} value={i.qtd} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,qtd:e.target.value}:x)})}/></label>{i.id&&<small>{lines[index].pallet?fmt(lines[index].pallet)+' sacos por palete':'Quantidade por palete não cadastrada'}</small>}<button type="button" className="ft-outline" disabled={!!review} onClick={()=>update({items:form.items.filter((_,j)=>j!==index)})}>Excluir produto</button></div>)}
+   <button type="button" className="ft-outline" disabled={!!review||form.items.length>=products.length} onClick={()=>update({items:[...form.items,{id:'',qtd:''}]})}>+ Incluir produto</button>
    <p><strong>{fmt(total)} sacos · {fmt(weight)} kg</strong></p>
    <h4>Motorista e veículo</h4>
    <label>Motorista<select aria-label="Motorista" value={form.driver} disabled={!!review} onChange={e=>update({driver:e.target.value})}><option value="FICTICIO">FICTÍCIO — a contratar</option>{drivers.map(d=><option key={d.id} value={d.id}>{d.nome}</option>)}</select></label>
@@ -69,7 +77,7 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
    {review&&<section aria-label="Prévia exata do pedido ao fornecedor" className="ft-client">
     <h4>Prévia ao fornecedor — simulação</h4>
     {Object.entries({Fornecedor:review.external.fornecedor,Comprador:review.external.comprador,CNPJ:review.external.cnpj,'Código do cliente':review.external.codigo,Data:review.external.data.split('-').reverse().join('/'),Pagamento:review.external.pagamento,Vencimentos:paymentScheduleText({vencimentosPagamento:review.external.vencimentos}),Expedição:review.external.expedicao,Frete:review.external.frete}).map(([label,value])=><div className="ft-line" key={label}><span>{label}</span><b>{value}</b></div>)}
-    {review.external.produtos.map(p=><div className="ft-line" key={p.id}><span>{p.produto} — {p.pesoKg} kg</span><b>{fmt(p.qtd)} sacos</b></div>)}
+    {review.external.produtos.map(p=><div className="ft-line" key={p.id}><span>{p.produto} — {p.pesoKg} kg</span><b>{fmt(p.qtd)} sacos · {fmt(p.qtd/p.pallet)} palete(s)</b></div>)}
     <p><b>{fmt(review.external.totalSacos)} sacos · {fmt(review.external.pesoTotalKg)} kg</b></p>
     {review.external.motorista&&<><p>Motorista: {review.external.motorista}</p><p>Placas: {review.external.placas.join(' / ')}</p>{review.external.provisorio&&<p className="ft-warning">Dados provisórios — substituir antes da expedição; uso condicionado ao aceite do fornecedor.</p>}</>}
     <h4>Registro interno — não transmitido</h4><p>{review.internal.motorista} · {review.internal.placas.join(' / ')}</p>
