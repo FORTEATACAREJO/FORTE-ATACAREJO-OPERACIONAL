@@ -46,7 +46,7 @@ export function workflowCapacityCheck(state,body) {
  }else return null;
  return capacityCheck((state.motoristas||[]).find(m=>m.id===driverId),weight,{request:body.action.startsWith('SUPPLIER_')});
 }
-export function supplierDispatchCapacity(state,job) {
+export function supplierDispatchCapacity(state,job,vehicle) {
  const order=(state.comprasFornecedor||[]).find(o=>o.id===job.compraFornecedorId);
  if(!order||order.status==='CANCELADO')throw Error('Pedido indisponível.');
  if(job.snapshot!==purchaseSnapshot(order))throw Error('Pedido alterado após preparar envio. Confira e prepare o envio novamente.');
@@ -54,8 +54,9 @@ export function supplierDispatchCapacity(state,job) {
  const driver=(state.motoristas||[]).find(m=>m.id===order.motoristaId&&m.ativo!==false);
  const status=String(driver?.statusCadastro||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
  if(/PENDENTE|ANALISE|RECUSADO|CONFERENCIA|AGUARDANDO|PRE_CADASTRO|REPROVADO|INATIVO/.test(status))throw Error('Motorista aguarda aprovação.');
- const check=requireCapacity(driver,order.pesoKg,job.order?.confirmacaoCapacidade?.snapshot);
- assertSupplierTransport(order,driver);
+ const transport=driver&&vehicle?{...driver,placa1:vehicle.placa,placa2:"",placa3:"",placa4:"",capacidadeMaximaKg:Number(vehicle.capacidade_kg)||0,capacidadeAlvoKg:0}:driver;
+ const check=requireCapacity(transport,order.pesoKg,job.order?.confirmacaoCapacidade?.snapshot);
+ assertSupplierTransport(order,transport);
  return check;
 }
 
@@ -64,4 +65,17 @@ export function assertSupplierTransport(order,driver) {
  if(!driver||driver.ativo===false||driver.bloqueadoGestor===true||driver.documentosConferidos===false||!order.placas?.length||!snapshot?.cpf||!(snapshot.whatsapp||snapshot.telefone)||!(Number(snapshot.capacidadeMaximaKg||snapshot.capacidadeAlvoKg)>0))
   throw Error('Confira o cadastro do motorista e do conjunto e atualize o pedido antes de enviar ao fornecedor.');
  if(JSON.stringify(order.placas)!==JSON.stringify([driver.placa1,driver.placa2,driver.placa3,driver.placa4].filter(Boolean)))throw Error('O conjunto mudou. Atualize o pedido e confira a prévia novamente.');
+}
+
+export async function supplierDispatchVehicle(db,empresa,state,job){
+ const order=(state.comprasFornecedor||[]).find(o=>o.id===job.compraFornecedorId);
+ if(!order?.vinculoFrotaId)return;
+ const {data:link,error:linkError}=await db.from('fc_frota_vinculos').select('veiculo_id,motorista_operacional_id,fim_em')
+  .eq('empresa_id',empresa).eq('id',order.vinculoFrotaId).maybeSingle();
+ if(linkError||!link||link.fim_em||String(link.motorista_operacional_id)!==String(order.motoristaId)||String(link.veiculo_id)!==String(order.veiculoId))
+  throw Error('O vínculo do motorista com o veículo mudou. Atualize o pedido.');
+ const {data:vehicle,error:vehicleError}=await db.from('fc_veiculos').select('placa,capacidade_kg,ativo')
+  .eq('empresa_id',empresa).eq('id',link.veiculo_id).maybeSingle();
+ if(vehicleError||!vehicle||vehicle.ativo===false)throw Error('O veículo vinculado não está disponível.');
+ return vehicle;
 }
