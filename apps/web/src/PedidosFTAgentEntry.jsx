@@ -1,3 +1,4 @@
+import {lastDriverFreightRate} from '../../../supabase/functions/orders-workflow/freight-rates.mjs';
 import {supplierConfirmationChannel} from '../../../supabase/functions/orders-workflow/communications.mjs';
 import {useState} from 'react';
 import {supplierProducts,supplierTerms,supplierExpeditions} from '../../../supabase/functions/orders-workflow/domain.mjs';
@@ -9,7 +10,7 @@ import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
 
 const fmt=n=>Number(n).toLocaleString('pt-BR');
 const ficticio={motorista:'FICTÍCIO',placas:['ABC1234'],provisorio:true};
-const initial=()=>({supplier:'',unit:'',date:paymentBaseDate(new Date()),term:'',origin:'',driver:'FICTICIO',items:[]});
+const initial=()=>({supplier:'',unit:'',date:paymentBaseDate(new Date()),term:'',origin:'',driver:'FICTICIO',freightRate:'',items:[]});
 const unitsPerPallet=product=>{
  const size=Number(product?.palletQtd||product?.qtdPorPallet||product?.sacosPorPallet||product?.unidadesPorPallet);
  return Number.isSafeInteger(size)&&size>0?size:0;
@@ -77,6 +78,7 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
   if(!line.pallet)errors.push('Cadastre a quantidade por palete de '+line.produto+'.');
   else if(line.qtd>0&&line.qtd%line.pallet!==0)errors.push(line.produto+' — use múltiplos de '+fmt(line.pallet)+' sacos.');
  }
+ if(freight==='FOB'&&driver&&form.freightRate&&!(Number(form.freightRate)>0))errors.push('Confira o frete por tonelada.');
  if(!transport.motorista||!transport.placas[0])errors.push('Selecione motorista com veículo vinculado ou FICTÍCIO.');
  const update=patch=>{setForm(f=>({...f,...patch}));setReview(null);setApproved(false);};
  const close=()=>{setOpen(false);setReview(null);setApproved(false);};
@@ -115,7 +117,8 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
    <h4>Motorista e veículo</h4>
    <label>Buscar motorista<input type="search" placeholder="Nome, CPF ou placa" value={driverQuery} disabled={!!review} onChange={e=>setDriverQuery(e.target.value)}/></label>
    {query&&!matchingDrivers.length&&<p role="status">Nenhum motorista encontrado para essa busca.</p>}
-   <label>Motorista<select aria-label="Motorista" value={form.driver} disabled={!!review} onChange={e=>update({driver:e.target.value})}><option value="FICTICIO">FICTÍCIO — a contratar</option>{driverChoices.map(d=><option key={d.id} value={d.id}>{d.nome}</option>)}</select></label>
+   <label>Motorista<select aria-label="Motorista" value={form.driver} disabled={!!review} onChange={e=>update({driver:e.target.value,freightRate:lastDriverFreightRate(data.cargas,e.target.value)})}><option value="FICTICIO">FICTÍCIO — a contratar</option>{driverChoices.map(d=><option key={d.id} value={d.id}>{d.nome}</option>)}</select></label>
+   {freight==='FOB'&&driver&&<label>Frete combinado (R$ por tonelada)<input type="number" inputMode="decimal" min="0.01" step="0.01" value={form.freightRate} disabled={!!review} onChange={e=>update({freightRate:e.target.value})}/></label>}
    <p>Placa do cavalo: <b>{transport.placas[0]||'A vincular'}</b></p><p>Carretas: {transport.placas.slice(1).join(' / ')||'—'}</p>
    <p className="ft-hint">{ciplan||freight==='CIF'?'Motorista e placas exclusivos do registro interno.':transport.provisorio?'FOB: dados provisórios; substituir após contratação e somente usar se o fornecedor aceitar.':'FOB: dados do transporte seguem na prévia externa.'}</p>
    {!review&&<><ul>{errors.map(e=><li key={e}>{e}</li>)}</ul><button type="button" className="ft-primary" disabled={busy||!!errors.length} onClick={prepare}>Gerar prévia do pedido</button></>}
@@ -126,10 +129,11 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
     <p><b>{fmt(review.external.totalSacos)} sacos · {fmt(review.external.pesoTotalKg)} kg</b></p>
     {review.external.motorista&&<><p>Motorista: {review.external.motorista}</p><p>Placas: {review.external.placas.join(' / ')}</p>{review.external.provisorio&&<p className="ft-warning">Dados provisórios — substituir antes da expedição; uso condicionado ao aceite do fornecedor.</p>}</>}
     <h4>Registro interno — não transmitido</h4><p>{review.internal.motorista} · {review.internal.placas.join(' / ')}</p>
+    {review.external.frete==='FOB'&&form.freightRate&&<p>Frete interno: {Number(form.freightRate).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})} por tonelada</p>}
     {manual&&<p>Canal de envio: <strong>{channel==='EMAIL'?'E-mail':'WhatsApp'}</strong></p>}
     {onContinuePurchase?<button type="button" className="ft-primary" disabled={busy} onClick={()=>onContinuePurchase({
      fornecedorId:form.supplier,unidadeId:form.unit,pagamento:review.external.pagamento,origem:review.external.expedicao,
-     modalidadeFrete:review.external.frete,motoristaId:review.internal.provisorio?'':form.driver,
+     modalidadeFrete:review.external.frete,motoristaId:review.internal.provisorio?'':form.driver,fretePorTon:review.external.frete==='FOB'&&!review.internal.provisorio?form.freightRate:'',
      itens:review.external.produtos.map(item=>({produtoId:item.id,qtd:item.qtd}))
     })}>Continuar para gravar a OS</button>:
     !approved?<button type="button" className="ft-primary" onClick={()=>setApproved(true)}>Simular aprovação</button>:<p role="status">Aprovação simulada.</p>}

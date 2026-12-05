@@ -11,3 +11,11 @@ export function resolveFreightRate(value,tariff){
  if(!Number.isFinite(amount)||amount<0||amount>9999999999.99)throw Error('Informe um valor de frete válido.');
  return {valor:Math.round((amount+Number.EPSILON)*100)/100,fonte:blank?'TABELA':'COMBINADO',tarifaId:blank?tariff.id:null};
 }
+
+export function lastDriverFreightRate(loads,driverId){
+ if(!driverId)return '';
+ const last=(loads||[]).filter(c=>c.modalidadeFrete==='FOB'&&!/CANCELAD/i.test(c.status||'')&&
+  (c.freteMotoristaId||c.motoristaId)===driverId&&c.freteRegistradoEm&&Number(c.fretePorTon)>0)
+  .sort((a,b)=>String(b.freteRegistradoEm).localeCompare(String(a.freteRegistradoEm)))[0];
+ return last?.fretePorTon??'';
+}
