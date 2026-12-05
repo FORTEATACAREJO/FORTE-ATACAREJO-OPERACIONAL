@@ -1,0 +1,11 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {previewFleetTransfer} from '../packages/core/agente-master-frota-preview.mjs';
+function fixture(){return {empresaId:'empresa-a',vehicleId:'cavalo-a',newDriverId:'motorista-novo',expectedLinkId:'vinculo-a',vehicles:[{id:'cavalo-a',empresa_id:'empresa-a',placa:'AAA1B23',placas_carretas:['BBB2C34'],proprietario_nome:'Exemplo',chave_pix:'NAO-EXIBIR'}],drivers:[{id:'motorista-antigo',empresa_id:'empresa-a',nome:'Anterior',ativo:true},{id:'motorista-novo',empresa_id:'empresa-a',nome:'Novo',ativo:true}],links:[{id:'vinculo-a',empresa_id:'empresa-a',veiculo_id:'cavalo-a',motorista_operacional_id:'motorista-antigo',fim_em:null}],openLoads:[{id:'carga-a',empresa_id:'empresa-a',motoristaId:'motorista-antigo',os:'OS-TESTE'}]};}
+test("gera prévia e preserva entrada",()=>assert.equal((()=>{const f=fixture(),before=JSON.stringify(f),r=previewFleetTransfer(f);return r.ok&&r.previewOnly&&r.requiresManagerApproval&&r.requiresOpenLoadReview&&r.openLoads.length===1&&JSON.stringify(f)===before&&!JSON.stringify(r).includes('NAO-EXIBIR');})(),true));
+test("recusa empresa divergente",()=>assert.equal((()=>{const f=fixture();f.empresaId='outra';return !previewFleetTransfer(f).ok;})(),true));
+test("recusa vínculo desatualizado",()=>assert.equal((()=>{const f=fixture();f.expectedLinkId='antigo';return !previewFleetTransfer(f).ok;})(),true));
+test("recusa motorista com outro vínculo",()=>assert.equal((()=>{const f=fixture();f.links.push({id:'vinculo-b',empresa_id:'empresa-a',veiculo_id:'cavalo-b',motorista_operacional_id:'motorista-novo',fim_em:null});return !previewFleetTransfer(f).ok;})(),true));
+test("não inclui carga de outra empresa",()=>assert.equal((()=>{const f=fixture();f.openLoads.push({id:'externa',empresa_id:'empresa-b',motoristaId:'motorista-antigo'});return previewFleetTransfer(f).openLoads.length===1;})(),true));
+test("recusa motorista não liberado",()=>assert.equal((()=>{const f=fixture();f.drivers[1].ativo=false;return !previewFleetTransfer(f).ok;})(),true));
+test("recusa vínculo duplicado",()=>assert.equal((()=>{const f=fixture();f.links.push({...f.links[0],id:'duplicado'});return !previewFleetTransfer(f).ok;})(),true));
