@@ -2,6 +2,7 @@ import {registerSharedTerms,customerRegisteredTerms,supplierRegisteredTerms} fro
 import {paymentKey} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
 import {useCallback,useEffect,useState} from 'react';
 import OrdersWorkspace from './OrdersWorkspace.jsx';
+import RegistryCleanup from './RegistryCleanup.jsx';
 import {validSupplierCatalog} from '../../../supabase/functions/orders-workflow/supplier-catalog.mjs';
 import {applyAuthUser,loadCloudState,saveCloudState,supabase} from './supabase.js';
 
@@ -9,6 +10,7 @@ export default function PedidosFTApp({profile,grants}){
  const allowed=profile.perfil==='MASTER'&&grants.vendas?.allowed;
  const [data,setData]=useState(null);
  const [notice,setNotice]=useState('');
+ const [registryCleanup,setRegistryCleanup]=useState(false);
  const [channels,setChannels]=useState(null);
  const [checkingChannels,setCheckingChannels]=useState(false);
  const refresh=useCallback(async()=>{
@@ -22,7 +24,7 @@ export default function PedidosFTApp({profile,grants}){
  },[allowed,refresh]);
 
  const saveRegistry=useCallback(async(kind,item,original,prices=[])=>{
-  if(!['fornecedores','clientes'].includes(kind))throw Error('Cadastro não permitido neste atalho.');
+  if(!['produtos','fornecedores','clientes'].includes(kind))throw Error('Cadastro não permitido neste atalho.');
   const latest=await loadCloudState();
   if(!latest)throw Error('Base indisponível. Nenhum cadastro foi modificado.');
   const records=latest[kind]||[];
@@ -32,7 +34,15 @@ export default function PedidosFTApp({profile,grants}){
    if(JSON.stringify(current)!==JSON.stringify(original))throw Error('Outro usuário alterou este cadastro. Reabra a edição para não sobrescrever alterações.');
   }else if(records.some(r=>r.id===item.id))throw Error('Identificação de cadastro em uso. Tente novamente.');
   if(kind==='fornecedores'&&!validSupplierCatalog(item.produtosNegociados||[],latest,item.id))throw Error('Produto não vinculado ao catálogo deste fornecedor ou custo inválido. Atualize o cadastro.');
-  const terms=kind==='fornecedores'?supplierRegisteredTerms(item):customerRegisteredTerms(item);
+  if(kind==='produtos'){
+   const norm=v=>String(v||'').trim().toLocaleLowerCase('pt-BR');
+   if(!norm(item.nome)||!norm(item.marca)||!Number.isFinite(Number(item.pesoKg))||Number(item.pesoKg)<=0)throw Error('Confira nome, marca e peso do produto.');
+   if(records.some(p=>p.id!==item.id&&(norm(p.nome)===norm(item.nome)&&norm(p.marca)===norm(item.marca)||norm(item.codigoInterno)&&norm(p.codigoInterno)===norm(item.codigoInterno))))throw Error('Produto ou código interno já cadastrado.');
+  }else{
+   const digits=v=>String(v||'').replace(/\D/g,'');const doc=digits(kind==='clientes'?item.documento:item.cnpj);
+   if(doc&&records.some(p=>p.id!==item.id&&digits(kind==='clientes'?p.documento:p.cnpj)===doc))throw Error('CPF/CNPJ já cadastrado.');
+  }
+  const terms=kind==='fornecedores'?supplierRegisteredTerms(item):kind==='clientes'?customerRegisteredTerms(item):[];
   const next={...latest,pagamentos:registerSharedTerms(latest.pagamentos||[],terms),[kind]:original?records.map(r=>r.id===item.id?item:r):[...records,item]};
   if(kind==='clientes'&&prices.length){
    if(prices.some(p=>!(latest.produtos||[]).some(x=>x.id===p.produtoId&&x.ativo!==false)||!Number.isFinite(p.precoFinal)||p.precoFinal<=0))throw Error('Confira produtos e preços na base atual.');
@@ -40,6 +50,8 @@ export default function PedidosFTApp({profile,grants}){
   }
   const saved=await saveCloudState(next);
   if(!saved)throw Error('Servidor não confirmou o cadastro.');
+  const confirmedRecord=saved[kind]?.find(row=>row.id===item.id);
+  if(!confirmedRecord)throw Error('Cadastro não localizado na releitura.');
   setData(applyAuthUser(saved));
   if(kind==='fornecedores'){
    const confirmed=saved.fornecedores?.find(f=>f.id===item.id);
@@ -98,6 +110,7 @@ export default function PedidosFTApp({profile,grants}){
   }
  }
  const extraActions=<>
+  {allowed&&<button type="button" onClick={event=>{closeTools(event);setRegistryCleanup(true);}}>Saneamento de cadastros</button>}
   <div data-forte-top-actions/>
   {allowed&&<button type="button" disabled={checkingChannels} onClick={event=>{closeTools(event);checkChannels();}}>Conferir e-mail / WhatsApp</button>}
   <button type="button" onClick={event=>{closeTools(event);signOut();}}>Sair</button>
@@ -108,6 +121,7 @@ export default function PedidosFTApp({profile,grants}){
   </header>}
   {!allowed?<section className="ft-guard" role="alert"><h1>Pedidos FT</h1><p>Acesso exclusivo para usuários Master autorizados.</p></section>:
    <>
+    {registryCleanup&&<RegistryCleanup onClose={()=>setRegistryCleanup(false)} onSaved={refresh}/>}
     {notice&&<p role="alert" className="ft-warning">{notice}</p>}
     {channels&&<section className="ft-channel-check" role="status"><header><h3>Verificação de e-mail e WhatsApp Business</h3><button type="button" onClick={()=>setChannels(null)}>Fechar</button></header>{channels.error?<p className="ft-warning">{channels.error}</p>:<><p><strong>E-mail Hostinger:</strong> {channels.email?.ready?'✓ Caixa autorizada':'⚠ Verificação pendente'} — {channels.email?.detail}</p><p><strong>WhatsApp Business:</strong> {channels.whatsapp?.connected?'✓ Conexão cadastrada':'⚠ Conexão não confirmada'}</p><p><strong>Pedido ao fornecedor em PDF:</strong> {channels.whatsapp?.fornecedor?.ready?'✓ Modelo aprovado':'⚠ Modelo pendente'} — {channels.whatsapp?.fornecedor?.detail}</p><p><strong>Ordem ao motorista em PDF:</strong> {channels.whatsapp?.motorista?.ready?'✓ Modelo aprovado':'⚠ Modelo pendente'} — {channels.whatsapp?.motorista?.detail}</p><small>Essa conferência não dispara mensagens. O aceite de envio não comprova a entrega ao destinatário.</small></>}</section>}
     {data?<OrdersWorkspace standalone extraActions={extraActions} initialTab="dossie" data={data}

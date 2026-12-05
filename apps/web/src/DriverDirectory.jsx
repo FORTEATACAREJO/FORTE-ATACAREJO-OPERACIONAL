@@ -8,13 +8,13 @@ import OperationalDriverApproval from './OperationalDriverApproval.jsx';
 import DriverIntake from './DriverIntake.jsx';
 import './driver-directory-mobile.css';
 
-const EMPTY={placa:'',carreta1:'',carreta2:'',carreta3:'',pixFrete:'',endereco:'',nome:'',cpf:'',whatsapp:'',email:'',cnh:'',categoria_cnh:'',validade_cnh:'',rntrc:'',proprietario_nome:'',proprietario_documento:'',chave_pix:'',favorecido_pix:'',capacidade_operacional_kg:''};
+const EMPTY={placa:'',carreta1:'',carreta2:'',carreta3:'',pixFrete:'',endereco:'',nome:'',cpf:'',whatsapp:'',email:'',cnh:'',categoria_cnh:'',validade_cnh:'',rntrc:'',proprietario_nome:'',chave_pix:'',favorecido_pix:'',capacidade_operacional_kg:''};
 const digits=value=>String(value||'').replace(/\D/g,'');
 const legacyForm=source=>({
  endereco:source.endereco||'',nome:source.nome||'',cpf:digits(source.cpf||''),whatsapp:digits(source.telefone||source.whatsapp||''),
  email:source.email||'',cnh:digits(source.cnh_registro||source.cnh||''),categoria_cnh:source.categoria_cnh||'',
  validade_cnh:source.validade_cnh||'',rntrc:source.rntrc||'',proprietario_nome:source.proprietario_nome||'',
- proprietario_documento:digits(source.proprietario_documento||source.proprietario_cpf_cnpj||''),chave_pix:source.chave_pix||'',
+ chave_pix:source.chave_pix||'',
  favorecido_pix:source.favorecido_pix||source.titular_pix||'',capacidade_operacional_kg:source.capacidade_operacional_kg??''
 });
 const cpfValido=value=>{
@@ -27,9 +27,9 @@ const maskCpf=value=>{const d=digits(value);return d.length===11?`***.${d.slice(
 
 export default function DriverDirectory({data,onClose,onSync,onPick,isAdmin=false,onDataRefresh,forForm,initialView='motoristas',initialDriverId=''}){
  const [query,setQuery]=useState('');
- const [view,setView]=useState(initialView);
+ const [view]=useState('motoristas');
  const [reviewId,setReviewId]=useState('');
- const [vehicleEditorId,setVehicleEditorId]=useState('');
+ const [vehicleEditorId,setVehicleEditorId]=useState(initialDriverId);
  const [links,setLinks]=useState([]),[fleetReady,setFleetReady]=useState(false);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [legacy,setLegacy]=useState([]),[existing,setExisting]=useState([]),[vehicles,setVehicles]=useState([]);
@@ -39,14 +39,14 @@ export default function DriverDirectory({data,onClose,onSync,onPick,isAdmin=fals
  const selectable=forForm==='fornecedor'?isDriverDraftSelectable:isDriverSelectable;
  const operational=(data?.motoristas||[]).filter((m,i,all)=>!m.freteMotoristaId||all.findIndex(d=>d.freteMotoristaId===m.freteMotoristaId)===i);
  const rows=useMemo(()=>[...operational,...(existing||[]).filter(e=>!operational.some(m=>m.id===e.id||m.freteMotoristaId===e.id))]
-  .filter(m=>(isAdmin||m.ativo!==false)&&[m.nome,m.cpf,m.cnh,m.cnhNumero].join(' ').toLocaleLowerCase('pt-BR').includes(query.trim().toLocaleLowerCase('pt-BR'))),[existing,data,query,isAdmin]);
+  .filter(m=>(isAdmin||m.ativo!==false)&&[m.nome,m.cpf,m.cnh,m.cnhNumero,...vehicles.filter(v=>links.some(l=>l.motorista_operacional_id===m.id&&l.veiculo_id===v.id)).flatMap(v=>[v.placa,...(v.placas_carretas||[])])].join(' ').toLocaleLowerCase('pt-BR').includes(query.trim().toLocaleLowerCase('pt-BR'))),[existing,data,query,isAdmin,vehicles,links]);
  const legacyRows=useMemo(()=>legacy.filter(l=>!existing.some(e=>e.id===l.id_origem)&&!(data?.motoristas||[]).some(m=>m.freteMotoristaId===l.id_origem||m.id===l.id_origem)).filter(l=>[l.dados?.nome,l.dados?.cpf,l.dados?.whatsapp].join(' ').toLocaleLowerCase('pt-BR').includes(query.trim().toLocaleLowerCase('pt-BR'))),[legacy,query,existing,data]);
  const preApprovedLegacyIds=useMemo(()=>new Set((data?.preaprovacoesMotoristasLegados||[]).filter(x=>x.tipo==='PRE_APROVACAO_CADASTRAL').map(x=>x.sourceId)),[data?.preaprovacoesMotoristasLegados]);
  async function load(){
   if(!supabase)return;
   const [drivers,veiculos,vinculos]=await Promise.all([
    supabase.from('fc_motoristas').select('id,nome,cpf,whatsapp,ativo,capacidade_operacional_kg,status_ia').order('nome').limit(150),
-   supabase.from('fc_veiculos').select('id,placa,tipo,ativo,placas_carretas,proprietario_nome').order('placa').limit(500),
+   supabase.from('fc_veiculos').select('id,placa,tipo,ativo,placas_carretas,proprietario_nome,capacidade_kg').order('placa').limit(500),
    supabase.from('fc_frota_vinculos').select('id,motorista_operacional_id,veiculo_id,fim_em').is('fim_em',null).limit(500)
   ]);
   if(drivers.error)throw new Error('Falha ao consultar motoristas do FORTE-OP: '+drivers.error.message);
@@ -55,7 +55,7 @@ export default function DriverDirectory({data,onClose,onSync,onPick,isAdmin=fals
   setExisting(drivers.data||[]);setVehicles(veiculos.data||[]);setLinks(vinculos.data||[]);setFleetReady(true);
   if(isAdmin){
    const stored=await supabase.from('forte_op_motoristas_pendentes')
-    .select('source_id,nome,cpf,whatsapp,endereco,email,cnh,categoria_cnh,validade_cnh,rntrc,proprietario_nome,proprietario_documento,chave_pix,favorecido_pix,capacidade_operacional_kg,situacao,requisitos_pendentes,veiculo_origem_id')
+    .select('source_id,nome,cpf,whatsapp,endereco,email,cnh,categoria_cnh,validade_cnh,rntrc,proprietario_nome,chave_pix,favorecido_pix,capacidade_operacional_kg,situacao,requisitos_pendentes,veiculo_origem_id')
     .order('nome').limit(150);
    if(stored.error)throw new Error('Falha ao carregar motoristas pendentes: '+stored.error.message);
    setLegacy((stored.data||[]).map(item=>({id_origem:item.source_id,dados:item,situacao:item.situacao,requisitos_pendentes:item.requisitos_pendentes||[]})));
@@ -112,6 +112,9 @@ export default function DriverDirectory({data,onClose,onSync,onPick,isAdmin=fals
   if(!form.nome.trim())return setMessage('Informe o nome do motorista.');
   const plate=plateKey(form.placa);
   const carretas=[form.carreta1,form.carreta2,form.carreta3].map(plateKey).filter(Boolean);
+  if(new Set([plate,...carretas]).size!==1+carretas.length)return setMessage('Não repita placas no conjunto.');
+  if(form.cpf&&[...existing,...operational].some(m=>digits(m.cpf)===digits(form.cpf)))return setMessage('CPF já cadastrado. Abra a ficha existente.');
+  if(vehicles.some(v=>[v.placa,...(v.placas_carretas||[])].map(plateKey).some(p=>[plate,...carretas].includes(p))))return setMessage('Placa já cadastrada. Utilize a ficha existente.');
   if(!validPlate(plate)||carretas.some(p=>!validPlate(p)))return setMessage('Confira as placas do cavalo e das carretas.');
   if(!form.proprietario_nome.trim()||!form.pixFrete.trim())return setMessage('Informe o nome do proprietário e a chave Pix.');
   setBusy(true);setMessage('');
@@ -132,7 +135,7 @@ export default function DriverDirectory({data,onClose,onSync,onPick,isAdmin=fals
     status_ia:'PENDENTE_CONFERENCIA_DOCUMENTAL',ativo:false
    };
    const result=await supabase.rpc('fc_gravar_cadastro_conjunto',{
-    p_motorista:payload,p_placa:plate,p_proprietario:form.proprietario_nome,p_carretas:carretas,p_pix:form.pixFrete
+    p_motorista:payload,p_placa:plate,p_proprietario:form.proprietario_nome,p_carretas:carretas,p_pix:form.pixFrete,p_capacidade_kg:form.capacidade_operacional_kg?Number(form.capacidade_operacional_kg):null
    });
    if(result.error)throw Error(result.error.code==='23505'?'Motorista ou placa já cadastrado. Confira os cadastros existentes antes de criar outro.':result.error.message);
    let note='Motorista, veículo e vínculo cadastrados. A equipe pode conferir e liberar a expedição depois.';
@@ -152,39 +155,41 @@ export default function DriverDirectory({data,onClose,onSync,onPick,isAdmin=fals
   ['endereco','Endereço (opcional)',false],
   ['placa','Placa do cavalo',true],['carreta1','Placa da carreta 1 (opcional)',false],
   ['carreta2','Placa da carreta 2 (opcional)',false],['carreta3','Placa da carreta 3 (opcional)',false],
-  ['proprietario_nome','Nome completo do proprietário',true],['pixFrete','Chave Pix do frete',true]
+  ['capacidade_operacional_kg','Capacidade máxima do conjunto (kg)',false,'number'],['proprietario_nome','Nome completo do proprietário',true],['pixFrete','Chave Pix do frete',true]
  ];
  return <div className="modalBackdrop ft-driver-backdrop"><section className="modal wide ft-driver-dialog" role="dialog" aria-modal="true" aria-label="Motoristas FORTE-OP">
- <div className="modalHead ft-driver-head"><h2>MOTORISTAS — PEDIDOS FT</h2><button type="button" onClick={onClose}>← VOLTAR AO PEDIDO</button></div>
- <p>Cadastro e consulta no próprio FORTE-OP, sem abrir outro aplicativo. Os dados anteriores permanecem preservados para revisão.</p>
+ <div className="modalHead ft-driver-head"><h2>MOTORISTAS E VEÍCULOS — PEDIDOS FT</h2><button type="button" onClick={onClose}>← VOLTAR AO PEDIDO</button></div>
+ <p>Busque pelo nome, CPF ou placa e abra a ficha para editar.</p>
  <div className="rowActions">
  <button type="button" disabled={busy} onClick={refresh}>ATUALIZAR DADOS</button>
  {isAdmin&&<button type="button" disabled={busy} onClick={()=>begin()}>+ CADASTRAR MOTORISTA E VEÍCULO</button>}
  </div>
  <p role="status" aria-live="polite">{message}</p>
- <nav className="ft-fleet-nav" aria-label="Cadastros e vínculos da frota">{[['motoristas','Motoristas'],['veiculos','Veículos']].map(([id,label])=><button key={id} type="button" aria-pressed={view===id} onClick={()=>setView(id)}>{label}</button>)}</nav>
+
  {view==='motoristas'&&<>
  <p><b>Motoristas operacionais:</b> {existing.length} · <b>Veículos cadastrados:</b> {vehicles.length} · <b>Cadastros históricos:</b> {isAdmin?legacy.length:'restritos à administração'} · <b>Pré-aprovados pelo gestor:</b> {(data?.motoristas||[]).filter(m=>m.preAprovadoCadastro).length} operacionais e {preApprovedLegacyIds.size} históricos.</p>
  {onPick&&!(data?.motoristas||[]).some(selectable)&&<p role="status">Nenhum motorista ativo e aprovado para selecionar. Consulte as pendências documentais; os registros inativos continuam apenas para conferência. Sincronize o Forte Frete após a aprovação.</p>}
  {onPick&&onSync&&<button type="button" disabled={busy} onClick={async()=>{setBusy(true);setMessage('Conferindo motoristas do Forte Frete…');try{const result=await onSync();await load();setMessage('Sincronização concluída. '+(result?.count??'Os')+' registro(s) consultados; a seleção exige ativação e aprovação operacional.');}catch(e){setMessage(e.message||'Falha na sincronização. Nenhum motorista foi liberado.');}finally{setBusy(false);}}}>SINCRONIZAR MOTORISTAS APROVADOS</button>}
- <label className="ft-driver-search">BUSCAR MOTORISTA<input aria-label="Buscar motorista pelo nome ou CPF" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Digite nome ou CPF"/></label>
- <h3 className="ft-driver-section-title">Motoristas do cadastro operacional ({rows.length})</h3>
+ <label className="ft-driver-search">BUSCAR MOTORISTA OU PLACA<input aria-label="Buscar motorista pelo nome, CPF ou placa" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Digite nome, CPF ou placa"/></label>
+ <h3 className="ft-driver-section-title">Fichas de motorista e veículo ({rows.length})</h3>
  <div className="ft-driver-cards">{rows.map(m=>{
   const operationalDriver=(data?.motoristas||[]).find(d=>d.id===m.id);
   const vehicle=activeVehicleForDriver({links,vehicles,driverId:m.id})?.vehicle;
   return <article className="ft-driver-card" key={m.id}>
   <strong className="ft-driver-name">{m.nome||'NOME NÃO INFORMADO'}</strong>
   <span>CPF: {maskCpf(m.cpf)} · CNH: {m.cnh||m.cnhNumero?'Informada':'A conferir'}</span>
-  {vehicle?<span><b>Veículo vinculado:</b> {vehicle.placa}{vehicle.placas_carretas?.length?' · Carretas '+vehicle.placas_carretas.join(' / '):''}{vehicle.proprietario_nome?' · '+vehicle.proprietario_nome:''}</span>:fleetReady&&<span>Veículo a vincular</span>}
-  {isAdmin&&operationalDriver&&<button type="button" aria-expanded={vehicleEditorId===m.id} onClick={()=>setVehicleEditorId(id=>id===m.id?'':m.id)}>{vehicleEditorId===m.id?'Fechar vínculo do veículo':vehicle?'Gerenciar veículo vinculado':'Vincular veículo nesta ficha'}</button>}
-  {vehicleEditorId===m.id&&<FleetLinkManager key={m.id} drivers={[operationalDriver]} isAdmin={isAdmin} initialDriverId={m.id} onChanged={load}/>}
+  {vehicle?<span><b>Veículo vinculado:</b> {vehicle.placa}{vehicle.placas_carretas?.length?' · Carretas '+vehicle.placas_carretas.join(' / '):''}{vehicle.proprietario_nome?' · '+vehicle.proprietario_nome:''} · Capacidade: {Number(vehicle.capacidade_kg)>0?Number(vehicle.capacidade_kg).toLocaleString('pt-BR')+' kg':'não informada'}</span>:fleetReady&&<span>Veículo a vincular</span>}
+  {isAdmin&&operationalDriver&&<button type="button" aria-expanded={vehicleEditorId===m.id} onClick={()=>setVehicleEditorId(id=>id===m.id?'':m.id)}>{vehicleEditorId===m.id?'Fechar ficha do conjunto':'Editar ficha do conjunto'}</button>}
+  {vehicleEditorId===m.id&&<FleetLinkManager key={m.id} drivers={[operationalDriver]} isAdmin={isAdmin} initialDriverId={m.id} compact onChanged={load}/>}
 
   
   <span className="ft-driver-status">{isDriverSelectable(m)?'APTO PARA EXPEDIÇÃO':m.cadastroAdministrativoLiberado?'CADASTRO ATIVO · DOCUMENTOS A CONFERIR':m.preAprovadoCadastro||((data?.motoristas||[]).find(d=>d.id===m.id)?.preAprovadoCadastro)?'PRÉ-APROVADO CADASTRAL · DOCUMENTOS A CONFERIR':'INATIVO — NECESSITA APROVAÇÃO'}</span>
+  <details className="ft-driver-more"><summary>Documentos e atualização cadastral</summary>
   {driverRegistrationWarnings(m).length>0&&<p className="ft-driver-status" role="status">Avisos: {driverRegistrationWarnings(m).join(' • ')}</p>}
   {isAdmin&&(data?.motoristas||[]).some(d=>d.id===m.id)&&<button type="button" className="ft-driver-approve-button" disabled={busy} onClick={()=>setReviewId(old=>old===m.id?'':m.id)}>{reviewId===m.id?'FECHAR CONFERÊNCIA':isDriverSelectable((data?.motoristas||[]).find(d=>d.id===m.id))?'REVISAR DOCUMENTOS':'CONFERIR / LIBERAR MOTORISTA'}</button>}
   {isAdmin&&(data?.motoristas||[]).some(d=>d.id===m.id)&&<DriverIntake driver={m}/>}
   {reviewId===m.id&&<OperationalDriverApproval driver={(data?.motoristas||[]).find(d=>d.id===m.id)||m} onCancel={()=>setReviewId('')} onSaved={async result=>{setMessage(result?.warning||'Conferência gravada.');if(onDataRefresh)await onDataRefresh();setReviewId('');}}/>}
+  </details>
   {onPick&&(selectable((data?.motoristas||[]).find(d=>d.id===m.id))
     ?<button type="button" disabled={busy} onClick={()=>onPick(m.id,fleetReady?vehicle||null:undefined)}>SELECIONAR PARA O PEDIDO</button>
     :<small>Cadastro disponível para conferência. Não habilitado para emissão de ordem.</small>)}
@@ -209,8 +214,8 @@ export default function DriverDirectory({data,onClose,onSync,onPick,isAdmin=fals
   {existing.some(e=>e.id===l.id_origem)?<small>Cadastro inativo já criado</small>:<button type="button" disabled={busy} onClick={()=>begin(l)}>CONFERIR CADASTRO</button>}
  </article>)}</div>
  {legacyRows.length===0&&<p>Nenhum cadastro antigo corresponde à busca.</p>}</section>}
-  {isAdmin&&<ForteOpMigrationAudit/>}
+  {isAdmin&&<details><summary>Auditoria de cadastros antigos</summary><ForteOpMigrationAudit/></details>}
  </>}
- {view==='veiculos'&&<FleetLinkManager drivers={data?.motoristas||[]} isAdmin={isAdmin} initialDriverId={initialDriverId}/>}
+
  </section></div>;
 }
