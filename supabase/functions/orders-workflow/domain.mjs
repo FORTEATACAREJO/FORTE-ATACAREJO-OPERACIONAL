@@ -172,6 +172,7 @@ export function applyWorkflow(original,b,p,{id,at}){
    validity=dataCnh(b.cnhValidade),
    telefone=String(b.telefone||'').replace(/\D/g,'');
   if(cpf&&!cpfValidoOperacional(cpf))fail('CPF inválido; confira os dígitos.');
+  if(cpf&&arr(s,'motoristas').some(other=>other.id!==m.id&&String(other.cpf||'').replace(/\D/g,'')===cpf))fail('CPF já cadastrado em outra ficha. Confira o cadastro existente.');
   if(cnh&&cnh.length!==11)fail('CNH deve conter 11 dígitos.');
   if(categoria&&!/^(A?[CDE])$/.test(categoria))fail('Categoria CNH inválida para veículo de carga; utilize C, D, E, AC, AD ou AE.');
   if(b.cnhValidade&&!validity)fail('Data de validade da CNH inválida.');
@@ -194,7 +195,7 @@ export function applyWorkflow(original,b,p,{id,at}){
    m.aprovacaoOperacional={responsavel:p.user_id,em:at,referenciaConferencia:String(b.referenciaConferencia||'').trim()||'Conferência documental confirmada pelo responsável autenticado.',documentosConferidos:true};
   }else m.aprovacaoOperacional=null;
   result={motoristaId:m.id,aprovado:approved,warning:approved?
-   'Motorista habilitado documentalmente. Para gerar ordem, vincule um veículo ativo na aba Veículos.':
+   'Motorista habilitado documentalmente. Para gerar ordem, confira o conjunto ativo na ficha do motorista.':
    'Cadastro salvo como pendente, sem liberar motorista para ordens.'};
  }else if(b.action==='DRIVERS_IMPORTED'){
   const imported=b.internalDrivers||[];
