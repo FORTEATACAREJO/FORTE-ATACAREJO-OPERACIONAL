@@ -239,6 +239,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
     <FtTitle subtitle={title}/>
     <button type="button" className="ft-outline" onClick={()=>setLoadView(null)}>Voltar</button>
    </header>
+   {manual&&<button type="button" className="ft-outline" onClick={()=>onGo?.('venda','',0)}>Digitar venda ao cliente</button>}
    <PedidosFTAgentEntry manual={manual} draftKey={currentUser?.user_id?'forte-agente-rascunho:'+(currentUser.empresa_id||'')+':'+currentUser.user_id:undefined}
     onContinuePurchase={onContinueAgentPurchase} data={data} fleetLinks={fleetLinks} fleetVehicles={fleetVehicles} busy={busy}/>
    {manual&&<button type="button" className="ft-outline" onClick={()=>go('novo-fornecedor')}>Abrir formulário completo</button>}
