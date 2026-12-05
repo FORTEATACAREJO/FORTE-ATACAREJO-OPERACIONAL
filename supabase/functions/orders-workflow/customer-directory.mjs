@@ -11,11 +11,12 @@ export async function lookupCustomerDirectory(state,document,{refresh=false,fetc
  const stored=matches[0]?.consultaCadastral;
  if(!refresh&&stored?.documento===cnpj&&stored?.dados?.razaoSocial&&stored?.source==='CNPJ_WS')return {...stored,cache:true};
  const response=await fetcher('https://publica.cnpj.ws/cnpj/'+cnpj,{signal:AbortSignal.timeout(5000),headers:{Accept:'application/json'}});
- if(!response.ok)throw Error(response.status===404?'CNPJ não localizado.':'Consulta cadastral indisponível. Tente novamente.');
+ if(!response.ok)throw Object.assign(Error(response.status===404?'CNPJ não localizado.':response.status===429?'Limite da API atingido. Aguarde nova janela de consulta.':'Consulta cadastral indisponível. Tente novamente.'),{status:response.status});
  const company=await response.json(),e=company?.estabelecimento;
  if(!e||digits(e.cnpj)!==cnpj||typeof company.razao_social!=='string'||!company.razao_social.trim())throw Error('Resposta cadastral incompleta ou divergente.');
  const uf=e.estado?.sigla||'',ies=Array.isArray(e.inscricoes_estaduais)?e.inscricoes_estaduais.filter(x=>x?.ativo===true&&x.estado?.sigla===uf&&x.inscricao_estadual):[];
  const unique=[...new Set(ies.map(x=>String(x.inscricao_estadual)))];
+ const inscricoesEstaduais=(Array.isArray(e.inscricoes_estaduais)?e.inscricoes_estaduais:[]).filter(x=>x?.inscricao_estadual&&/^[A-Z]{2}$/.test(x.estado?.sigla||'')&&typeof x.ativo==='boolean').map(x=>({numero:String(x.inscricao_estadual),uf:x.estado.sigla,ativo:x.ativo,atualizadoEm:x.atualizado_em||null}));
  const dados={documento:cnpj,razaoSocial:company.razao_social,nomeFantasia:e.nome_fantasia,cep:digits(e.cep),logradouro:[e.tipo_logradouro,e.logradouro].filter(Boolean).join(' '),numero:e.numero,complemento:e.complemento,bairro:e.bairro,cidade:e.cidade?.nome,uf,situacaoCadastral:e.situacao_cadastral,dataAbertura:e.data_inicio_atividade,atividadePrincipal:e.atividade_principal?.descricao,telefone:[e.ddd1,e.telefone1].filter(Boolean).join(''),email:e.email,inscricaoEstadual:unique.length===1?unique[0]:undefined};
- return {documento:cnpj,dados:Object.fromEntries(Object.entries(dados).filter(([,v])=>typeof v==='string'&&v.trim())),source:'CNPJ_WS',consultadoEm:now,iePendente:unique.length!==1,cache:false};
+ return {documento:cnpj,dados:Object.fromEntries(Object.entries(dados).filter(([,v])=>typeof v==='string'&&v.trim())),source:'CNPJ_WS',consultadoEm:now,iePendente:unique.length!==1,inscricoesEstaduais,simples:company.simples?.simples==='Sim'?'Sim':company.simples?.simples==='Não'?'Não':null,cache:false};
 }
