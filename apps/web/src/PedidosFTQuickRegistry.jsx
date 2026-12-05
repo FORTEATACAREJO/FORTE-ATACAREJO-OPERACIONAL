@@ -1,4 +1,5 @@
-import {lazy,Suspense,useEffect,useState} from 'react';
+import {lazy,Suspense,useEffect,useState,useRef} from 'react';
+import {supabase} from './supabase.js';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
 import SupplierBuyerCodes from './SupplierBuyerCodes.jsx';
 import SupplierPaymentPreferences from './SupplierPaymentPreferences.jsx';
@@ -22,7 +23,7 @@ const fields={
  clientes:[
   ['nome','Cliente / razão social'],['nomeFantasia','Nome fantasia'],['documento','CPF ou CNPJ'],
   ['inscricaoEstadual','Inscrição estadual'],['telefone','Telefone'],['whatsapp','WhatsApp'],['email','E-mail','email'],
-  ['cep','CEP'],['logradouro','Logradouro'],['numero','Número'],['bairro','Bairro'],['cidade','Cidade'],
+  ['cep','CEP'],['logradouro','Logradouro'],['numero','Número'],['complemento','Complemento'],['bairro','Bairro'],['cidade','Cidade'],
   ['razaoSocial','Razão social'],['situacaoCadastral','Situação cadastral'],['regimeTributario','Regime tributário'],['optanteSimples','Optante Simples'],['fonteCadastro','Fonte cadastral'],['dataAbertura','Data de abertura'],['capitalSocial','Capital social (R$)','number'],['atividadePrincipal','Atividade principal'],['representanteLegal','Representante legal'],['cpfRepresentante','CPF do representante'],['contatoResponsavel','Contato responsável'],['limiteCredito','Limite de crédito (R$)','number'],['linkLocalizacao','Link de localização'],['observacoes','Observações']
  ]
 };
@@ -42,6 +43,8 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
  const [error,setError]=useState('');
  const [recordQuery,setRecordQuery]=useState('');
  const [busy,setBusy]=useState(false);
+ const [lookupBusy,setLookupBusy]=useState(false),[lookupStatus,setLookupStatus]=useState('');
+ const lookupLock=useRef(false);
  const [customTerm,setCustomTerm]=useState('');
  const [termError,setTermError]=useState('');
  const customerTerms=customerRegisteredTerms(draft);
@@ -72,12 +75,38 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
   });
  }
  useEffect(()=>{const close=e=>{if(e.key==='Escape'&&!busy)onClose()};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[onClose,busy]);
- function pick(row){setRecordId(row.id);setDraft(structuredClone(row));setNegotiatedPrices({});setEditing(true);setError('');setRecordQuery('');}
- function create(){setRecordId('');setDraft({ativo:true});setNegotiatedPrices({});setEditing(true);setError('');}
+ function pick(row){setLookupStatus('');setRecordId(row.id);setDraft(structuredClone(row));setNegotiatedPrices({});setEditing(true);setError('');setRecordQuery('');}
+ function create(){setLookupStatus('');setRecordId('');setDraft({ativo:true});setNegotiatedPrices({});setEditing(true);setError('');}
  function edit(){if(!selected)return;setDraft(structuredClone(selected));setEditing(true);setError('');}
- function setValue(key,value){setDraft(row=>({...row,[key]:value}));}
+ function setValue(key,value){setDraft(row=>({...row,[key]:value,...(key==='documento'&&digits(value)!==digits(row.documento)?{consultaCadastral:null}: {})}));}
+ async function consultCustomer(refresh=false){
+  if(lookupLock.current)return;
+  const doc=digits(draft.documento);setError('');setLookupStatus('');
+  if(!validCustomerDocument(doc)){setError('Informe CPF ou CNPJ válido.');return;}
+  const matches=collection.filter(c=>digits(c.documento)===doc);
+  if(matches.length>1){setError('Documento duplicado. Confira os cadastros existentes.');return;}
+  if(matches.length&&matches[0].id!==recordId){
+   if(recordId){setError('Documento já pertence a outra ficha. Abra o cadastro existente.');return;}
+   pick(matches[0]);setLookupStatus('Cadastro existente recuperado, sem nova consulta externa.');return;
+  }
+  if(doc.length!==14){setLookupStatus('CPF: consulta somente aos cadastros internos; dados novos devem ser informados pelo titular.');return;}
+  lookupLock.current=true;setLookupBusy(true);
+  try{
+   const {data:result,error:failure}=await supabase.functions.invoke('orders-workflow',{body:{action:'CUSTOMER_DIRECTORY',documento:doc,refresh}});
+   if(failure||result?.error||result?.documento!==doc||!result?.dados?.razaoSocial){let detail=result?.error;try{if(!detail&&failure?.context?.json)detail=(await failure.context.json()).error;}catch{}throw Error(detail||'Consulta indisponível. Os dados digitados foram preservados.');}
+   setDraft(old=>{
+    if(digits(old.documento)!==doc)return old;
+    const next={...old};
+    for(const [k,v] of Object.entries(result.dados))if(!String(old[k]??'').trim()||refresh&&!['telefone','email','whatsapp'].includes(k))next[k]=v;
+    if(!String(old.nome||'').trim())next.nome=result.dados.nomeFantasia||result.dados.razaoSocial;
+    return {...next,consultaCadastral:{documento:doc,source:result.source,consultadoEm:result.consultadoEm,dados:result.dados,iePendente:result.iePendente}};
+   });
+   setLookupStatus((result.cache?'Dados recuperados da ficha salva.':'Dados recebidos da CNPJ.ws. Confira e salve a ficha.')+(result.iePendente?' IE não confirmada; confira antes de uso fiscal.':''));
+  }catch(e){setError(e.message);}finally{lookupLock.current=false;setLookupBusy(false);}
+ }
  async function save(e){
   e.preventDefault();
+  if(lookupLock.current)return;
   if(!['produtos','fornecedores','clientes'].includes(kind))return;
   setError('');setBusy(true);
   try{
@@ -134,8 +163,10 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
    {!recordId&&!editing&&<div className="ft-quick-list">{collection.filter(x=>(kind==='clientes'?customerMatches(x,recordQuery):[x.nome,x.razaoSocial,x.cnpj,x.documento,x.marca,x.codigoInterno,x.codigoFornecedor].some(value=>String(value||'').toLocaleLowerCase('pt-BR').includes(recordQuery.trim().toLocaleLowerCase('pt-BR'))))).map(x=><button className="ft-quick-record" key={x.id} type="button" onClick={()=>pick(x)}>{kind==='clientes'?customerDisplayName(x):x.nome||x.razaoSocial||'Sem nome'}</button>)}</div>}
    {recordId&&!editing&&<div className="ft-quick-summary"><strong>{kind==='clientes'?customerDisplayName(selected||{}):selected?.nome||'Cadastro selecionado'}</strong><p>{selected?.cnpj||selected?.documento||''} · {selected?.telefone||selected?.whatsapp||''}</p><div className="ft-quick-actions"><button type="button" onClick={edit}>Editar cadastro</button><button type="button" onClick={create}>+ Novo</button><button type="button" className="secondary" onClick={()=>setRecordId('')}>Buscar outro</button></div></div>}
    {editing&&<form onSubmit={save}>
+    {kind==='clientes'&&<div className="ft-customer-lookup"><label>CPF ou CNPJ<input inputMode="numeric" value={draft.documento||''} onChange={e=>setValue('documento',e.target.value)} disabled={lookupBusy}/></label><div className="ft-quick-actions"><button type="button" className="ft-consult" disabled={busy||lookupBusy} onClick={()=>consultCustomer(false)}>{lookupBusy?'Consultando…':'Consultar cadastro'}</button>{draft.consultaCadastral&&<button type="button" className="secondary" disabled={busy||lookupBusy} onClick={()=>consultCustomer(true)}>Atualizar na API</button>}</div>{lookupStatus&&<p role="status">{lookupStatus}</p>}{draft.consultaCadastral?.consultadoEm&&<small>Fonte: CNPJ.ws · {new Date(draft.consultaCadastral.consultadoEm).toLocaleDateString('pt-BR')}</small>}</div>}
+    <fieldset disabled={lookupBusy} className="ft-customer-fieldset">
     <div className="ft-quick-grid">
-     {(fields[kind]||[]).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} value={fieldValue(draft,key)} step={type==='number'?'any':undefined} onChange={e=>setValue(key,e.target.value)}/></label>)}
+     {(fields[kind]||[]).filter(([key])=>kind!=='clientes'||['nome','razaoSocial','nomeFantasia','inscricaoEstadual','situacaoCadastral','regimeTributario'].includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} value={fieldValue(draft,key)} step={type==='number'?'any':undefined} onChange={e=>setValue(key,e.target.value)}/></label>)}
      <label>Cadastro ativo<select value={draft.ativo===false?'nao':'sim'} onChange={e=>setValue('ativo',e.target.value==='sim')}><option value="sim">Sim</option><option value="nao">Não</option></select></label>
      {kind==='clientes'&&<label>UF<select value={draft.uf||''} onChange={e=>setValue('uf',e.target.value)}><option value="">Selecione</option>{CUSTOMER_UFS.map(uf=><option key={uf}>{uf}</option>)}</select></label>}
      {kind==='fornecedores'&&<>
@@ -143,6 +174,12 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
       <label>Condição de paletes<select value={draft.condicaoPaletes||''} onChange={e=>setValue('condicaoPaletes',e.target.value)}><option value="">Selecione</option>{SUPPLIER_PALLET_OPTIONS.map(o=><option value={o.value} key={o.value}>{o.label}</option>)}</select></label>
      </>}
     </div>
+    {kind==='clientes'&&[
+     ['Endereço',['cep','logradouro','numero','complemento','bairro','cidade','linkLocalizacao']],
+     ['Contatos',['telefone','whatsapp','email','contatoResponsavel']],
+     ['Dados fiscais complementares',['optanteSimples','fonteCadastro','dataAbertura','capitalSocial','atividadePrincipal','representanteLegal','cpfRepresentante']],
+     ['Crédito e observações',['limiteCredito','observacoes']]
+    ].map(([section,keys])=><details key={section} className="ft-customer-section"><summary>{section}</summary><div className="ft-quick-grid">{fields.clientes.filter(([key])=>keys.includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} step={type==='number'?'any':undefined} value={fieldValue(draft,key)} onChange={e=>setValue(key,e.target.value)}/></label>)}</div></details>)}
     {kind==='fornecedores'&&<>
       <fieldset className="ow-supplier-section">
        <legend>Expedições / locais de carregamento</legend>
@@ -160,12 +197,10 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
       <SupplierPaymentPreferences catalogState={data} supplier={draft} registered={selected} onChange={setDraft} onRegisterTerm={term=>onRegisterTerm?.(selected?.id,term)} onChooseTerm={term=>onChooseTerm?.(selected?.id,term)}/>
       <SupplierProductCatalog supplier={draft} catalogState={data} onChange={setDraft}/>
     </>}
-    {kind==='clientes'&&<fieldset className="ow-supplier-section">
-     <legend>Produtos e preços negociados</legend>
+    {kind==='clientes'&&<details className="ft-customer-section"><summary>Produtos e preços negociados</summary><fieldset className="ow-supplier-section">
      {saleProducts.map(product=><label key={product.id}>{product.nome} — preço unitário (R$)<input inputMode="decimal" value={negotiatedPrices[product.id]??''} placeholder={(data.precosClientes||[]).find(p=>p.clienteId===recordId&&p.produtoId===product.id&&p.ativo!==false)?.precoFinal??''} onChange={e=>setNegotiatedPrices(old=>({...old,[product.id]:e.target.value}))}/></label>)}
-    </fieldset>}
-    {kind==='clientes'&&<fieldset className="ow-supplier-section">
-     <legend>Condições de pagamento negociadas</legend>
+    </fieldset></details>}
+    {kind==='clientes'&&<details className="ft-customer-section"><summary>Condições de pagamento negociadas</summary><fieldset className="ow-supplier-section">
      <p>Marque apenas os prazos acordados com este cliente. Cada combinação é uma condição completa.</p>
      <div className="ft-supplier-due-grid" role="group" aria-label="Prazos negociados do cliente">{availableTerms.map(term=><label className="ft-supplier-due-choice" key={term}><input type="checkbox" checked={customerTerms.includes(term)} onChange={()=>toggleCustomerTerm(term)}/><span>{term}</span></label>)}</div>
      <label>Prazo padrão<select value={customerTerms.includes(draft.condicaoPagamento)?draft.condicaoPagamento:customerTerms[0]||''} onChange={e=>setValue('condicaoPagamento',e.target.value)}><option value="">Selecione</option>{customerTerms.map(term=><option key={term} value={term}>{term}</option>)}</select></label>
@@ -174,9 +209,10 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
      {termError&&<p role="alert">{termError}</p>}
      <p>Formas de recebimento negociadas (opcional)</p>
      <div className="ft-supplier-due-grid">{CLIENT_PAYMENT_METHODS.map(method=><label className="ft-supplier-due-choice" key={method}><input type="checkbox" checked={(draft.formasPagamentoNegociadas||[]).includes(method)} onChange={()=>setDraft(row=>{const current=row.formasPagamentoNegociadas||[];return {...row,formasPagamentoNegociadas:current.includes(method)?current.filter(x=>x!==method):[...current,method]};})}/><span>{method}</span></label>)}</div>
-    </fieldset>}
+    </fieldset></details>}
+    </fieldset>
     {error&&<p className="ft-quick-error" role="alert">{error}</p>}
-    <div className="ft-quick-actions"><button type="submit" disabled={busy}>{busy?'Gravando…':'Salvar e voltar ao pedido'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>recordId?(setEditing(false),setError('')):onClose()}>Cancelar</button></div>
+    <div className="ft-quick-actions"><button type="submit" className="ft-registry-save" disabled={busy||lookupBusy}>{busy?'Gravando…':'Salvar cadastro'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>recordId?(setEditing(false),setError('')):onClose()}>Cancelar</button></div>
    </form>}
    {!editing&&<div className="ft-quick-actions"><button type="button" className="secondary" onClick={create}>+ Novo {labels[kind]}</button></div>}
   </section>
