@@ -212,7 +212,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
     </fieldset></details>}
     </fieldset>
     {error&&<p className="ft-quick-error" role="alert">{error}</p>}
-    <div className="ft-quick-actions"><button type="submit" className="ft-registry-save" disabled={busy||lookupBusy}>{busy?'Gravando…':'Salvar cadastro'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>recordId?(setEditing(false),setError('')):onClose()}>Cancelar</button></div>
+    <div className="ft-quick-actions"><button type="submit" className="ft-registry-save" disabled={busy||lookupBusy}>{busy?'Gravando…':'Salvar e voltar ao pedido'}</button><button type="button" className="secondary" disabled={busy} onClick={()=>recordId?(setEditing(false),setError('')):onClose()}>Cancelar</button></div>
    </form>}
    {!editing&&<div className="ft-quick-actions"><button type="button" className="secondary" onClick={create}>+ Novo {labels[kind]}</button></div>}
   </section>
