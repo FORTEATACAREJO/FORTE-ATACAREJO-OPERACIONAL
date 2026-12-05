@@ -1,3 +1,4 @@
+import {supplierConfirmationChannel} from '../../../supabase/functions/orders-workflow/communications.mjs';
 import {useState} from 'react';
 import {supplierProducts,supplierTerms,supplierExpeditions} from '../../../supabase/functions/orders-workflow/domain.mjs';
 import {supplierBuyerCode} from '../../../supabase/functions/orders-workflow/supplier-buyer-codes.mjs';
@@ -26,7 +27,7 @@ function readDraft(key){
   return saved;
  }catch{return null;}
 }
-export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles=[],busy=false,onContinuePurchase,draftKey}){
+export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles=[],busy=false,onContinuePurchase,draftKey,manual=false}){
  const [driverQuery,setDriverQuery]=useState('');
  const [draft,setDraft]=useState(()=>readDraft(draftKey)),[draftStatus,setDraftStatus]=useState('');
  function saveDraft(){
@@ -46,6 +47,8 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
  const units=(data.unidades||[]).filter(u=>u.id&&u.ativo!==false&&u.cnpj);
  const supplier=suppliers.find(s=>s.id===form.supplier),unit=units.find(u=>u.id===form.unit);
  const code=supplierBuyerCode(supplier,unit);
+ const channel=supplierConfirmationChannel(supplier)||(supplier?.emailPedidos||supplier?.email?'EMAIL':'WHATSAPP');
+ const title=manual?'Pedido manual ao fornecedor':'Agente Master — pedido ao fornecedor';
  const ciplan=isCiplan(supplier),freight=ciplan?'CIF':supplierFreightMode(supplier);
  const products=supplier?supplierProducts(data,supplier.id):[];
  const terms=supplier?supplierTerms(data,supplier.id):[];
@@ -82,14 +85,14 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
   const external={fornecedor:supplier.nome,comprador:'FORTE ATACAREJO LTDA',cnpj:unit.cnpj,codigo:code,data:form.date,pagamento:form.term,vencimentos:schedule.vencimentosPagamento,expedicao:form.origin,frete:freight,produtos:lines,totalSacos:total,pesoTotalKg:weight,...transportPreview(freight,ciplan,transport)};
   setReview({external,internal:{motorista:transport.motorista,placas:[...transport.placas],provisorio:transport.provisorio}});setApproved(false);
  }
- return <section className="ft-card" aria-label="Agente Master — compras">
-  <div className="ft-card-heading"><h3>AGENTE MASTER — PEDIDO AO FORNECEDOR</h3><button type="button" className={open?'ft-outline':'ft-primary'} disabled={busy} aria-expanded={open} onClick={()=>open?close():setOpen(true)}>{open?'Recolher formulário':'Abrir formulário do agente'}</button></div>
+ return <section className="ft-card" aria-label={manual?title:"Agente Master — compras"}>
+  <div className="ft-card-heading"><h3>{title}</h3><button type="button" className={open?'ft-outline':'ft-primary'} disabled={busy} aria-expanded={open} onClick={()=>open?close():setOpen(true)}>{open?'Recolher formulário':'Abrir formulário do agente'}</button></div>
   {draftKey&&<div className="ow-actions">
   <button type="button" className="ft-outline" disabled={busy} onClick={saveDraft}>Salvar rascunho</button>
   {draft&&<button type="button" className="ft-outline" disabled={busy} onClick={restoreDraft}>Retomar rascunho</button>}
   {draftStatus&&<p role="status">{draftStatus}</p>}
  </div>}
- <p className="ft-hint">Confira a prévia e continue para gravar o pedido. O envio é confirmado na OS.</p>
+ <p className="ft-hint">Confira a prévia e continue para gravar o pedido. {manual?'O botão de envio fica na OS, pelo canal cadastrado.':'O envio é confirmado na OS.'}</p>
   {open&&<div>
    <label>Fornecedor<select aria-label="Fornecedor" value={form.supplier} disabled={!!review} onChange={e=>{const id=e.target.value;update({supplier:id,items:[],origin:'',term:''});}}><option value="">Selecione</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select></label>
    <label>Comprador<select aria-label="Comprador" value="FORTE ATACAREJO LTDA" disabled={!!review} onChange={()=>{}}><option>FORTE ATACAREJO LTDA</option></select></label>
@@ -123,6 +126,7 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
     <p><b>{fmt(review.external.totalSacos)} sacos · {fmt(review.external.pesoTotalKg)} kg</b></p>
     {review.external.motorista&&<><p>Motorista: {review.external.motorista}</p><p>Placas: {review.external.placas.join(' / ')}</p>{review.external.provisorio&&<p className="ft-warning">Dados provisórios — substituir antes da expedição; uso condicionado ao aceite do fornecedor.</p>}</>}
     <h4>Registro interno — não transmitido</h4><p>{review.internal.motorista} · {review.internal.placas.join(' / ')}</p>
+    {manual&&<p>Canal de envio: <strong>{channel==='EMAIL'?'E-mail':'WhatsApp'}</strong></p>}
     {onContinuePurchase?<button type="button" className="ft-primary" disabled={busy} onClick={()=>onContinuePurchase({
      fornecedorId:form.supplier,unidadeId:form.unit,pagamento:review.external.pagamento,origem:review.external.expedicao,
      modalidadeFrete:review.external.frete,motoristaId:review.internal.provisorio?'':form.driver,
