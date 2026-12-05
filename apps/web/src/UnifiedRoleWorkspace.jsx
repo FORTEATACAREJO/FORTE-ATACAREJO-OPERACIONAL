@@ -24,7 +24,7 @@ function PatioWorkspace(){
  </section>;
 }
 
-function DirectLoadWorkspace(){
+function DirectLoadWorkspace({canCreateOrder}){
  const [rows,setRows]=useState([]),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  async function load(){setBusy(true);setError('');try{
   const {data,error}=await supabase.functions.invoke('mobile-carga-direta',{body:{acao:'LISTAR'}});
@@ -32,7 +32,7 @@ function DirectLoadWorkspace(){
   setRows(data?.cargas||[]);
  }catch(e){setError(e.message)}finally{setBusy(false)}}
  useEffect(()=>{load()},[]);
- return <section className="card"><h2>Carga direta — FORTE-OP</h2><p>Consulta de cargas e destinos dentro da mesma sessão.</p><button onClick={load} disabled={busy}>ATUALIZAR</button>{error&&<p role="alert">{error}</p>}
+ return <section className="card"><h2>Carga direta — FORTE-OP</h2><p>Consulta de cargas e destinos dentro da mesma sessão.</p>{canCreateOrder&&<p><a href="/pedidos-ft.html">Criar OS no Forte Gestão</a></p>}<button onClick={load} disabled={busy}>ATUALIZAR</button>{error&&<p role="alert">{error}</p>}
  <div style={{overflowX:'auto'}}><table><thead><tr><th>Carga</th><th>Produto</th><th>Motorista</th><th>Situação</th></tr></thead><tbody>{rows.map(x=><tr key={x.id}><td>{x.codigo}</td><td>{x.produto}</td><td>{x.motorista}</td><td>{x.status}</td></tr>)}</tbody></table></div>
  {!rows.length&&<p>Nenhuma carga disponível para este perfil.</p>}
  </section>;
@@ -72,7 +72,7 @@ export default function UnifiedRoleWorkspace({grants,profile}){
   {eligible.map(m=><button key={m.id} type="button" aria-current={tab===m.id?'page':undefined} onClick={()=>setTab(m.id)}>{m.label}</button>)}
   </nav>
   {tab==='venda-externa'&&<ExternalSalesWorkspace/>}
-  {tab==='carga-direta'&&<DirectLoadWorkspace/>}
+  {tab==='carga-direta'&&<DirectLoadWorkspace canCreateOrder={role==='MASTER'&&grants.vendas?.allowed}/>}
   {tab==='patio'&&<PatioWorkspace/>}
   {tab==='motorista'&&<DriverWorkspace profile={profile}/>}
   {tab==='financeiro'&&<FinanceiroPortal embedded onExit={()=>setTab(eligible[0]?.id||'')}/>}
