@@ -1,3 +1,4 @@
+import FtActionIcon from './FtActionIcon.jsx';
 import PedidosFTAgentEntry from './PedidosFTAgentEntry.jsx';
 import {supplierConfirmationChannel,phone} from '../../../supabase/functions/orders-workflow/communications.mjs';
 import {lastDriverFreightRate} from '../../../supabase/functions/orders-workflow/freight-rates.mjs';
@@ -58,7 +59,7 @@ function InternalRecipientsSettings({invoke,onBack}){
  const fill=c=>{setConfig(c||{revision:0});setFaturamento(c?.faturamento_whatsapp||'');setFechamento(c?.fechamento_whatsapp||'');};
  useEffect(()=>{let active=true;invoke({action:'INTERNAL_RECIPIENTS_GET'}).then(c=>{if(active)fill(c);}).catch(e=>{if(active)setStatus(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[]);
  async function save(e){e.preventDefault();if(lock.current||!config)return;lock.current=true;setBusy(true);setStatus('');try{const c=await invoke({action:'INTERNAL_RECIPIENTS_SAVE',revision:config.revision,faturamento,fechamento});fill(c);setStatus('Destinatários gravados com sucesso.');}catch(e){setStatus(e.message);}finally{lock.current=false;setBusy(false);}}
- return <section className="ft-app"><header className="ft-top"><FtTitle subtitle="Configuração exclusiva MASTER"/></header><Panel title="Destinatários internos"><form onSubmit={save}><label>WhatsApp do faturamento<input type="tel" value={faturamento} onChange={e=>setFaturamento(e.target.value)} required disabled={busy||!config}/></label><label>WhatsApp do fechamento<input type="tel" value={fechamento} onChange={e=>setFechamento(e.target.value)} required disabled={busy||!config}/></label><p className="ft-hint">Confira os números: os próximos dossiês serão enviados aos contatos gravados. Alterar telefone não concede acesso ao sistema. O histórico é preservado.</p><button type="submit" className="ft-primary" disabled={busy||!config}>{busy?'Processando…':'Salvar destinatários'}</button>{status&&<p role="status">{status}</p>}</form><button type="button" className="ft-outline" onClick={onBack} disabled={busy}>Voltar</button></Panel></section>;
+ return <section className="ft-app"><header className="ft-top"><FtTitle subtitle="Configuração exclusiva MASTER"/></header><Panel title="Destinatários internos"><form onSubmit={save}><label>WhatsApp do faturamento<input type="tel" value={faturamento} onChange={e=>setFaturamento(e.target.value)} required disabled={busy||!config}/></label><label>WhatsApp do fechamento<input type="tel" value={fechamento} onChange={e=>setFechamento(e.target.value)} required disabled={busy||!config}/></label><p className="ft-hint">Confira os números: os próximos dossiês serão enviados aos contatos gravados. Alterar telefone não concede acesso ao sistema. O histórico é preservado.</p><button type="submit" className="ft-primary ft-action ft-action-save" disabled={busy||!config}><FtActionIcon kind="save"/>{busy?'Processando…':'Salvar destinatários'}</button>{status&&<p role="status">{status}</p>}</form><button type="button" className="ft-outline ft-action ft-action-back" onClick={onBack} disabled={busy}><FtActionIcon kind="back"/>Voltar</button></Panel></section>;
 }
 function Panel({title,children,aside,part=false,id,showTitle=true}){return <section id={id||(/^\d\./.test(title)?'ft-campo-'+title.split('.')[0]:undefined)} className={part?'ft-subsection':'ft-card'}>{(showTitle||aside)&&<div className="ft-card-heading">{showTitle&&<h3>{title}</h3>}{aside}</div>}{children}</section>;}
 function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,onUnlink,supplier,order,onRefreshConfirmation}){
@@ -73,10 +74,10 @@ function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,on
  const [removeOpen,setRemoveOpen]=useState(false),[reason,setReason]=useState('');
  useEffect(()=>{if(automaticAttempt.current||value||!canConfirm||busy||searching||channel!=='EMAIL'||order?.fornecedorId!=='f-ciplan'||!onSearch||!onLink||order?.historico?.some(h=>h.acao==='EXCLUSÃO DO VÍNCULO DO PEDIDO DO FORNECEDOR'))return;automaticAttempt.current=true;void search();},[value,canConfirm,busy,searching,channel,order?.id,onSearch,onLink]);
  if(value||!canConfirm)return <div><Field label="Número do pedido do fornecedor" value={value||'Aguardando retorno do fornecedor'}/><Field label="Canal de confirmação" value={channelLabel}/>{value&&order?.evidenciaRetorno&&<Field label="Referência da confirmação" value={order.evidenciaRetorno}/>}
- {value&&onUnlink&&<><button type="button" className="ft-outline" disabled={busy||searching} onClick={()=>{setRemoveOpen(v=>!v);setReason('');setSearchError('');}}>Excluir vínculo do número</button>
+ {value&&onUnlink&&<><button type="button" className="ft-outline ft-action ft-action-delete" disabled={busy||searching} onClick={()=>{setRemoveOpen(v=>!v);setReason('');setSearchError('');}}><FtActionIcon kind="delete"/>Excluir vínculo do número</button>
  {removeOpen&&<section className="ft-card" aria-label="Excluir vínculo do pedido do fornecedor"><p>O número será liberado para outra carga. A OS e seu histórico serão preservados.</p><label>Motivo da exclusão<textarea value={reason} onChange={e=>setReason(e.target.value)} disabled={busy||searching}/></label>
- <button type="button" className="ft-outline" disabled={busy||searching||reason.trim().length<5} onClick={async()=>{setSearching(true);setSearchError('');try{await onUnlink(value,reason.trim());setRemoveOpen(false);setReason('');setLinked(false);setMatches(null);setNumber('');setEvidence('');}catch(e){setSearchError(e.message||'Não foi possível excluir o vínculo.');}finally{setSearching(false);}}}>Confirmar exclusão do vínculo</button>
- <button type="button" className="ft-outline" disabled={busy||searching} onClick={()=>setRemoveOpen(false)}>Voltar</button></section>}{searchError&&<p role="alert">{searchError}</p>}</>}
+ <button type="button" className="ft-outline ft-action ft-action-delete" disabled={busy||searching||reason.trim().length<5} onClick={async()=>{setSearching(true);setSearchError('');try{await onUnlink(value,reason.trim());setRemoveOpen(false);setReason('');setLinked(false);setMatches(null);setNumber('');setEvidence('');}catch(e){setSearchError(e.message||'Não foi possível excluir o vínculo.');}finally{setSearching(false);}}}><FtActionIcon kind="delete"/>Confirmar exclusão do vínculo</button>
+ <button type="button" className="ft-outline ft-action ft-action-back" disabled={busy||searching} onClick={()=>setRemoveOpen(false)}><FtActionIcon kind="back"/>Voltar</button></section>}{searchError&&<p role="alert">{searchError}</p>}</>}
  </div>;
  return <form aria-label="Registrar pedido do fornecedor" onSubmit={async event=>{
   event.preventDefault();
@@ -195,7 +196,7 @@ function DriverChange({carga,options=[],onSave,onAdjustPallets,busy}){
  </div>}</div>;
 }
 
-export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurgeTestOrders,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>(data.cargas||[]).filter(x=>x?.id).slice().reverse(),[data.cargas]);
  const [selection,setSelection]=useState(initialCargaId);
  const [loadView,setLoadView]=useState(null);
@@ -247,7 +248,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   return <section className="ft-app" aria-label={title}>
    <header className="ft-top">
     <FtTitle subtitle={title}/>
-    <button type="button" className="ft-outline" onClick={()=>setLoadView(null)}>Voltar</button>
+    <button type="button" className="ft-outline ft-action ft-action-back" onClick={()=>setLoadView(null)}><FtActionIcon kind="back"/>Voltar</button>
    </header>
    {manual&&<button type="button" className="ft-outline" onClick={()=>onGo?.('venda','',0)}>Digitar venda ao cliente</button>}
    <PedidosFTAgentEntry manual={manual} draftKey={currentUser?.user_id?'forte-agente-rascunho:'+(currentUser.empresa_id||'')+':'+currentUser.user_id:undefined}
@@ -259,11 +260,11 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   <header className="ft-top">
    <FtTitle heading={loadHeading} subtitle={loadView==='relatorios'?'Relatórios':'Todas as cargas'}/>
    <div className="ft-top-actions">
-    <button type="button" className="ft-outline" onClick={()=>setLoadView(null)}>Voltar</button>
+    <button type="button" className="ft-outline ft-action ft-action-back" onClick={()=>setLoadView(null)}><FtActionIcon kind="back"/>Voltar</button>
     <FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/>
    </div>
   </header>
-  <PedidosFTLoadPanel data={data} cargas={cargas} onClose={onFinalize} onPurge={onPurgeTestOrder} busy={busy} showReports={loadView==='relatorios'} pendingFilter={pendingFilter} onOpen={id=>{
+  <PedidosFTLoadPanel data={data} cargas={cargas} onClose={onFinalize} onPurge={onPurgeTestOrder} onPurgeBatch={onPurgeTestOrders} busy={busy} showReports={loadView==='relatorios'} pendingFilter={pendingFilter} onOpen={id=>{
    setSelection(id);onSelectCarga?.(id);setScrollField(pendingTypes.find(t=>t[0]===pendingFilter)?.[2]||null);
    setLoadView(null);
   }}/>
