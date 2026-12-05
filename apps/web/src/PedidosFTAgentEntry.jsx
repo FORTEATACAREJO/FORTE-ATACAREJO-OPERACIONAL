@@ -13,11 +13,13 @@ const unitsPerPallet=product=>{
  const size=Number(product?.palletQtd||product?.qtdPorPallet||product?.sacosPorPallet||product?.unidadesPorPallet);
  return Number.isSafeInteger(size)&&size>0?size:0;
 };
+const searchKey=value=>String(value??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const isCiplan=s=>/CIPLAN/i.test(String(s?.nome||s?.id||''));
 export function transportPreview(freight,ciplan,transport){
  return freight==='FOB'&&!ciplan?{motorista:transport.motorista,placas:[...transport.placas],provisorio:transport.provisorio}:{};
 }
 export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles=[],busy=false}){
+ const [driverQuery,setDriverQuery]=useState('');
  const [open,setOpen]=useState(true),[form,setForm]=useState(initial),[review,setReview]=useState(null),[approved,setApproved]=useState(false);
  const suppliers=(data.fornecedores||[]).filter(s=>s.id&&s.ativo!==false);
  const units=(data.unidades||[]).filter(u=>u.id&&u.ativo!==false&&u.cnpj);
@@ -29,6 +31,13 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
  const origins=supplier?supplierExpeditions(data,supplier.id):[];
  const drivers=(data.motoristas||[]).filter(isDriverDraftSelectable);
  const driver=drivers.find(d=>d.id===form.driver);
+ const query=searchKey(driverQuery);
+ const matchingDrivers=drivers.filter(d=>{
+  if(!query)return true;
+  const linked=activeVehicleForDriver({links:fleetLinks,vehicles:fleetVehicles,driverId:d.id})?.vehicle;
+  return [d.nome,d.cpf,d.placa1,d.placa2,d.placa3,d.placa4,linked?.placa,...(linked?.placas_carretas||[])].some(value=>searchKey(value).includes(query));
+ });
+ const driverChoices=driver&&!matchingDrivers.includes(driver)?[driver,...matchingDrivers]:matchingDrivers;
  const vehicle=driver&&activeVehicleForDriver({links:fleetLinks,vehicles:fleetVehicles,driverId:driver.id})?.vehicle;
  const legacy=driver?[driver.placa1,driver.placa2,driver.placa3,driver.placa4].filter(Boolean):[];
  const plates=vehicle?.placa?[vehicle.placa,...(vehicle.placas_carretas?.length?vehicle.placas_carretas:legacy[0]===vehicle.placa?legacy.slice(1):[])]:legacy;
@@ -66,11 +75,18 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
    <label>Expedição<select aria-label="Expedição" value={form.origin} disabled={!!review} onChange={e=>update({origin:e.target.value})}><option value="">Selecione</option>{origins.map(o=><option key={o.nome} value={o.nome}>{o.nome}</option>)}</select></label>
    <label>Frete<select aria-label="Frete" value={freight} disabled={!!review} onChange={()=>{}}><option value={freight}>{freight||'A confirmar no cadastro'}</option></select></label>
    <h4>Produtos comprados</h4>
-   {form.items.map((i,index)=><div className="ft-client" key={index}><label>Produto {index+1}<select aria-label={'Produto '+(index+1)} value={i.id} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,id:e.target.value,qtd:unitsPerPallet(products.find(p=>p.id===e.target.value))||''}:x)})}><option value="">Selecione</option>{products.filter(p=>p.id===i.id||!form.items.some(x=>x.id===p.id)).map(p=><option key={p.id} value={p.id}>{p.nome} — {p.pesoKg} kg</option>)}</select></label><label>Quantidade (sacos)<input type="number" inputMode="numeric" min={lines[index].pallet||1} max="2000" step={lines[index].pallet||1} aria-label={'Quantidade (sacos) '+(index+1)} value={i.qtd} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,qtd:e.target.value}:x)})}/></label>{i.id&&<small>{lines[index].pallet?fmt(lines[index].pallet)+' sacos por palete':'Quantidade por palete não cadastrada'}</small>}<button type="button" className="ft-outline" disabled={!!review} onClick={()=>update({items:form.items.filter((_,j)=>j!==index)})}>Excluir produto</button></div>)}
+   {form.items.map((i,index)=><div className="ft-client" key={index}><label>Produto {index+1}<select aria-label={'Produto '+(index+1)} value={i.id} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,id:e.target.value,qtd:unitsPerPallet(products.find(p=>p.id===e.target.value))||''}:x)})}><option value="">Selecione</option>{products.filter(p=>p.id===i.id||!form.items.some(x=>x.id===p.id)).map(p=><option key={p.id} value={p.id}>{p.nome} — {p.pesoKg} kg</option>)}</select></label><label>Quantidade (sacos)<input type="number" inputMode="numeric" min={lines[index].pallet||1} max="2000" step={lines[index].pallet||1} aria-label={'Quantidade (sacos) '+(index+1)} value={i.qtd} disabled={!!review} onChange={e=>update({items:form.items.map((x,j)=>index===j?{...x,qtd:e.target.value}:x)})}/></label>{lines[index].pallet>0&&<label>Selecionar quantidade<select aria-label={'Selecionar quantidade '+(index+1)} disabled={!!review}
+    value={Number(i.qtd)>0&&Number(i.qtd)<=2000&&Number(i.qtd)%lines[index].pallet===0?String(Number(i.qtd)):''}
+    onChange={e=>{if(e.target.value)update({items:form.items.map((x,j)=>index===j?{...x,qtd:e.target.value}:x)});}}>
+     <option value="">Escolha um múltiplo</option>
+     {Array.from({length:Math.floor(2000/lines[index].pallet)},(_,n)=>(n+1)*lines[index].pallet).map(qty=><option key={qty} value={qty}>{fmt(qty)} sacos</option>)}
+    </select></label>}{i.id&&<small>{lines[index].pallet?fmt(lines[index].pallet)+' sacos por palete':'Quantidade por palete não cadastrada'}</small>}<button type="button" className="ft-outline" disabled={!!review} onClick={()=>update({items:form.items.filter((_,j)=>j!==index)})}>Excluir produto</button></div>)}
    <button type="button" className="ft-outline" disabled={!!review||form.items.length>=products.length} onClick={()=>update({items:[...form.items,{id:'',qtd:''}]})}>+ Incluir produto</button>
    <p><strong>{fmt(total)} sacos · {fmt(weight)} kg</strong></p>
    <h4>Motorista e veículo</h4>
-   <label>Motorista<select aria-label="Motorista" value={form.driver} disabled={!!review} onChange={e=>update({driver:e.target.value})}><option value="FICTICIO">FICTÍCIO — a contratar</option>{drivers.map(d=><option key={d.id} value={d.id}>{d.nome}</option>)}</select></label>
+   <label>Buscar motorista<input type="search" placeholder="Nome, CPF ou placa" value={driverQuery} disabled={!!review} onChange={e=>setDriverQuery(e.target.value)}/></label>
+   {query&&!matchingDrivers.length&&<p role="status">Nenhum motorista encontrado para essa busca.</p>}
+   <label>Motorista<select aria-label="Motorista" value={form.driver} disabled={!!review} onChange={e=>update({driver:e.target.value})}><option value="FICTICIO">FICTÍCIO — a contratar</option>{driverChoices.map(d=><option key={d.id} value={d.id}>{d.nome}</option>)}</select></label>
    <p>Placa do cavalo: <b>{transport.placas[0]||'A vincular'}</b></p><p>Carretas: {transport.placas.slice(1).join(' / ')||'—'}</p>
    <p className="ft-hint">{ciplan||freight==='CIF'?'Motorista e placas exclusivos do registro interno.':transport.provisorio?'FOB: dados provisórios; substituir após contratação e somente usar se o fornecedor aceitar.':'FOB: dados do transporte seguem na prévia externa.'}</p>
    {!review&&<><ul>{errors.map(e=><li key={e}>{e}</li>)}</ul><button type="button" className="ft-primary" disabled={busy||!!errors.length} onClick={prepare}>Gerar prévia do pedido</button></>}
@@ -83,7 +99,7 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
     <h4>Registro interno — não transmitido</h4><p>{review.internal.motorista} · {review.internal.placas.join(' / ')}</p>
     {!approved?<><p>Autoriza o envio simulado desta versão?</p><button type="button" className="ft-primary" onClick={()=>setApproved(true)}>APROVADO — SIMULAR ENVIO</button></>:<p role="status">Aprovação simulada. Nenhum dado transmitido ao fornecedor.</p>}
     <button type="button" className="ft-outline" onClick={()=>{setReview(null);setApproved(false);}}>Corrigir pedido</button>
-    <button type="button" className="ft-outline" onClick={()=>{setForm(initial());setReview(null);setApproved(false);}}>Cancelar pedido</button>
+    <button type="button" className="ft-outline" onClick={()=>{setForm(initial());setDriverQuery('');setReview(null);setApproved(false);}}>Cancelar pedido</button>
    </section>}
   </div>}
  </section>;
