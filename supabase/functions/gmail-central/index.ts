@@ -13,6 +13,7 @@ import {applyWorkflow,supplierProducts} from '../orders-workflow/domain.mjs';
 import {buyerAllowedForSupplier} from '../orders-workflow/votorantim-buyer.mjs';
 import {discoverSupplierInvoice,supplierInvoiceReferences,loadSupplierInvoiceSources} from './supplier-invoice-preview.mjs';
 import {supplierConfirmationChannel} from '../orders-workflow/communications.mjs';
+import {applyPalletReturn,palletDecision} from '../orders-workflow/pallet-return.mjs';
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
 const env=(s:string)=>Deno.env.get(s)||'',url=env('SUPABASE_URL'),callback=url+'/functions/v1/gmail-central/callback',pushURL=url+'/functions/v1/gmail-central/push';
 const origins:Record<string,{project:string,app:string}>={'https://pedidos-ft.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas-app.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-fiscal.onrender.com':{project:'xmfpvvmvdkepmnvtdoio',app:'fiscal'},'https://forte-financeiro.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'financeiro'},'https://forte-frete.onrender.com':{project:'nkynfboqwfxhhxcsrawl',app:'frete'}};
@@ -24,6 +25,37 @@ const patch=async(p:any)=>ok(await db.from('gmail_hub_config').update({...p,upda
 async function token(c:any){const s=await secrets();if(!s.refresh_token)throw Error('AUTORIZACAO_SERVIDOR_PENDENTE');const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:c.client_id,client_secret:s.client_secret||env('GOOGLE_CLIENT_SECRET'),refresh_token:s.refresh_token,grant_type:'refresh_token'}),signal:AbortSignal.timeout(15000)});const j=await r.json();if(!r.ok||!j.access_token)throw Error(j.error==='invalid_grant'?'REAUTORIZACAO_GOOGLE_NECESSARIA':'GOOGLE_TOKEN_RECUSADO');return j.access_token;}
 async function api(t:string,path:string,body?:any){const r=await fetch('https://gmail.googleapis.com/gmail/v1/users/me'+path,{method:body?'POST':'GET',headers:{Authorization:'Bearer '+t,...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});if(!r.ok){const e:any=Error('GMAIL_API_'+r.status);e.status=r.status;throw e;}return r.json();}
 async function enqueue(ids:string[]){if(ids.length)ok(await db.from('gmail_hub_messages').upsert(ids.map(id=>({email:CENTRAL_EMAIL,message_id:id})),{onConflict:'email,message_id',ignoreDuplicates:true}));}
+// Automatic release only from an authenticated, exact supplier address and one explicit OS.
+async function linkPalletEmail(empresa:string,full:any){
+ if(!full.id||!full.internalDate||!full.labelIds?.includes('INBOX')||full.labelIds?.some((v:string)=>['SENT','SPAM','TRASH','DRAFT'].includes(v)))return;
+ const hs=full.payload?.headers||[],header=(n:string)=>String(hs.find((v:any)=>String(v.name).toLowerCase()===n)?.value||'');
+ const addresses=header('from').match(/[-\w.+]+@[-\w.]+/g)||[];
+ if(addresses.length!==1)return;
+ const sender=addresses[0].toLowerCase(),domain=sender.split('@')[1],authentication=header('authentication-results');
+ if(!/^mx\.google\.com\s*;/i.test(authentication)||!/\bdmarc=pass\b/i.test(authentication)||!/\bdkim=pass\b/i.test(authentication))return;
+ const aligned=authentication.match(/\bheader\.from=([a-z0-9.-]+)(?:[;\s]|$)/i)?.[1]?.toLowerCase();
+ if(aligned!==domain)return;
+ const bodies:string[]=[];
+ function walk(part:any){if(!part)return;if(!part.filename&&part.mimeType==='text/plain'&&part.body?.data&&part.body.data.length<=500000)bodies.push(new TextDecoder().decode(decodeBytes(part.body.data)));for(const child of part.parts||[])walk(child);}
+ walk(full.payload);if(bodies.length!==1||!palletDecision(bodies[0]))return;
+ const body=bodies[0],refs=[...new Set([...(header('subject')+'\n'+body).matchAll(/\bOS[-\s]?(\d{3,12})\b/gi)].map(m=>'OS-'+m[1].padStart(6,'0')))];
+ if(refs.length!==1)return;
+ const at=new Date(Number(full.internalDate)).toISOString();
+ for(let attempt=0;attempt<3;attempt++){
+  const row=ok(await db.from('fc_app_state').select('estado,versao').eq('empresa_id',empresa).single()),state=row.estado;
+  const orders=(state.comprasFornecedor||[]).filter((o:any)=>o.numero===refs[0]&&Date.parse(o.criadaEm)<=Date.parse(at));
+  if(orders.length!==1)return;const order=orders[0],supplier=(state.fornecedores||[]).find((f:any)=>f.id===order.fornecedorId);
+  const allowed=String(supplier?.emailPedidos||supplier?.email||'').trim().toLowerCase();
+  if(!allowed||allowed!==sender)return;
+  const sent=(state.comunicacoes||[]).some((j:any)=>j.compraFornecedorId===order.id&&j.audience==='FORNECEDOR'&&j.canal==='EMAIL'&&String(j.to||'').trim().toLowerCase()===sender&&['SENT','DELIVERED','READ'].includes(j.state));
+  if(!sent)return;
+  const load=(state.cargas||[]).find((l:any)=>l.id===order.cargaId&&l.compraFornecedorId===order.id);
+  if(!applyPalletReturn(state,order,load,{text:body,providerId:full.id,channel:'EMAIL',at}))return;
+  const saved=await db.from('fc_app_state').update({estado:state,versao:row.versao+1}).eq('empresa_id',empresa).eq('versao',row.versao).select('versao');
+  if(!saved.error&&saved.data?.length===1)return;
+  if(saved.error||attempt===2)throw Error('Não foi possível gravar o retorno de paletes; será reprocessado.');
+ }
+}
 async function worker(target?:{empresa:string,queries:string[]}){const owner=crypto.randomUUID();if(!ok(await db.rpc('gmail_hub_claim',{p_owner:owner})))return {busy:true};const workerPatch=async(p:any)=>ok(await db.from('gmail_hub_config').update({...p,updated_at:new Date().toISOString()}).eq('id',true).eq('lease_owner',owner));try{
  const deadline=Date.now()+65000;
  const c=await config();if(!c?.refresh_secret_id)return {pending:'AUTORIZACAO_SERVIDOR_PENDENTE'};const t=await token(c),profile=await api(t,'/profile');if(profile.emailAddress.toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
@@ -41,6 +73,7 @@ async function worker(target?:{empresa:string,queries:string[]}){const owner=cry
  let query=db.from('gmail_hub_messages').select('*').eq('email',CENTRAL_EMAIL).in('status',['PENDENTE','ERRO']).lt('attempts',8);if(selected&&selected.ids.length)query=query.in('message_id',selected.ids);const pending=selected&&!selected.ids.length?[]:ok(await query.order('received_at').limit(20));let imported=0,processed=0;
  for(const m of pending){if(Date.now()>deadline)break;try{
  const full=await api(t,'/messages/'+m.message_id+'?format=full');const headers=Object.fromEntries((full.payload?.headers||[]).map((h:any)=>[h.name.toLowerCase(),h.value]));
+ await linkPalletEmail(c.empresa_id,full);
  const parts=partsOf(full.payload).sort((a:any,b:any)=>Number(/\.xml$/i.test(b.filename))-Number(/\.xml$/i.test(a.filename)));const failures=[];
  for(const p of parts){if(Date.now()>deadline){failures.push('PROCESSAMENTO_CONTINUARA');break;}try{
  const part=p.partId||p.body?.attachmentId||p.filename;

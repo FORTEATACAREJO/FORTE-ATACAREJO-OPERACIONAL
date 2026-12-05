@@ -21,6 +21,7 @@ export function queueCustomer(s,rows,kind,event,at,previous){
  s.comunicacoes.push({id:key,key,kind,audience:'CLIENTE',canal:'WHATSAPP',to,clienteId:first.clienteId,cliente:first.cliente,vendaIds:rows.map(v=>v.id),cargaId:first.cargaId||'',message,items:rows.map(v=>({produtoId:v.produtoId,produto:v.produto,qtd:v.qtd})),reference,replyToken:kind==='ENTREGA'?event+':'+first.id:null,state:to&&customer?.whatsappAutorizado===true?'QUEUED':'BLOCKED',reason:!to?'WHATSAPP NÃO CADASTRADO':customer?.whatsappAutorizado!==true?'AUTORIZAÇÃO DO CLIENTE PENDENTE':'',createdAt:at});
 }
 export function queueLoading(s,c,event,at){const groups=new Map();for(const v of s.vendas||[]){if(!(c.vendaIds||[]).includes(v.id))continue;const k=v.grupoPedidoId||v.id;groups.set(k,[...(groups.get(k)||[]),v]);}for(const rows of groups.values())queueCustomer(s,rows,'CARREGAMENTO',event,at);}
+import {applyPalletReturn} from './pallet-return.mjs';
 export function linkedReturn(s,{providerId,contextId,from,text,at}){
  if((s.retornosFornecedor||[]).some(r=>r.providerId===providerId))return false;
  const body=String(text||'').slice(0,12000),osRefs=[...new Set([...body.matchAll(/\bOS[-\s]?(\d{3,12})\b/gi)].map(m=>'OS-'+m[1].padStart(6,'0')))];
@@ -37,6 +38,7 @@ export function linkedReturn(s,{providerId,contextId,from,text,at}){
   if(!/cancelad|cancelamento|n[aã]o\s+(?:[ée]|foi|confirm)/i.test(r.text)&&o&&(!osRefs.length||osRefs.length===1&&osRefs[0]===o.numero)&&c&&!c.finalizadaEm&&unique.length===1&&!o.numeroPedidoFornecedor&&!officialNumberConflict(s,unique[0],{cargaId:c.id,orderId:o.id})&&!c.numeroPedidoFornecedor&&c.status!=='CANCELADA'&&o.status!=='CANCELADO'){
    o.numeroPedidoFornecedor=unique[0];o.status='AGUARDANDO NOTAS FISCAIS';o.evidenciaRetorno='WHATSAPP | '+providerId;o.confirmadoEm=at;o.confirmadoPor='RETORNO WHATSAPP VINCULADO';c.numeroPedidoFornecedor=unique[0];c.fase=o.status;c.pedidoConfirmadoEm=at;c.pedidoConfirmadoPor=o.confirmadoPor;r.state='VINCULADO';r.reason=contextId?'RESPOSTA AO ENVIO ORIGINAL':'OS EXPLÍCITA NO RETORNO DO FORNECEDOR';
   }else r.reason='CONFIRA O NÚMERO OFICIAL DO FORNECEDOR';
+  if(o&&(!osRefs.length||osRefs.length===1&&osRefs[0]===o.numero)&&applyPalletReturn(s,o,c,{text:r.text,providerId,channel:'WHATSAPP',at})){r.state='VINCULADO';r.reason='RETORNO DE PALETES VINCULADO À OS';}
  }
  s.retornosFornecedor=[...(s.retornosFornecedor||[]),r];return true;
 }
