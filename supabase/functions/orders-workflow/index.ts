@@ -160,13 +160,13 @@ Deno.serve(async(req)=>{
    if(linkError)throw new Error('Não foi possível conferir o veículo vinculado: '+linkError.message);
    if(association){
     const {data:vehicle,error:vehicleError}=await stateClient.from('fc_veiculos')
-     .select('id,placa,capacidade_kg,ativo,transportadora_nome,transportadora_cnpj')
+     .select('id,placa,placas_carretas,capacidade_kg,ativo,transportadora_nome,transportadora_cnpj')
      .eq('empresa_id',p.empresa_id).eq('id',association.veiculo_id).single();
     if(vehicleError||!vehicle||vehicle.ativo===false)throw new Error('O veículo vinculado não está disponível. Revise o cadastro.');
     if(sendingSupplier?(String(supplierOrder.veiculoId)!==String(vehicle.id)||String(supplierOrder.vinculoFrotaId)!==String(association.id)):b.veiculoId&&String(b.veiculoId)!==String(vehicle.id))
      throw new Error('O vínculo deste motorista mudou. Atualize a tela antes de gravar.');
     b.internalFleetVehicle={
-     motoristaId:driverId,id:vehicle.id,vinculoId:association.id,placa:vehicle.placa,
+     motoristaId:driverId,id:vehicle.id,vinculoId:association.id,placa:vehicle.placa,placas_carretas:vehicle.placas_carretas,
      capacidade_kg:vehicle.capacidade_kg,transportadora_nome:vehicle.transportadora_nome,
      transportadora_cnpj:vehicle.transportadora_cnpj
     };
