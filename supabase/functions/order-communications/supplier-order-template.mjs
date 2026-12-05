@@ -145,8 +145,8 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  ];
  if(showTransport)fields.push(
   ['Motorista',missing(order.motorista||driver.nome),'CPF do motorista',missing(driver.cpf)],
-  ['WhatsApp do motorista',missing(driver.whatsapp||driver.telefone),'Capacidade máxima da carga',Number.isFinite(capacity)&&capacity>0?weight(capacity):'A confirmar'],
-  ['Placas do conjunto',missing(plates.join(' / '),'A confirmar — não autoriza carregamento'),purchaseMode?'Tipo de compra':'',purchaseMode]
+  ['WhatsApp do motorista',missing(driver.whatsapp||driver.telefone),'Capacidade máxima da carga',Number.isFinite(capacity)&&capacity>0?weight(capacity):'—'],
+  ['Placas do conjunto',missing(plates.join(' / '),'—'),purchaseMode?'Tipo de compra':'',purchaseMode]
  );
  else if(purchaseMode)fields.push(['Tipo de compra',purchaseMode,'','']);
  for(const [a,b,c,d] of fields){

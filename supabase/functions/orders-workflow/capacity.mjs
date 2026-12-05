@@ -50,11 +50,18 @@ export function supplierDispatchCapacity(state,job) {
  const order=(state.comprasFornecedor||[]).find(o=>o.id===job.compraFornecedorId);
  if(!order||order.status==='CANCELADO')throw Error('Pedido indisponível.');
  if(job.snapshot!==purchaseSnapshot(order))throw Error('Pedido alterado após preparar envio. Confira e prepare o envio novamente.');
- if(job.audience==='FORNECEDOR'&&job.order?.pedidoComercialSemLiberacao===true&&isProvisionalCommercialOrder(state,order))return {commercialOnly:true};
+ if(job.order?.pedidoComercialSemLiberacao===true)throw Error('Confira novamente o pedido com um motorista e conjunto aptos.');
  const driver=(state.motoristas||[]).find(m=>m.id===order.motoristaId&&m.ativo!==false);
  const status=String(driver?.statusCadastro||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
  if(/PENDENTE|ANALISE|RECUSADO|CONFERENCIA|AGUARDANDO|PRE_CADASTRO|REPROVADO|INATIVO/.test(status))throw Error('Motorista aguarda aprovação.');
- const check=requireCapacity(driver,order.pesoKg,job.order?.confirmacaoCapacidade?.snapshot,{request:true});
- if(job.snapshot!==purchaseSnapshot(order)||JSON.stringify(order.placas)!==JSON.stringify([driver.placa1,driver.placa2,driver.placa3,driver.placa4].filter(Boolean)))throw Error('Pedido/conjunto alterado após preparar envio. Confira e prepare o envio novamente.');
+ const check=requireCapacity(driver,order.pesoKg,job.order?.confirmacaoCapacidade?.snapshot);
+ assertSupplierTransport(order,driver);
  return check;
+}
+
+export function assertSupplierTransport(order,driver) {
+ const snapshot=order.motoristaSnapshot;
+ if(!driver||driver.ativo===false||driver.bloqueadoGestor===true||driver.documentosConferidos===false||!order.placas?.length||!snapshot?.cpf||!(snapshot.whatsapp||snapshot.telefone)||!(Number(snapshot.capacidadeMaximaKg||snapshot.capacidadeAlvoKg)>0))
+  throw Error('Confira o cadastro do motorista e do conjunto e atualize o pedido antes de enviar ao fornecedor.');
+ if(JSON.stringify(order.placas)!==JSON.stringify([driver.placa1,driver.placa2,driver.placa3,driver.placa4].filter(Boolean)))throw Error('O conjunto mudou. Atualize o pedido e confira a prévia novamente.');
 }
