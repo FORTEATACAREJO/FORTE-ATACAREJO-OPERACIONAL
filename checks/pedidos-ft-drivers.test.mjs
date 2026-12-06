@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {isDriverSelectable,driverOptionsFrom,hasMissingSupplierTransport} from '../apps/web/src/pedidos-ft-drivers.mjs';
+import {isDriverSelectable,driverOptionsFrom,hasMissingSupplierTransport,supplierTransportDiffers} from '../apps/web/src/pedidos-ft-drivers.mjs';
 
 test('somente motoristas ativos e aprovados entram no seletor',()=>{
  const rows=[
@@ -54,4 +54,13 @@ test('pedido FOB exige placas, CPF, contato e capacidade suficiente no snapshot'
 
 test('modalidade ausente ou inválida não recebe a dispensa de transporte do CIF',()=>{
  for(const modalidadeFrete of ['', 'desconhecida', undefined])assert.equal(hasMissingSupplierTransport({modalidadeFrete,pesoKg:38000}),true);
+});
+
+test('confere placas e vínculo do conjunto sem bloquear CIF',()=>{
+ const order={modalidadeFrete:'FOB',placas:['AAA1B23','BBB2C34'],veiculoId:'v',vinculoFrotaId:'l'};
+ const binding={vehicle:{id:'v',placa:'AAA-1B23',placas_carretas:['BBB2C34']},link:{id:'l'}};
+ assert.equal(supplierTransportDiffers(order,binding),false);
+ assert.equal(supplierTransportDiffers({...order,placas:['AAA1B23']},binding),true);
+ assert.equal(supplierTransportDiffers({...order,modalidadeFrete:'CIF',placas:[]},binding),false);
+ assert.equal(supplierTransportDiffers(order,{...binding,link:{id:'other'}}),true);
 });
