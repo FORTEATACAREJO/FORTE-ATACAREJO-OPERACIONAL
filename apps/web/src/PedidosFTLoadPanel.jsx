@@ -26,12 +26,24 @@ export function LoadCloseConfirmation({load,onClose,busy=false}){
 }
 
 export function TestOrderPurge({load,os,onPurge,busy,initiallyOpen=false}){
- const [marked,setMarked]=useState(false),[confirmation,setConfirmation]=useState(''),[motivo,setMotivo]=useState(''),[status,setStatus]=useState(''),[saving,setSaving]=useState(false);
+ const [marked,setMarked]=useState(false),[status,setStatus]=useState(''),[saving,setSaving]=useState(false);
  const lock=useRef(false);
  if(!onPurge)return null;
- async function purge(){if(lock.current||!marked||confirmation!==os||motivo.trim().length<5)return;lock.current=true;setSaving(true);setStatus('');try{if(!confirm('Confirmo que a OS é somente teste, que qualquer mensagem já enviada não gerou pedido externo e que a exclusão não apaga mensagens do destinatário. Excluir definitivamente?'))return;await onPurge(load.id,os,motivo.trim(),true);setMarked(false);}catch(e){setStatus(e.message||'Exclusão bloqueada.');}finally{lock.current=false;setSaving(false);}}
- return <details open={initiallyOpen||undefined}><summary>Excluir pedido de teste — MASTER</summary><p className="ft-hint">Exclui a OS e o pedido interno sem efeitos externos. Vendas serão desvinculadas e preservadas. Documentos, cobranças e efeitos fiscais ou logísticos bloqueiam a exclusão. Envio de teste concluído pode ser removido do sistema após confirmação; a mensagem original permanece no destinatário.</p><label style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={marked} disabled={busy||saving} onChange={e=>setMarked(e.target.checked)}/> Confirmo que esta carga é somente de teste</label>{marked&&<><label>Digite {os} para confirmar<input value={confirmation} disabled={busy||saving} onChange={e=>setConfirmation(e.target.value)} autoComplete="off"/></label><label>Motivo da exclusão<textarea value={motivo} maxLength={500} disabled={busy||saving} onChange={e=>setMotivo(e.target.value)}/></label><button type="button" className="ft-outline ft-cancel-action" disabled={busy||saving||confirmation!==os||motivo.trim().length<5} onClick={purge}>{saving?'Excluindo…':'Excluir definitivamente esta OS'}</button></>}{status&&<p role="alert">{status}</p>}</details>;
+ async function purge(){
+  if(lock.current||busy||!marked)return;
+  if(!confirm('Excluir definitivamente '+os+'? Confirme que esta carga é somente de teste, sem pedido externo real. Mensagens já enviadas permanecem no destinatário.'))return;
+  lock.current=true;setSaving(true);setStatus('');
+  try{await onPurge(load.id,os,'Exclusão de operação de teste confirmada pelo MASTER',true);setMarked(false);}
+  catch(e){setStatus(e.message||'Exclusão bloqueada.');}
+  finally{lock.current=false;setSaving(false);}
+ }
+ return <details open={initiallyOpen||undefined}><summary>Excluir pedido de teste — MASTER</summary>
+ <p className="ft-hint"><strong>{os}</strong> — Vendas vinculadas serão preservadas. O servidor verifica documentos, cobranças e efeitos fiscais ou logísticos antes de excluir.</p>
+ <label style={{display:'flex',flexDirection:'row',alignItems:'center',gap:10}}><input type="checkbox" style={{width:20,height:20,flexShrink:0}} checked={marked} disabled={busy||saving} onChange={e=>setMarked(e.target.checked)}/> Confirmo que esta carga é somente de teste</label>
+ {marked&&<button type="button" className="ft-outline ft-cancel-action" disabled={busy||saving} onClick={purge}>{saving?'Excluindo…':'Excluir definitivamente esta OS'}</button>}
+ {status&&<p role="alert">{status}</p>}</details>;
 }
+
 export default function PedidosFTLoadPanel({data,cargas,showReports,onOpen,onClose,onPurge,busy=false,pendingFilter=''}){
  const [query,setQuery]=useState('');
  const [status,setStatus]=useState(()=>showReports||pendingFilter?'':'Pendentes');
