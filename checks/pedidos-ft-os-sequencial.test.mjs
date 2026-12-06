@@ -71,3 +71,13 @@ test('PDF e interface mostram NOSSA OS separada do número confirmado da indúst
  assert.match(UI,/Pedido da indústria:/);
  assert.match(UI,/body\.action==='SUPPLIER_CREATE'&&out\.numero/);
 });
+
+test('link em tela cheia usa o mesmo PDF exibido na prévia do pedido ao fornecedor',()=>{
+ const operations=readFileSync(new URL('../apps/web/src/OrderOperations.jsx',import.meta.url),'utf8');
+ const preview=operations.slice(operations.indexOf('export function ReviewedPDFSend('));
+ const embedded=preview.match(/<object\b[^>]*\bdata=\{(\w+)\}[^>]*\btype="application\/pdf"/);
+ const fullscreen=preview.match(/<a\b[^>]*\bhref=\{(\w+)\}[^>]*>Abrir a prévia do PDF em tela cheia<\/a>/);
+ assert.ok(embedded,'A prévia deve exibir o PDF');
+ assert.ok(fullscreen,'A prévia deve oferecer um link em tela cheia');
+ assert.equal(fullscreen[1],embedded[1]);
+});
