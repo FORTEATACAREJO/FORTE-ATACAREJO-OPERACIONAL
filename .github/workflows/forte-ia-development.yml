@@ -1,0 +1,122 @@
+name: Central de Desenvolvimento Forte IA
+on:
+  workflow_dispatch:
+    inputs:
+      tarefa:
+        description: 'Descreva uma correcao pequena, sem dados pessoais ou segredos'
+        required: false
+        default: 'Adicione um teste unitario pequeno e deterministico para uma regra existente, sem alterar comportamento da aplicacao.'
+        type: string
+permissions: {}
+concurrency:
+  group: forte-codex-development
+  cancel-in-progress: false
+jobs:
+  programar:
+    if: github.ref == 'refs/heads/main' && github.actor == 'FORTEATACAREJO' && github.triggering_actor == 'FORTEATACAREJO'
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Validar tarefa
+        env:
+          TASK: ${{ inputs.tarefa }}
+        run: |
+          python3 -c 'import os; s=os.environ["TASK"]; assert 5 <= len(s) <= 3000, "Tarefa deve ter 5 a 3000 caracteres"'
+      - name: Programar em ambiente isolado
+        uses: openai/codex-action@v1
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          sandbox: workspace-write
+          safety-strategy: drop-sudo
+          effort: low
+          prompt: |
+            Implemente exclusivamente a tarefa abaixo no Forte Gestao.
+            Preserve regras comerciais, fiscais e cadastros. Nao acesse rede,
+            credenciais, bancos, deploys, nem altere workflows, configuracoes
+            de seguranca, dependencias ou migracoes. Nao faca commits.
+            Adicione testes pertinentes. Nao execute codigo de producao.
+            Tarefa autorizada: ${{ inputs.tarefa }}
+      - name: Exportar patch
+        run: |
+          git -c core.hooksPath=/dev/null add -N -- .
+          git diff --no-ext-diff --no-textconv --binary "$GITHUB_SHA" -- > "$RUNNER_TEMP/forte.patch"
+          test -s "$RUNNER_TEMP/forte.patch"
+          test "$(wc -c < "$RUNNER_TEMP/forte.patch")" -le 200000
+      - uses: actions/upload-artifact@v4
+        with:
+          name: forte-patch
+          path: ${{ runner.temp }}/forte.patch
+          retention-days: 2
+  testar:
+    needs: programar
+    permissions:
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: forte-patch
+          path: ${{ runner.temp }}/forte-patch
+      - name: Validar escopo e aplicar patch
+        run: |
+          git apply --check "$RUNNER_TEMP/forte-patch/forte.patch"
+          git apply "$RUNNER_TEMP/forte-patch/forte.patch"
+          git add -N -- .
+          python3 - <<'PY'
+          import subprocess, pathlib
+          files=subprocess.check_output(['git','diff','--name-only','--no-renames','-z','HEAD']).split(b'\0')
+          files=[x.decode() for x in files if x]
+          assert files and len(files)<=20
+          for f in files:
+              p=pathlib.PurePosixPath(f)
+              assert f.startswith(('apps/web/src/','packages/core/src/','checks/','tests/')), f
+              assert p.suffix in ('.js','.jsx','.ts','.tsx','.mjs','.cjs','.css'), f
+              assert not any(x.startswith('.') for x in p.parts), f
+              assert not pathlib.Path(f).is_symlink(), f
+              assert not any(x.is_symlink() for x in pathlib.Path(f).parents), f
+          PY
+          git diff --check HEAD
+          test -z "$(git diff --summary HEAD | grep -E 'mode (120000|160000)|mode change' || true)"
+      - name: Instalar dependencias
+        run: npm ci --ignore-scripts
+      - name: Testes e build
+        run: npm run build
+  publicar:
+    needs: testar
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: forte-patch
+          path: ${{ runner.temp }}/forte-patch
+      - name: Criar branch e PR de revisao
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git apply --check "$RUNNER_TEMP/forte-patch/forte.patch"
+          git apply "$RUNNER_TEMP/forte-patch/forte.patch"
+          git config user.name 'Forte IA'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          branch="forte-ia/tarefa-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git switch -c "$branch"
+          git add -- .
+          git -c core.hooksPath=/dev/null commit -m "fix: tarefa Forte IA ${GITHUB_RUN_ID}"
+          gh auth setup-git
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --base main --head "$branch" --draft --title "Forte IA: tarefa ${GITHUB_RUN_ID}" --body "Alteracao gerada pelo Codex; build e testes executados. Revisao humana obrigatoria. Sem merge ou deploy automatico."
