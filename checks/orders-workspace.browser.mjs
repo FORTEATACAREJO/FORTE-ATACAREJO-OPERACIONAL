@@ -63,7 +63,17 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
 
  assert.equal(await page.getByRole('heading',{name:'4. Conciliação da carga',exact:true}).count(),1);
  const reconciliationPanel=page.locator('#ft-campo-4');
- assert.equal(await reconciliationPanel.locator('.ft-pill.ft-bad').getByText('Conciliado? Não',{exact:true}).count(),1);
+ assert.equal(await reconciliationPanel.locator('.ft-pill.ft-bad').getByText('Conciliação comercial: Não',{exact:true}).count(),1);
+ assert.equal(await reconciliationPanel.getByText('Conciliação documental pendente',{exact:true}).count(),1);
+ const actions=page.getByRole('group',{name:'Ações da carga'});
+ assert.equal(await actions.getByRole('button',{name:/Editar compra/}).count(),1);
+ assert.equal(await actions.getByRole('button',{name:/Editar carregamento/}).count(),1);
+ assert.equal(await actions.getByRole('button',{name:/Prévia e envio/}).count(),1);
+ assert.equal(await actions.getByRole('button',{name:'Excluir OS de teste',exact:true}).count(),1);
+ await actions.getByRole('button',{name:'Excluir OS de teste',exact:true}).click();
+ assert.equal(await page.getByText('Confirmo que esta carga é somente de teste',{exact:true}).isVisible(),true);
+ assert.equal(await page.getByRole('button',{name:'Excluir definitivamente esta OS',exact:true}).count(),0);
+ await actions.getByRole('button',{name:'Excluir OS de teste',exact:true}).click();
  assert.equal(await reconciliationPanel.getByText('Cimento CSN 50 KG',{exact:true}).count(),0);
  assert.equal(await page.locator('#ft-campo-1').getByText('Cimento CSN 50 KG',{exact:true}).count(),1);
  assert.equal(await page.locator('#ft-campo-4').getByRole('heading',{name:'Resumo financeiro da carga',exact:true}).count(),1);
