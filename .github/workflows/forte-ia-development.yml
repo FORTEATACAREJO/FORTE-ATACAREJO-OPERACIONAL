@@ -4,7 +4,8 @@ on:
     inputs:
       tarefa:
         description: 'Descreva uma correcao pequena, sem dados pessoais ou segredos'
-        required: true
+        required: false
+        default: 'Adicione um teste unitario pequeno e deterministico para uma regra existente, sem alterar comportamento da aplicacao.'
         type: string
 permissions: {}
 concurrency:
@@ -26,13 +27,11 @@ jobs:
           TASK: ${{ inputs.tarefa }}
         run: |
           python3 -c 'import os; s=os.environ["TASK"]; assert 5 <= len(s) <= 3000, "Tarefa deve ter 5 a 3000 caracteres"'
-      - name: Instalar dependencias sem scripts de instalacao
-        run: npm ci --ignore-scripts
       - name: Programar em ambiente isolado
         uses: openai/codex-action@v1
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
-          permission-profile: ':workspace'
+          sandbox: workspace-write
           safety-strategy: drop-sudo
           effort: low
           prompt: |
@@ -45,7 +44,7 @@ jobs:
       - name: Exportar patch
         run: |
           git add -N -- .
-          git diff --binary HEAD -- > "$RUNNER_TEMP/forte.patch"
+          git diff --binary "$GITHUB_SHA" -- > "$RUNNER_TEMP/forte.patch"
           test -s "$RUNNER_TEMP/forte.patch"
           test "$(wc -c < "$RUNNER_TEMP/forte.patch")" -le 200000
       - uses: actions/upload-artifact@v4
