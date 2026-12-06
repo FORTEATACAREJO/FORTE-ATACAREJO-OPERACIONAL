@@ -99,7 +99,7 @@ export function CustomerQuote({sales,reference,initiallyOpen=false}){
  </>;
 }
 
-export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend,busy,autoPreview=false,blocked='',edit}){
+export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend,busy,autoPreview=false,blocked='',edit,controlsFirst=false}){
  const [url,setURL]=useState(''),[reviewed,setReviewed]=useState(false),[working,setWorking]=useState(false),[status,setStatus]=useState('');
  const lock=useRef(false), previewAt=useRef(null),reviewToken=useRef(null),started=useRef(false);
  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url);},[url]);
@@ -124,17 +124,21 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
   started.current=true;
   preview();
  },[autoPreview,busy]);
+ const sendButton=(!autoPreview||url)&&<button type="button" disabled={!reviewed||busy||working||!!blocked} onClick={()=>perform(async()=>setStatus(await onSend(previewAt.current,reviewToken.current)))}>{sendLabel}</button>;
+ const confirmButton=url&&<button type="button" className="secondary" disabled={busy||working||reviewed||!!blocked} onClick={()=>perform(async()=>{await onConfirm?.();setReviewed(true);})}>{reviewed?'PDF conferido':'Marcar como conferido'}</button>;
  return <div className="ow-review-send">
   {(!autoPreview||(!url&&status)||/a prévia mudou/i.test(status))&&<button type="button" className="secondary" disabled={busy||working} onClick={preview}>{autoPreview?'Tentar abrir o PDF novamente':previewLabel}</button>}
+  {controlsFirst&&confirmButton}
+  {controlsFirst&&sendButton}
   {autoPreview&&!url&&working&&<p role="status">Preparando PDF…</p>}
   {url&&<div className="ow-preview" role="region" aria-label={previewLabel}>
    <object className="ow-pdf-embed" title={previewLabel} data={url} type="application/pdf" width="100%" height="480"><p>Abra o PDF para conferir o documento.</p></object>
    <a href={url} target="_blank" rel="noreferrer">Abrir a prévia do PDF em tela cheia</a>
-   <button type="button" className="secondary" disabled={busy||working||reviewed||!!blocked} onClick={()=>perform(async()=>{await onConfirm?.();setReviewed(true);})}>{reviewed?'PDF conferido':'Marcar como conferido'}</button>
+   {!controlsFirst&&confirmButton}
   </div>}
   {edit}
   {blocked&&<p className="ow-hint">{blocked}</p>}
-  {(!autoPreview||url)&&<button type="button" disabled={!reviewed||busy||working||!!blocked} onClick={()=>perform(async()=>setStatus(await onSend(previewAt.current,reviewToken.current)))}>{sendLabel}</button>}
+  {!controlsFirst&&sendButton}
   {status&&<p role="status">{status}</p>}
  </div>;
 }

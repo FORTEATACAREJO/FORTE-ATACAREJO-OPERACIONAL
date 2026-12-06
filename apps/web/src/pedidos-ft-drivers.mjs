@@ -1,3 +1,5 @@
+import {plateKey} from './frota-vinculos.mjs';
+
 // A seleção no PEDIDOS FT nunca ativa cadastros ou ignora aprovação no servidor.
 // O vínculo operacional definitivo também é conferido pelo orders-workflow.
 const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
@@ -35,4 +37,22 @@ export function driverRegistrationWarnings(m={},today=new Date().toISOString().s
  if(m.enderecoInformado===false)notices.push('Endereço não informado');
  if(m.documentosConferidos!==true)notices.push('Documentação pessoal a conferir');
  return notices;
+}
+
+export function supplierTransportPreview(order,binding){
+ const savedPlates=order.placas||[];
+ if(order.modalidadeFrete==='CIF'){
+  return {
+   previewOrder:{...order,motorista:'',motoristaSnapshot:null,placas:[]},
+   differs:Boolean(order.motorista||order.motoristaSnapshot?.nome||savedPlates.some(Boolean))
+  };
+ }
+ if(order.modalidadeFrete!=='FOB'||!binding)return {previewOrder:order,differs:false};
+ const {vehicle,link}=binding;
+ const placas=[...new Set([vehicle.placa,...(vehicle.placas_carretas||[])].map(plateKey).filter(Boolean))];
+ return {
+  previewOrder:{...order,placas},
+  differs:JSON.stringify(placas)!==JSON.stringify(savedPlates.map(plateKey))||
+   order.veiculoId!==vehicle.id||order.vinculoFrotaId!==link.id
+ };
 }

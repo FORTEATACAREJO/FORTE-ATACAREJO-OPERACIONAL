@@ -21,7 +21,7 @@ import PedidosFTQuickRegistry from './PedidosFTQuickRegistry.jsx';
 import PedidosFT from './PedidosFT.jsx';
 import {OperationIcon,OperationStatusTabs,operationStatus} from './PedidosFTLoadPanel.jsx';
 import {customerDisplayName,customerSearchText} from './customer-search.mjs';
-import {driverOptionsFrom,isDriverSelectable,isDriverDraftSelectable,driverRegistrationWarnings} from './pedidos-ft-drivers.mjs';
+import {supplierTransportPreview,driverOptionsFrom,isDriverSelectable,isDriverDraftSelectable,driverRegistrationWarnings} from './pedidos-ft-drivers.mjs';
 import {activeVehicleForDriver} from './frota-vinculos.mjs';
 import {BusinessDocumentSend,CustomerQuote,ReviewedPDFSend,OrderMirror,SalesOperations,CommunicationsPanel,LoadReportButton} from './OrderOperations';
 import {purchaseReport,sharedLoadPreviewReport} from './orders-reports';
@@ -268,11 +268,19 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const channel=supplierConfirmationChannel(supplier)||(email?'EMAIL':'WHATSAPP');
   const phone=supplier?.whatsapp||supplier?.telefone;
   const missingContact=(channel!=='WHATSAPP'&&!email)||(channel!=='EMAIL'&&!phone);
+  const binding=fleetLoaded&&!fleetError?activeVehicleFor(order.motoristaId):null;
+  const {previewOrder,differs}=supplierTransportPreview(order,binding);
   const driver=order.motoristaSnapshot;
   const missingTransport=!order.placas?.length||!driver?.cpf||!(driver.whatsapp||driver.telefone)||!(Number(driver.capacidadeMaximaKg||driver.capacidadeAlvoKg)>=Number(order.pesoKg));
-  const blocked=order.pedidoRegistradoExternamente&&order.numeroPedidoFornecedor?'Pedido já registrado na indústria.':missingContact?'Cadastre o contato do fornecedor.':missingTransport?'Confira o cadastro do motorista e do conjunto antes de enviar.':'';
-  return <ReviewedPDFSend key={JSON.stringify([order.id,order.revisao,order.itens,order.numeroPedidoFornecedor,order.motoristaSnapshot,order.placas,channel,email,supplier?.whatsapp])}
-   previewLabel="Prévia do pedido ao fornecedor" sendLabel="Enviar PDF ao fornecedor" makePDF={()=>purchaseReport(order)}
+  const checkFleet=order.modalidadeFrete==='FOB'&&order.motoristaId&&supabase;
+  const blocked=order.pedidoRegistradoExternamente&&order.numeroPedidoFornecedor?'Pedido já registrado na indústria.':
+   missingContact?'Cadastre o contato do fornecedor.':
+   checkFleet&&!fleetLoaded?'Consultando o conjunto ativo do motorista…':
+   checkFleet&&fleetError?fleetError:
+   differs?'O PDF de envio no servidor ainda diverge desta prévia. O envio requer que o servidor gere o documento com os mesmos dados.':
+   missingTransport?'Confira o cadastro do motorista e do conjunto antes de enviar.':'';
+  return <ReviewedPDFSend key={JSON.stringify([order.id,order.revisao,order.itens,order.numeroPedidoFornecedor,order.motoristaSnapshot,order.modalidadeFrete,order.placas,previewOrder.placas,binding?.link.id,blocked,channel,email,phone])}
+   previewLabel="Prévia do pedido ao fornecedor" sendLabel="Enviar PDF ao fornecedor" makePDF={()=>purchaseReport(previewOrder)} controlsFirst
    onConfirm={()=>run({action:'SUPPLIER_PREVIEW',id:order.id})} onSend={()=>sendBusiness(order,false,channel,true)} busy={busy} blocked={blocked}/>;
  }
  function reviewedDriver(c,edit){
