@@ -21,7 +21,7 @@ import PedidosFTQuickRegistry from './PedidosFTQuickRegistry.jsx';
 import PedidosFT from './PedidosFT.jsx';
 import {OperationIcon,OperationStatusTabs,operationStatus} from './PedidosFTLoadPanel.jsx';
 import {customerDisplayName,customerSearchText} from './customer-search.mjs';
-import {driverOptionsFrom,isDriverSelectable,isDriverDraftSelectable,driverRegistrationWarnings} from './pedidos-ft-drivers.mjs';
+import {driverOptionsFrom,isDriverSelectable,isDriverDraftSelectable,driverRegistrationWarnings,hasMissingSupplierTransport} from './pedidos-ft-drivers.mjs';
 import {activeVehicleForDriver} from './frota-vinculos.mjs';
 import {BusinessDocumentSend,CustomerQuote,ReviewedPDFSend,OrderMirror,SalesOperations,CommunicationsPanel,LoadReportButton} from './OrderOperations';
 import {purchaseReport,sharedLoadPreviewReport} from './orders-reports';
@@ -80,7 +80,12 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   return ()=>{alive=false;};
  },[quickRegistry]);
  const [invoicePreview,setInvoicePreview]=useState(null),[invoiceBusy,setInvoiceBusy]=useState(false);const invoiceLock=useRef(false),invoiceForm=useRef(supplier);invoiceForm.current=supplier;const [capacityPrompt,setCapacityPrompt]=useState(null);const capacityReply=useRef(null),capacityLock=useRef(false);
- async function checkBeforeContinue(body){const candidate=(data.motoristas||[]).find(m=>m.id===body.motoristaId);if((['SUPPLIER_CREATE','SUPPLIER_EDIT'].includes(body.action)||body.action==='LOAD_ASSIGN'&&body.prepararCadastro===true)&&isDriverDraftSelectable(candidate)&&!isDriverSelectable(candidate))return body;const check=workflowCapacityCheck(data,body);if(!check?.underfilled&&!check?.above)return body;const accepted=await new Promise(resolve=>{capacityReply.current=resolve;setCapacityPrompt(check);});if(!accepted)throw new Error("Operação cancelada. Ajuste a quantidade ou o conjunto para continuar.");return {...body,capacityConfirmation:check.snapshot};}
+ async function checkBeforeContinue(body){
+  if(body.action==='SUPPLIER_SEND'){
+   const order=(data.comprasFornecedor||[]).find(o=>o.id===body.id);
+   if(supplierFreightMode(order)==='CIF')return body;
+  }
+  const candidate=(data.motoristas||[]).find(m=>m.id===body.motoristaId);if((['SUPPLIER_CREATE','SUPPLIER_EDIT'].includes(body.action)||body.action==='LOAD_ASSIGN'&&body.prepararCadastro===true)&&isDriverDraftSelectable(candidate)&&!isDriverSelectable(candidate))return body;const check=workflowCapacityCheck(data,body);if(!check?.underfilled&&!check?.above)return body;const accepted=await new Promise(resolve=>{capacityReply.current=resolve;setCapacityPrompt(check);});if(!accepted)throw new Error("Operação cancelada. Ajuste a quantidade ou o conjunto para continuar.");return {...body,capacityConfirmation:check.snapshot};}
  function answerCapacity(yes){const reply=capacityReply.current;capacityReply.current=null;setCapacityPrompt(null);reply?.(yes);}
  const [creditPrompt,setCreditPrompt]=useState(null);
  const [creditLimit,setCreditLimit]=useState('');
@@ -268,8 +273,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const channel=supplierConfirmationChannel(supplier)||(email?'EMAIL':'WHATSAPP');
   const phone=supplier?.whatsapp||supplier?.telefone;
   const missingContact=(channel!=='WHATSAPP'&&!email)||(channel!=='EMAIL'&&!phone);
-  const driver=order.motoristaSnapshot;
-  const missingTransport=!order.placas?.length||!driver?.cpf||!(driver.whatsapp||driver.telefone)||!(Number(driver.capacidadeMaximaKg||driver.capacidadeAlvoKg)>=Number(order.pesoKg));
+  const missingTransport=hasMissingSupplierTransport(order);
   const blocked=order.pedidoRegistradoExternamente&&order.numeroPedidoFornecedor?'Pedido já registrado na indústria.':missingContact?'Cadastre o contato do fornecedor.':missingTransport?'Confira o cadastro do motorista e do conjunto antes de enviar.':'';
   return <ReviewedPDFSend key={JSON.stringify([order.id,order.revisao,order.itens,order.numeroPedidoFornecedor,order.motoristaSnapshot,order.placas,channel,email,supplier?.whatsapp])}
    previewLabel="Prévia do pedido ao fornecedor" sendLabel="Enviar PDF ao fornecedor" makePDF={()=>purchaseReport(order)}
