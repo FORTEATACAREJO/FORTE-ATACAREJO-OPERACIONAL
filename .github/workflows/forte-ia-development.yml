@@ -74,7 +74,7 @@ jobs:
           git add -N -- .
           python3 - <<'PY'
           import subprocess, pathlib
-          files=subprocess.check_output(['git','diff','--name-only','-z','HEAD']).split(b'\0')
+          files=subprocess.check_output(['git','diff','--name-only','--no-renames','-z','HEAD']).split(b'\0')
           files=[x.decode() for x in files if x]
           assert files and len(files)<=20
           for f in files:
@@ -83,8 +83,10 @@ jobs:
               assert p.suffix in ('.js','.jsx','.ts','.tsx','.mjs','.cjs','.css'), f
               assert not any(x.startswith('.') for x in p.parts), f
               assert not pathlib.Path(f).is_symlink(), f
+              assert not any(x.is_symlink() for x in pathlib.Path(f).parents), f
           PY
-          git diff --check
+          git diff --check HEAD
+          test -z "$(git diff --summary HEAD | grep -E 'mode (120000|160000)|mode change' || true)"
       - name: Instalar dependencias
         run: npm ci --ignore-scripts
       - name: Testes e build
