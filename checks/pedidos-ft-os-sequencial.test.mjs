@@ -81,3 +81,12 @@ test('link em tela cheia usa o mesmo PDF exibido na prévia do pedido ao fornece
  assert.ok(fullscreen,'A prévia deve oferecer um link em tela cheia');
  assert.equal(fullscreen[1],embedded[1]);
 });
+
+test('Pedidos FT prepara a prévia interna somente após abrir a seção', () => {
+ const source = readFileSync(new URL('../apps/web/src/PedidosFT.jsx', import.meta.url), 'utf8');
+ const preview = source.match(/function JointPreview\([^\n]*\)\{([\s\S]*?)\n\}/)?.[1];
+ assert.ok(preview, 'Componente de prévia interna');
+ assert.match(preview, /\[prepared,setPrepared\]\s*=\s*useState\(false\)/);
+ assert.match(preview, /onToggle=\{event=>\{if\(event\.currentTarget\.open\)setPrepared\(true\);\}\}/);
+ assert.match(preview, /\{prepared\s*&&\s*renderPreview\(load\)\}/);
+});
