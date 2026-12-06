@@ -71,3 +71,12 @@
 .ft-send-list>details>summary{padding:.65rem 0;min-height:44px;box-sizing:border-box;cursor:pointer;font-weight:650}
 .ft-send-list>details[open]{padding-bottom:.65rem}
 .ft-send-list>details>.ow-preview{margin:0}
+
+
+/* Ações operacionais visíveis, sem modificar as permissões do servidor. */
+.ft-app .ft-load-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.ft-app .ft-load-actions button{min-height:44px;width:100%;white-space:normal;overflow-wrap:anywhere;font-weight:600}
+.ft-app .ft-load-actions .ft-action-edit,.ft-app .ft-load-actions .ft-action-preview{color:#fff;background:#175ca5;border-color:#175ca5}
+.ft-app .ft-load-actions .ft-action-delete{color:#fff;background:#a02323;border-color:#a02323}
+.ft-app .ft-load-actions button:disabled{opacity:.55;cursor:not-allowed}
+.ft-app .ft-load-actions button:focus-visible{outline:3px solid #111;outline-offset:2px}
