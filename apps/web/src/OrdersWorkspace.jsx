@@ -21,7 +21,7 @@ import PedidosFTQuickRegistry from './PedidosFTQuickRegistry.jsx';
 import PedidosFT from './PedidosFT.jsx';
 import {OperationIcon,OperationStatusTabs,operationStatus} from './PedidosFTLoadPanel.jsx';
 import {customerDisplayName,customerSearchText} from './customer-search.mjs';
-import {driverOptionsFrom,isDriverSelectable,isDriverDraftSelectable,driverRegistrationWarnings,hasMissingSupplierTransport} from './pedidos-ft-drivers.mjs';
+import {driverOptionsFrom,isDriverSelectable,isDriverDraftSelectable,driverRegistrationWarnings,hasMissingSupplierTransport,supplierTransportDiffers} from './pedidos-ft-drivers.mjs';
 import {activeVehicleForDriver} from './frota-vinculos.mjs';
 import {BusinessDocumentSend,CustomerQuote,ReviewedPDFSend,OrderMirror,SalesOperations,CommunicationsPanel,LoadReportButton} from './OrderOperations';
 import {purchaseReport,sharedLoadPreviewReport} from './orders-reports';
@@ -274,8 +274,10 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const phone=supplier?.whatsapp||supplier?.telefone;
   const missingContact=(channel!=='WHATSAPP'&&!email)||(channel!=='EMAIL'&&!phone);
   const missingTransport=hasMissingSupplierTransport(order);
-  const blocked=order.pedidoRegistradoExternamente&&order.numeroPedidoFornecedor?'Pedido já registrado na indústria.':missingContact?'Cadastre o contato do fornecedor.':missingTransport?'Confira o cadastro do motorista e do conjunto antes de enviar.':'';
-  return <ReviewedPDFSend key={JSON.stringify([purchaseSnapshot(order),order.revisao,order.numeroPedidoFornecedor,channel,email,phone])}
+  const binding=fleetLoaded&&!fleetError?activeVehicleFor(order.motoristaId):null;
+  const differs=supplierTransportDiffers(order,binding);
+  const blocked=order.pedidoRegistradoExternamente&&order.numeroPedidoFornecedor?'Pedido já registrado na indústria.':missingContact?'Cadastre o contato do fornecedor.':differs?'O conjunto vinculado mudou. Edite e salve a compra para atualizar as placas antes de enviar.':missingTransport?'Confira o cadastro do motorista e do conjunto antes de enviar.':'';
+  return <ReviewedPDFSend key={JSON.stringify([purchaseSnapshot(order),order.revisao,order.numeroPedidoFornecedor,channel,email,phone,differs])}
    previewLabel="Prévia do pedido ao fornecedor" sendLabel="Enviar PDF ao fornecedor" makePDF={()=>purchaseReport(order)}
    onConfirm={()=>run({action:'SUPPLIER_PREVIEW',id:order.id})} onSend={()=>sendBusiness(order,false,channel,true)} busy={busy} blocked={blocked}/>;
  }
