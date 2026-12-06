@@ -195,7 +195,7 @@ function DriverChange({carga,options=[],onSave,onAdjustPallets,busy}){
  </div>}</div>;
 }
 
-export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onPurgeTestOrder,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onCancelPurchase,onPurgeTestOrder,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>(data.cargas||[]).filter(x=>x?.id).slice().reverse(),[data.cargas]);
  const [selection,setSelection]=useState(initialCargaId);
  const [actionPanel,setActionPanel]=useState(null);
@@ -302,9 +302,10 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · <Pill tone={cargasPendentes?'warn':'good'}>{cargasPendentes?`${cargasPendentes} carga(s) a conferir`:'Sem pendências'}</Pill></summary><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div></details>
   <div className="ft-picker"><label htmlFor="ft-carga">Nossa OS</label><select id="ft-carga" aria-label="Selecionar carga do PEDIDOS FT" value={cargaId} onChange={e=>{setSelection(e.target.value);onSelectCarga?.(e.target.value);}}>{cargas.map(x=>{const linked=(data.comprasFornecedor||[]).find(o=>o.id===x.compraFornecedorId||o.cargaId===x.id);return <option key={x.id} value={x.id}>{linked?.numero||x.numeroOS||'OS não vinculada'}</option>;})}</select>
    <div className="ft-load-actions" role="group" aria-label="Ações da carga">
-    <button type="button" className="ft-outline ft-action-edit" disabled={busy||!order?.id||!onGo} onClick={()=>go('fornecedor',1)}>✎ Editar compra</button>
-    <button type="button" className="ft-outline ft-action-edit" disabled={busy||!onGo} onClick={()=>go('ordem',2)}>✎ Editar carregamento</button>
+    <button type="button" className="ft-outline ft-action-edit" disabled={busy||!order?.id||!onGo||!!c.finalizadaEm||c.status==='CANCELADA'||order.status==='CANCELADO'} onClick={()=>go('fornecedor',1)}>✎ Editar compra</button>
+    <button type="button" className="ft-outline ft-action-edit" disabled={busy||!onGo||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={()=>go('ordem',2)}>✎ Editar carregamento</button>
     <button type="button" className="ft-outline ft-action-preview" onClick={()=>{setActionPanel('envios');document.getElementById('ft-campo-7')?.scrollIntoView?.({block:'start'});}}>◉ Prévia e envio</button>
+    {onCancelPurchase&&order&&<button type="button" className="ft-outline ft-action-cancel" disabled={busy||order.status==='CANCELADO'||!!c.finalizadaEm||!!c.fretePublicadaId||!!c.ordemEnviadaEm||documents.some(doc=>['XML NF','PDF NF'].includes(doc.categoria))} onClick={()=>onCancelPurchase(order)}>Cancelar pedido</button>}
     {onPurgeTestOrder&&<button type="button" className="ft-outline ft-action-delete" disabled={busy} aria-expanded={actionPanel==='excluir'} onClick={()=>setActionPanel(v=>v==='excluir'?null:'excluir')}>Excluir OS de teste</button>}
    </div>
    {actionPanel==='excluir'&&<TestOrderPurge key={c.id} load={c} os={order?.numero||c.numeroOS||'OS não vinculada'} onPurge={onPurgeTestOrder} busy={busy} initiallyOpen/>}
@@ -313,7 +314,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
   </div>
 
   <Panel title="Operação da carga" id="ft-operacao-da-carga">
-  <Panel part title="1. Compra, fornecedor e paletes" aside={<button type="button" className="ft-text-button" onClick={()=>go('fornecedor',1)}>Abrir compra</button>}>
+  <Panel part title="1. Compra, fornecedor e paletes" aside={<button type="button" className="ft-text-button" onClick={()=>go('fornecedor',0)}>Abrir compra</button>}>
    <Field label="Fornecedor" value={supplier?.nome||c.fornecedor}/>
    {(order?.responsavelPedido||c.responsavelPedido)&&<>
     <Field label="Responsável pelo pedido" value={(order?.responsavelPedido||c.responsavelPedido).nome}/>
