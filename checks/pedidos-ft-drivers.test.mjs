@@ -51,3 +51,7 @@ test('pedido FOB exige placas, CPF, contato e capacidade suficiente no snapshot'
  ])assert.equal(hasMissingSupplierTransport({...order,...patch}),true,JSON.stringify(patch));
  assert.equal(hasMissingSupplierTransport({pesoKg:38000}),true);
 });
+
+test('modalidade ausente ou inválida não recebe a dispensa de transporte do CIF',()=>{
+ for(const modalidadeFrete of ['', 'desconhecida', undefined])assert.equal(hasMissingSupplierTransport({modalidadeFrete,pesoKg:38000}),true);
+});
