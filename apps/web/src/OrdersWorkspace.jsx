@@ -25,7 +25,7 @@ import {driverOptionsFrom,isDriverSelectable,isDriverDraftSelectable,driverRegis
 import {activeVehicleForDriver} from './frota-vinculos.mjs';
 import {BusinessDocumentSend,CustomerQuote,ReviewedPDFSend,OrderMirror,SalesOperations,CommunicationsPanel,LoadReportButton} from './OrderOperations';
 import {purchaseReport,sharedLoadPreviewReport} from './orders-reports';
-import {supplierConfirmationChannel} from '../../../supabase/functions/orders-workflow/communications.mjs';
+import {purchaseSnapshot,supplierConfirmationChannel} from '../../../supabase/functions/orders-workflow/communications.mjs';
 import {driverOrderSnapshot} from '../../../supabase/functions/orders-workflow/driver-dispatch.mjs';
 import {internalPurchaseSnapshot} from '../../../supabase/functions/order-communications/order-document.mjs';
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -223,8 +223,8 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  async function documentURL(d){const {data:r,error}=d.gmailSourceId?await supabase.functions.invoke('orders-workflow',{body:{action:'SUPPLIER_DOC_OPEN',documentoId:d.id}}):await supabase.storage.from(d.storageBucket).createSignedUrl(d.storagePath,60);if(error||r?.error||!r?.signedUrl)throw Error(r?.error||error?.message||'Arquivo indisponível.');return r.signedUrl;}
  async function openDoc(d){try{window.open(await documentURL(d),'_blank','noopener,noreferrer');}catch(e){setError(e.message);}}
  async function readInternalDocument(d){const response=await fetch(await documentURL(d),{cache:'no-store'});if(!response.ok)throw Error('Não foi possível baixar o documento original.');return new Uint8Array(await response.arrayBuffer());}
- async function sendBusiness(order,driver,channel='WHATSAPP',confirmed=false){
-  if(!driver&&!confirmed)await run({action:'SUPPLIER_PREVIEW',id:order.id});
+ async function sendBusiness(order,driver,channel='WHATSAPP'){
+  if(!driver)await run({action:'SUPPLIER_PREVIEW',id:order.id});
   const queued=await run(driver?{action:'DRIVER_SEND',cargaId:order.id}:{action:'SUPPLIER_SEND',id:order.id,canal:channel,deferDispatch:true});
   const ids=queued.jobIds||[],id=ids[0];if(!id)throw new Error('Envio não foi preparado. Atualize a carga antes de continuar.');
   const dispatch=jobId=>supabase.functions.invoke('order-communications',{body:{action:'DISPATCH',jobId}});
@@ -271,14 +271,14 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const driver=order.motoristaSnapshot;
   const missingTransport=!order.placas?.length||!driver?.cpf||!(driver.whatsapp||driver.telefone)||!(Number(driver.capacidadeMaximaKg||driver.capacidadeAlvoKg)>=Number(order.pesoKg));
   const blocked=order.pedidoRegistradoExternamente&&order.numeroPedidoFornecedor?'Pedido já registrado na indústria.':missingContact?'Cadastre o contato do fornecedor.':missingTransport?'Confira o cadastro do motorista e do conjunto antes de enviar.':'';
-  return <ReviewedPDFSend key={JSON.stringify([order.id,order.revisao,order.itens,order.numeroPedidoFornecedor,order.motoristaSnapshot,order.placas,channel,email,supplier?.whatsapp])}
-   previewLabel="Prévia do pedido ao fornecedor" sendLabel="Enviar PDF ao fornecedor" makePDF={()=>purchaseReport(order)}
-   onConfirm={()=>run({action:'SUPPLIER_PREVIEW',id:order.id})} onSend={()=>sendBusiness(order,false,channel,true)} busy={busy} blocked={blocked}/>;
+  return <ReviewedPDFSend key={JSON.stringify([purchaseSnapshot(order),order.revisao,order.numeroPedidoFornecedor,channel,email,phone])}
+   previewLabel="Prévia do pedido ao fornecedor" sendLabel="enviar PDF ao fornecedor" makePDF={()=>purchaseReport(order)}
+   onSend={()=>sendBusiness(order,false,channel)} busy={busy} blocked={blocked}/>;
  }
  function reviewedDriver(c,edit){
   const snapshot=driverOrderSnapshot(c);
   return <ReviewedPDFSend key={JSON.stringify([snapshot,c.ordemRevisadaEm])} previewLabel="Prévia da ordem de carregamento"
-   sendLabel="Enviar PDF ao motorista" makePDF={async()=>{
+   sendLabel="enviar PDF ao motorista" makePDF={async()=>{
     if(!supabase)return purchaseReport(snapshot,true);
     const {data:preview,error}=await supabase.functions.invoke('order-communications',{body:{action:'DRIVER_PDF_PREVIEW',cargaId:c.id}});
     if(error||!preview?.order)throw Error(preview?.error||error?.message||'Prévia da ordem indisponível.');
@@ -288,7 +288,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    edit={!c.ordemRevisadaEm&&edit} onSend={()=>sendBusiness(c,true)}/>;
  }
  function reviewedInternal(c){
-  return <ReviewedPDFSend key={c.id} autoPreview previewLabel="Prévia para Pedro e Juliana" sendLabel="Enviar PDF a Pedro e Juliana"
+  return <ReviewedPDFSend key={c.id} autoPreview previewLabel="Prévia para Pedro e Juliana" sendLabel="enviar PDF a Pedro e Juliana"
    makePDF={async generatedAt=>{
     const {data:preview,error}=await supabase.functions.invoke('order-communications',{body:{action:'INTERNAL_LOAD_PREVIEW',cargaId:c.id}});
     if(error||!preview?.reviewToken)throw Error(preview?.error||error?.message||'Prévia interna indisponível.');
