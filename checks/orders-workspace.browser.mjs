@@ -107,9 +107,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.match(await supplierPreview.locator('object').getAttribute('data'),/^blob:/);
  assert.equal(await supplierPreview.locator('object').isVisible(),size.width>700);
  assert(await supplierPreview.getByRole('link',{name:'Abrir a prévia do PDF em tela cheia'}).isVisible());
- assert(await supplierSend.isDisabled());
- await supplierPreview.getByRole('button',{name:'Marcar como conferido',exact:true}).click();
- await supplierPreview.getByRole('button',{name:'PDF conferido',exact:true}).waitFor();
+ assert.equal(await supplierPreview.getByRole('button',{name:'Marcar como conferido',exact:true}).count(),0);
  assert(await supplierSend.isEnabled());
  await sends.getByText('Ordem de carregamento',{exact:true}).click();
  assert(await sends.getByRole('button',{name:'Enviar PDF ao motorista',exact:true}).isDisabled());
