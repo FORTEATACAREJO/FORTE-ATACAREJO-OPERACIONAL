@@ -25,7 +25,7 @@ import {driverOptionsFrom,isDriverSelectable,isDriverDraftSelectable,driverRegis
 import {activeVehicleForDriver} from './frota-vinculos.mjs';
 import {BusinessDocumentSend,CustomerQuote,ReviewedPDFSend,OrderMirror,SalesOperations,CommunicationsPanel,LoadReportButton} from './OrderOperations';
 import {purchaseReport,sharedLoadPreviewReport} from './orders-reports';
-import {supplierConfirmationChannel} from '../../../supabase/functions/orders-workflow/communications.mjs';
+import {purchaseSnapshot,supplierConfirmationChannel} from '../../../supabase/functions/orders-workflow/communications.mjs';
 import {driverOrderSnapshot} from '../../../supabase/functions/orders-workflow/driver-dispatch.mjs';
 import {internalPurchaseSnapshot} from '../../../supabase/functions/order-communications/order-document.mjs';
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
@@ -275,7 +275,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const missingContact=(channel!=='WHATSAPP'&&!email)||(channel!=='EMAIL'&&!phone);
   const missingTransport=hasMissingSupplierTransport(order);
   const blocked=order.pedidoRegistradoExternamente&&order.numeroPedidoFornecedor?'Pedido já registrado na indústria.':missingContact?'Cadastre o contato do fornecedor.':missingTransport?'Confira o cadastro do motorista e do conjunto antes de enviar.':'';
-  return <ReviewedPDFSend key={JSON.stringify([order.id,order.revisao,order.itens,order.numeroPedidoFornecedor,order.motoristaSnapshot,order.placas,channel,email,supplier?.whatsapp])}
+  return <ReviewedPDFSend key={JSON.stringify([purchaseSnapshot(order),order.revisao,order.numeroPedidoFornecedor,channel,email,phone])}
    previewLabel="Prévia do pedido ao fornecedor" sendLabel="Enviar PDF ao fornecedor" makePDF={()=>purchaseReport(order)}
    onConfirm={()=>run({action:'SUPPLIER_PREVIEW',id:order.id})} onSend={()=>sendBusiness(order,false,channel,true)} busy={busy} blocked={blocked}/>;
  }
