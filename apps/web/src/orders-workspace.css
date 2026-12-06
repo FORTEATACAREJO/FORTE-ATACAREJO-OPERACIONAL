@@ -31,3 +31,5 @@
 button.ow-operational-save:not(:disabled){background:#17663b;color:#fff;border-color:#17663b;min-height:44px}
 button.ow-operational-cancel:not(:disabled),.ft-app .ft-load-actions button.ft-action-cancel:not(:disabled){background:#965e00;color:#fff;border-color:#965e00;min-height:44px}
 button.ow-operational-save:focus-visible,button.ow-operational-cancel:focus-visible{outline:3px solid #111;outline-offset:2px}
+
+.ow-review-send>button.ow-large-preview,.ow-review-send .ow-large-confirm{min-height:52px;font-size:16px;font-weight:700;background:#175ca5;color:#fff;border-color:#175ca5}.ow-review-send>button.ow-large-send{min-height:52px;font-size:16px;font-weight:700;background:#17663b;color:#fff;border-color:#17663b}.ow-review-send button:disabled{opacity:.55;cursor:not-allowed}
