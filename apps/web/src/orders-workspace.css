@@ -26,3 +26,8 @@
  .ow-review-send .ow-pdf-embed{display:none}
  .ow-review-send .ow-preview>a{display:flex;align-items:center;min-height:44px}
 }
+
+/* Shared actions: Pedidos FT and Forte OP */
+button.ow-operational-save:not(:disabled){background:#17663b;color:#fff;border-color:#17663b;min-height:44px}
+button.ow-operational-cancel:not(:disabled),.ft-app .ft-load-actions button.ft-action-cancel:not(:disabled){background:#965e00;color:#fff;border-color:#965e00;min-height:44px}
+button.ow-operational-save:focus-visible,button.ow-operational-cancel:focus-visible{outline:3px solid #111;outline-offset:2px}
