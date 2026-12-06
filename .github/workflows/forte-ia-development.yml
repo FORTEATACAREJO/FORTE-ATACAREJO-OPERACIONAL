@@ -1,5 +1,7 @@
 name: Central de Desenvolvimento Forte IA
 on:
+  issues:
+    types: [opened]
   workflow_dispatch:
     inputs:
       tarefa:
@@ -13,7 +15,14 @@ concurrency:
   cancel-in-progress: false
 jobs:
   programar:
-    if: github.ref == 'refs/heads/main' && github.actor == 'FORTEATACAREJO' && github.triggering_actor == 'FORTEATACAREJO'
+    if: >-
+      github.ref == 'refs/heads/main' && github.actor == 'FORTEATACAREJO' &&
+      github.actor_id == '324518780' && github.triggering_actor == 'FORTEATACAREJO' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'issues' && github.run_attempt == '1' &&
+      github.event.action == 'opened' && github.event.issue.user.id == 324518780 &&
+      github.event.sender.id == 324518780 &&
+      startsWith(github.event.issue.title, '[FORTE-IA CODEX] ')))
     permissions:
       contents: read
     runs-on: ubuntu-latest
@@ -23,10 +32,21 @@ jobs:
         with:
           persist-credentials: false
       - name: Validar tarefa
+        id: tarefa
         env:
-          TASK: ${{ inputs.tarefa }}
+          MANUAL_TASK: ${{ inputs.tarefa }}
+          ISSUE_TASK: ${{ github.event.issue.body }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
-          python3 -c 'import os; s=os.environ["TASK"]; assert 5 <= len(s) <= 3000, "Tarefa deve ter 5 a 3000 caracteres"'
+          python3 - <<'PY'
+          import os, uuid
+          task = (os.environ['ISSUE_TASK'] if os.environ['EVENT_NAME'] == 'issues' else os.environ['MANUAL_TASK']).strip()
+          assert 5 <= len(task) <= 3000, 'Tarefa deve ter 5 a 3000 caracteres'
+          assert '\x00' not in task, 'Tarefa invalida'
+          marker = uuid.uuid4().hex
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
+              out.write(f'texto<<{marker}\n{task}\n{marker}\n')
+          PY
       - name: Programar em ambiente isolado
         uses: openai/codex-action@v1
         with:
@@ -40,7 +60,7 @@ jobs:
             credenciais, bancos, deploys, nem altere workflows, configuracoes
             de seguranca, dependencias ou migracoes. Nao faca commits.
             Adicione testes pertinentes. Nao execute codigo de producao.
-            Tarefa autorizada: ${{ inputs.tarefa }}
+            Tarefa autorizada: ${{ steps.tarefa.outputs.texto }}
       - name: Exportar patch
         run: |
           git -c core.hooksPath=/dev/null add -N -- .
@@ -108,6 +128,7 @@ jobs:
       - name: Criar branch e PR de revisao
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE_ISSUE: ${{ github.event.issue.number }}
         run: |
           git apply --check "$RUNNER_TEMP/forte-patch/forte.patch"
           git apply "$RUNNER_TEMP/forte-patch/forte.patch"
@@ -119,4 +140,6 @@ jobs:
           git -c core.hooksPath=/dev/null commit -m "fix: tarefa Forte IA ${GITHUB_RUN_ID}"
           gh auth setup-git
           git push origin "HEAD:refs/heads/$branch"
-          gh pr create --base main --head "$branch" --draft --title "Forte IA: tarefa ${GITHUB_RUN_ID}" --body "Alteracao gerada pelo Codex; build e testes executados. Revisao humana obrigatoria. Sem merge ou deploy automatico."
+          body="Alteracao gerada pelo Codex; build e testes executados. Revisao humana obrigatoria. Sem merge ou deploy automatico."
+          if [[ "$SOURCE_ISSUE" =~ ^[0-9]+$ ]]; then body="$body Origem: #${SOURCE_ISSUE}."; fi
+          gh pr create --base main --head "$branch" --draft --title "Forte IA: tarefa ${GITHUB_RUN_ID}" --body "$body"
