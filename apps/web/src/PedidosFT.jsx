@@ -304,12 +304,12 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <div className="ft-load-actions" role="group" aria-label="Ações da carga">
     <button type="button" className="ft-outline ft-action-edit" disabled={busy||!order?.id||!onGo||!!c.finalizadaEm||c.status==='CANCELADA'||order.status==='CANCELADO'} onClick={()=>go('fornecedor',1)}>✎ Editar compra</button>
     <button type="button" className="ft-outline ft-action-edit" disabled={busy||!onGo||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={()=>go('ordem',2)}>✎ Editar carregamento</button>
-    <button type="button" className="ft-outline ft-action-preview" onClick={()=>{setActionPanel('envios');document.getElementById('ft-campo-7')?.scrollIntoView?.({block:'start'});}}>◉ Prévia e envio</button>
     {onCancelPurchase&&order&&<button type="button" className="ft-outline ft-action-cancel" disabled={busy||order.status==='CANCELADO'||!!c.finalizadaEm||!!c.fretePublicadaId||!!c.ordemEnviadaEm||documents.some(doc=>['XML NF','PDF NF'].includes(doc.categoria))} onClick={()=>onCancelPurchase(order)}>Cancelar pedido</button>}
     {onPurgeTestOrder&&<button type="button" className="ft-outline ft-action-delete" disabled={busy} aria-expanded={actionPanel==='excluir'} onClick={()=>setActionPanel(v=>v==='excluir'?null:'excluir')}>Excluir OS de teste</button>}
    </div>
    {actionPanel==='excluir'&&<TestOrderPurge key={c.id} load={c} os={order?.numero||c.numeroOS||'OS não vinculada'} onPurge={onPurgeTestOrder} busy={busy} initiallyOpen/>}
    <p className="ft-hint">Salve as alterações no formulário de edição. O envio exige conferência prévia. Exclusões permanecem sujeitas à validação do servidor.</p>
+   {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<section className="ft-subsection" aria-label="Pedido ao fornecedor" key={'supplier-send-'+c.id}><h3>Pedido ao fornecedor</h3>{onPurchaseActions(order)}</section>}
    <SupplierOrderNumber key={c.id} supplier={supplier} order={order} onRefreshConfirmation={onRefreshConfirmation} value={c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor} canConfirm={!!order?.id&&!!onConfirmSupplierOrder&&!c.finalizadaEm&&c.status!=='CANCELADA'&&order.status!=='CANCELADO'} busy={busy} onConfirm={(numero,evidencia)=>onConfirmSupplierOrder(order.id,numero,evidencia)} onSearch={onSearchSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchSupplierOrder(order.id):undefined} onLink={onLinkSupplierOrder?messageId=>onLinkSupplierOrder(order.id,messageId):undefined} onUnlink={onUnlinkSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')&&!c.finalizadaEm&&!c.fretePublicadaId&&!c.ordemEnviadaEm?(numero,motivo)=>onUnlinkSupplierOrder(order?.id,c.id,numero,motivo):undefined}/>
   </div>
 
@@ -397,7 +397,6 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
 
   <Panel title="Envios da carga" id="ft-campo-7">
    <div className="ft-send-list" key={c.id}>
-    {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<details name="ft-envios" open={actionPanel==='envios'||undefined}><summary>Pedido ao fornecedor</summary>{onPurchaseActions(order)}</details>}
     <details name="ft-envios"><summary>Ordem de carregamento</summary>
      {onReviewDriver?onReviewDriver(c,<button type="button" className="ft-outline" onClick={()=>go('ordem',7)}>Preparar ordem</button>):<>
       <button type="button" className="ft-outline" onClick={()=>go('ordem',7)}>{c.ordemRevisadaEm?'Abrir ordem':'Conferir ordem para envio'}</button>
