@@ -43,8 +43,8 @@ jobs:
             Tarefa autorizada: ${{ inputs.tarefa }}
       - name: Exportar patch
         run: |
-          git add -N -- .
-          git diff --binary "$GITHUB_SHA" -- > "$RUNNER_TEMP/forte.patch"
+          git -c core.hooksPath=/dev/null add -N -- .
+          git diff --no-ext-diff --no-textconv --binary "$GITHUB_SHA" -- > "$RUNNER_TEMP/forte.patch"
           test -s "$RUNNER_TEMP/forte.patch"
           test "$(wc -c < "$RUNNER_TEMP/forte.patch")" -le 200000
       - uses: actions/upload-artifact@v4
