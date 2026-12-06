@@ -125,16 +125,17 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
   preview();
  },[autoPreview,busy]);
  return <div className="ow-review-send">
-  {(!autoPreview||(!url&&status)||/a prévia mudou/i.test(status))&&<button type="button" className="secondary" disabled={busy||working} onClick={preview}>{autoPreview?'Tentar abrir o PDF novamente':previewLabel}</button>}
+  {(!autoPreview||(!url&&status)||/a prévia mudou/i.test(status))&&<button type="button" className="secondary ow-large-preview" disabled={busy||working} onClick={preview}>{autoPreview?'Tentar abrir o PDF novamente':previewLabel}</button>}
   {autoPreview&&!url&&working&&<p role="status">Preparando PDF…</p>}
   {url&&<div className="ow-preview" role="region" aria-label={previewLabel}>
    <object className="ow-pdf-embed" title={previewLabel} data={url} type="application/pdf" width="100%" height="480"><p>Abra o PDF para conferir o documento.</p></object>
    <a href={url} target="_blank" rel="noreferrer">Abrir a prévia do PDF em tela cheia</a>
-   <button type="button" className="secondary" disabled={busy||working||reviewed||!!blocked} onClick={()=>perform(async()=>{await onConfirm?.();setReviewed(true);})}>{reviewed?'PDF conferido':'Marcar como conferido'}</button>
+   <button type="button" className="secondary ow-large-confirm" disabled={busy||working||reviewed} onClick={()=>perform(async()=>{await onConfirm?.();setReviewed(true);})}>{reviewed?'PDF conferido':'Marcar como conferido'}</button>
   </div>}
   {edit}
   {blocked&&<p className="ow-hint">{blocked}</p>}
-  {(!autoPreview||url)&&<button type="button" disabled={!reviewed||busy||working||!!blocked} onClick={()=>perform(async()=>setStatus(await onSend(previewAt.current,reviewToken.current)))}>{sendLabel}</button>}
+  <button type="button" className="ow-large-send" disabled={!reviewed||busy||working||!!blocked} onClick={()=>perform(async()=>setStatus(await onSend(previewAt.current,reviewToken.current)))}>{sendLabel}</button>
+  {!reviewed&&!blocked&&<p className="ow-hint">Confira a prévia para liberar o envio.</p>}
   {status&&<p role="status">{status}</p>}
  </div>;
 }
