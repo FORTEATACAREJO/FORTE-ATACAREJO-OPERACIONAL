@@ -42,12 +42,13 @@ function FtOptions({onSelect,extraActions,canConfigure,onRegistry,onUsers}){
    <button type="button" onClick={()=>select(()=>onSelect('cargas'))}>Todas as cargas</button>
    <button type="button" onClick={()=>select(()=>onSelect('relatorios'))}>Relatórios</button>
    {canConfigure&&<button type="button" onClick={()=>select(()=>onSelect('destinatarios'))}>Destinatários internos</button>}
-   {onRegistry&&<>
+   {onRegistry&&<details className="ft-registry-menu">
+    <summary>Cadastros</summary>
     <button type="button" onClick={()=>select(()=>onRegistry('fornecedores'))}>Fornecedores</button>
     {onUsers&&<button type="button" onClick={()=>select(onUsers)}>Usuários</button>}
     <button type="button" onClick={()=>select(()=>onRegistry('motoristas'))}>Motoristas</button>
     <button type="button" onClick={()=>select(()=>onRegistry('clientes'))}>Clientes</button>
-   </>}
+   </details>}
    {extraActions}
   </div>
  </details>;
@@ -261,7 +262,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    <FtTitle heading={loadHeading} subtitle={loadView==='relatorios'?'Relatórios':'Todas as cargas'}/>
    <div className="ft-top-actions">
     <button type="button" className="ft-outline" onClick={()=>setLoadView(null)}>Voltar</button>
-    <FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/>
+    <FtOptions canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/>
    </div>
   </header>
   <PedidosFTLoadPanel data={data} cargas={cargas} onClose={onFinalize} onPurge={onPurgeTestOrder} busy={busy} showReports={loadView==='relatorios'} pendingFilter={pendingFilter} onOpen={id=>{

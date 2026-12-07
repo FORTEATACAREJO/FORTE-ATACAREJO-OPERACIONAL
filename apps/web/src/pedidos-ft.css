@@ -28,8 +28,8 @@
 
 .ft-top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ft-options{position:relative}
-.ft-options summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;border-radius:9px;font-size:24px;cursor:pointer}
-.ft-options summary::-webkit-details-marker{display:none}
+.ft-options>summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;border-radius:9px;font-size:24px;cursor:pointer}
+.ft-options>summary::-webkit-details-marker{display:none}
 .ft-options-list{position:absolute;right:0;top:calc(100% + 6px);z-index:3;min-width:168px;border:1px solid #d2dfe9;border-radius:10px;padding:4px;background:#fff;box-shadow:0 6px 18px #122a402b}
 .ft-options-list button{display:block;width:100%;border:0;background:#fff;color:#09549b;text-align:left}
 .ft-options-list button:hover,.ft-options-list button:focus-visible{background:#edf5fb}
@@ -80,3 +80,7 @@
 .ft-app .ft-load-actions .ft-action-delete{color:#fff;background:#a02323;border-color:#a02323}
 .ft-app .ft-load-actions button:disabled{opacity:.55;cursor:not-allowed}
 .ft-app .ft-load-actions button:focus-visible{outline:3px solid #111;outline-offset:2px}
+
+.ft-registry-menu{border-block:1px solid #d2dfe9}
+.ft-registry-menu>summary{padding:8px;color:#09549b;cursor:pointer}
+.ft-registry-menu>button{padding-inline-start:20px}

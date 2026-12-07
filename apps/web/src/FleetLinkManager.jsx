@@ -1,13 +1,13 @@
 import {useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabase.js';
-import {activeLink,canLink,driverName,plateKey,validPlate,vehicleDriver} from './frota-vinculos.mjs';
+import {activeLink,canLink,driverName,plateKey,validPlate,vehicleDriver,vehicleMatchesPlate} from './frota-vinculos.mjs';
 import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
 import './frota-vinculos.css';
 
 const emptyVehicle={placa:'',proprietario_nome:'',carreta1:'',carreta2:'',carreta3:'',chave_pix:'',transportadora_nome:'',transportadora_cnpj:'',transportadora_whatsapp:''};
 const emptyLink={motorista_operacional_id:'',veiculo_id:'',observacao:''};
 const pretty=v=>v?new Date(v).toLocaleString('pt-BR'):'';
-const vehicleNotices=v=>[!v.proprietario_nome?'Proprietário a conferir':null,!v.proprietario_documento?'CPF/CNPJ do proprietário a conferir':null,!v.crlv_referencia?'CRLV a conferir':null,!v.rntrc?'RNTRC a conferir':null,!(Number(v.capacidade_kg)>0)?'Capacidade a conferir':null,v.ativo===false?'Veículo não liberado para transporte':null].filter(Boolean);
+const vehicleNotices=v=>[!v.proprietario_nome?'Proprietário a conferir':null,!v.crlv_referencia?'CRLV a conferir':null,!v.rntrc?'RNTRC a conferir':null,!(Number(v.capacidade_kg)>0)?'Capacidade a conferir':null,v.ativo===false?'Veículo não liberado para transporte':null].filter(Boolean);
 const carrierLabel=(vehicle,link)=>link?.transportadora_nome_snapshot||vehicle?.transportadora_nome||'Transportadora não informada';
 
 export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged}){
@@ -28,13 +28,13 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
  const check=canLink({links,vehicleId:choice.veiculo_id,driverId:choice.motorista_operacional_id,drivers:allDrivers,vehicles,allowPendingVehicle:true});
  const normalize=value=>String(value||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
  const shownDrivers=allDrivers.filter(d=>d.id===choice.motorista_operacional_id||normalize(d.nome).includes(normalize(driverQuery)));
- const shownVehicles=vehicles.filter(v=>v.id===displayedVehicleId||plateKey(v.placa).includes(plateKey(vehicleQuery))||normalize(v.proprietario_nome).includes(normalize(vehicleQuery)));
+ const shownVehicles=vehicles.filter(v=>v.id===displayedVehicleId||vehicleMatchesPlate(v,vehicleQuery)||normalize(v.proprietario_nome).includes(normalize(vehicleQuery)));
  function selectDriver(id){setChoice(v=>({...v,motorista_operacional_id:id,veiculo_id:''}));}
 
  async function load(){
   if(!supabase)throw Error('Supabase não configurado.');
   const [vr,lr,dr]=await Promise.all([
-   supabase.from('fc_veiculos').select('id,empresa_id,placa,tipo,marca_modelo,capacidade_kg,proprietario_nome,proprietario_documento,crlv_referencia,transportadora_nome,transportadora_cnpj,transportadora_whatsapp,rntrc,ativo,placas_carretas').order('placa').limit(500),
+   supabase.from('fc_veiculos').select('id,empresa_id,placa,tipo,marca_modelo,capacidade_kg,proprietario_nome,crlv_referencia,transportadora_nome,transportadora_cnpj,transportadora_whatsapp,rntrc,ativo,placas_carretas').order('placa').limit(500),
    supabase.from('fc_frota_vinculos').select('id,empresa_id,motorista_operacional_id,veiculo_id,transportadora_nome_snapshot,transportadora_cnpj_snapshot,inicio_em,fim_em,observacao').order('inicio_em',{ascending:false}).limit(1000),
    supabase.from('fc_motoristas').select('id,nome,ativo').order('nome').limit(500)
   ]);
@@ -140,10 +140,10 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
     <section className="ft-fleet-column" aria-label="Veículos">
      <h4>2. Escolha o veículo</h4>
      {!selectedDriver&&<p>Selecione um motorista para buscar a placa.</p>}
-     <input type="search" disabled={!selectedDriver||!!driverLink||busy} aria-label="Buscar veículo pela placa" placeholder="Placa" value={vehicleQuery} onChange={e=>setVehicleQuery(e.target.value)}/>
+     <input type="search" disabled={!selectedDriver||!!driverLink||busy} aria-label="Buscar veículo pela placa" placeholder="Placa do cavalo ou da carreta" value={vehicleQuery} onChange={e=>setVehicleQuery(e.target.value)}/>
      <div className="ft-fleet-select-list" role="group" aria-label="Selecionar veículo">
       {selectedDriver&&shownVehicles.map(v=>{const l=vehicleDriver({links:current,vehicleId:v.id});return <button key={v.id} type="button" aria-pressed={displayedVehicleId===v.id} disabled={busy||loading||!!driverLink} onClick={()=>setChoice(s=>({...s,veiculo_id:v.id}))}>
-       <strong>{v.placa}</strong><small>{v.tipo}</small><small>{l?'Vinculado · '+driverName(allDrivers,l.motorista_operacional_id):v.ativo===false?'Cadastro pendente · vínculo para planejamento':'Disponível'}</small>
+       <strong>{v.placa}</strong>{!!v.placas_carretas?.length&&<small>Carretas: {v.placas_carretas.join(' / ')}</small>}<small>{v.tipo}</small><small>{l?'Vinculado · '+driverName(allDrivers,l.motorista_operacional_id):v.ativo===false?'Cadastro pendente · vínculo para planejamento':'Disponível'}</small>
       </button>;})}
       {selectedDriver&&!shownVehicles.length&&<p>{loading?'Consultando veículos…':'Nenhum veículo encontrado.'}</p>}
      </div>
