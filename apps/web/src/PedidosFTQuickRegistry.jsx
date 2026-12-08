@@ -22,7 +22,7 @@ const fields={
  ],
  clientes:[
   ['nome','Cliente / razão social'],['nomeFantasia','Nome fantasia'],['documento','CPF ou CNPJ'],
-  ['inscricaoEstadual','Inscrição estadual'],['telefone','Telefone'],['whatsapp','WhatsApp'],['email','E-mail','email'],
+  ['inscricaoEstadual','Inscrição estadual'],['telefone','Telefone'],['whatsapp','WhatsApp'],['email','E-mail','email'],['website','Site da empresa','url'],
   ['cep','CEP'],['logradouro','Logradouro'],['numero','Número'],['complemento','Complemento'],['bairro','Bairro'],['cidade','Cidade'],
   ['razaoSocial','Razão social'],['situacaoCadastral','Situação cadastral'],['regimeTributario','Regime tributário'],['optanteSimples','Optante Simples'],['fonteCadastro','Fonte cadastral'],['dataAbertura','Data de abertura'],['capitalSocial','Capital social (R$)','number'],['atividadePrincipal','Atividade principal'],['representanteLegal','Representante legal'],['cpfRepresentante','CPF do representante'],['contatoResponsavel','Contato responsável'],['limiteCredito','Limite de crédito (R$)','number'],['linkLocalizacao','Link de localização'],['observacoes','Observações']
  ]
@@ -97,7 +97,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
    setDraft(old=>{
     if(digits(old.documento)!==doc)return old;
     const next={...old};
-    for(const [k,v] of Object.entries(result.dados))if(!String(old[k]??'').trim()||refresh&&!['telefone','email','whatsapp'].includes(k))next[k]=v;
+    for(const [k,v] of Object.entries(result.dados))if(!String(old[k]??'').trim()||refresh&&!['telefone','email','whatsapp','website'].includes(k))next[k]=v;
     if(!String(old.nome||'').trim())next.nome=result.dados.nomeFantasia||result.dados.razaoSocial;
     return {...next,consultaCadastral:{documento:doc,source:result.source,consultadoEm:result.consultadoEm,dados:result.dados,iePendente:result.iePendente,inscricoesEstaduais:result.inscricoesEstaduais,simples:result.simples}};
    });
@@ -176,7 +176,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
     </div>
     {kind==='clientes'&&[
      ['Endereço',['cep','logradouro','numero','complemento','bairro','cidade','linkLocalizacao']],
-     ['Contatos',['telefone','whatsapp','email','contatoResponsavel']],
+     ['Contatos',['telefone','whatsapp','email','website','contatoResponsavel']],
      ['Dados fiscais complementares',['optanteSimples','fonteCadastro','dataAbertura','capitalSocial','atividadePrincipal','representanteLegal','cpfRepresentante']],
      ['Crédito e observações',['limiteCredito','observacoes']]
     ].map(([section,keys])=><details key={section} className="ft-customer-section"><summary>{section}</summary><div className="ft-quick-grid">{fields.clientes.filter(([key])=>keys.includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} step={type==='number'?'any':undefined} value={fieldValue(draft,key)} onChange={e=>setValue(key,e.target.value)}/></label>)}</div></details>)}
