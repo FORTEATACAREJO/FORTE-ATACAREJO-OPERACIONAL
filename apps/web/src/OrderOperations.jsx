@@ -131,7 +131,7 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
   {autoPreview&&!url&&working&&<p role="status">Preparando PDF…</p>}
   {url&&<div className="ow-preview" role="region" aria-label={previewLabel}>
    {!externalReview&&<object className="ow-pdf-embed" title={previewLabel} data={url} type="application/pdf" width="100%" height="480"><p>Abra o PDF para conferir o documento.</p></object>}
-   <a href={url} target="_blank" rel="noopener noreferrer" onClick={()=>setOpened(true)}>{externalReview?'Abrir prévia em outra aba':'Abrir a prévia do PDF em tela cheia'}</a>
+   {externalReview?<a href={url} target="_blank" rel="noopener noreferrer" onClick={()=>setOpened(true)}>Abrir prévia em outra aba</a>:<a href={url} target="_blank" rel="noopener noreferrer">Abrir a prévia do PDF em tela cheia</a>}
    {externalReview&&<button type="button" disabled={!opened||busy||working||reviewed} onClick={()=>perform(async()=>{await onConfirm?.();setReviewed(true);})}>{reviewed?'Conferência salva':'Salvar conferência'}</button>}
   </div>}
   {edit}
