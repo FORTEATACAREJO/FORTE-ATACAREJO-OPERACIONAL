@@ -100,10 +100,7 @@ function linkedTransport(linkedVehicle){
 export function validDriver(s,id,weight,pedido=false,linkedVehicle=null){
  const original=byId(s,'motoristas',id,'Motorista');
  // O veículo vinculado vem exclusivamente da consulta autenticada do servidor.
- // Nunca altera o cadastro independente do motorista.
- const m=linkedVehicle?{
-  ...original,...linkedTransport(linkedVehicle)
- }:original;
+ const m=linkedVehicle?{...original,...linkedTransport(linkedVehicle)}:original;
  if(/PENDENTE|ANALISE|RECUSAD|CONFERENCIA|AGUARDANDO|INATIVO|BLOQUEAD/.test(norm(m.statusCadastro)))fail('Motorista aguarda aprovação.');
  if(m.documentosConferidos===true&&!linkedVehicle)fail('Motorista aprovado sem veículo vinculado. Vincule o veículo na aba Veículos antes de emitir ordem.');
  const capacity=num(m.capacidadeMaximaKg||m.capacidadeAlvoKg,'capacidade do conjunto');
@@ -245,7 +242,7 @@ export function applyWorkflow(original,b,p,{id,at}){
    const c=arr(s,'cargas').find(x=>x.id===cargaId);
    if(!c)fail('Uma das operações não foi localizada. Nada foi excluído.');
    const o=arr(s,'comprasFornecedor').find(x=>x.id===c.compraFornecedorId||x.cargaId===c.id);
-   try{removidas.push(purgeTestOrder(s,{cargaId,confirmacao:o?.numero||c.numeroOS,testeConfirmado:true,motivo:b.motivo,envioTesteConfirmado:b.envioTesteConfirmado===true},p));}
+   try{removidas.push(purgeTestOrder(s,{cargaId,confirmacao:o?.numero||c.numeroOS,testeConfirmado:true,motivo:b.motivo,envioTesteConfirmado:b.envioTesteConfirmado===true,vinculosTesteConfirmados:b.vinculosTesteConfirmados===true},p));}
    catch(e){fail((o?.numero||c.numeroOS||cargaId)+': '+e.message+' Nenhuma operação do lote foi excluída.');}
   }
   result={count:removidas.length,removidas,warning:removidas.length+' operação(ões) de teste excluída(s). Vendas desvinculadas, cadastros e auditoria preservados.'};

@@ -1,5 +1,4 @@
 import {lazy,Suspense,useEffect,useState,useRef} from 'react';
-import {supabase} from './supabase.js';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
 import SupplierBuyerCodes from './SupplierBuyerCodes.jsx';
 import SupplierPaymentPreferences from './SupplierPaymentPreferences.jsx';
@@ -22,7 +21,7 @@ const fields={
  ],
  clientes:[
   ['nome','Cliente / razão social'],['nomeFantasia','Nome fantasia'],['documento','CPF ou CNPJ'],
-  ['inscricaoEstadual','Inscrição estadual'],['telefone','Telefone'],['whatsapp','WhatsApp'],['email','E-mail','email'],
+  ['inscricaoEstadual','Inscrição estadual'],['telefone','Telefone'],['whatsapp','WhatsApp'],['email','E-mail','email'],['website','Site da empresa','text'],
   ['cep','CEP'],['logradouro','Logradouro'],['numero','Número'],['complemento','Complemento'],['bairro','Bairro'],['cidade','Cidade'],
   ['razaoSocial','Razão social'],['situacaoCadastral','Situação cadastral'],['regimeTributario','Regime tributário'],['optanteSimples','Optante Simples'],['fonteCadastro','Fonte cadastral'],['dataAbertura','Data de abertura'],['capitalSocial','Capital social (R$)','number'],['atividadePrincipal','Atividade principal'],['representanteLegal','Representante legal'],['cpfRepresentante','CPF do representante'],['contatoResponsavel','Contato responsável'],['limiteCredito','Limite de crédito (R$)','number'],['linkLocalizacao','Link de localização'],['observacoes','Observações']
  ]
@@ -92,12 +91,13 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
   if(doc.length!==14){setLookupStatus('CPF: consulta somente aos cadastros internos; dados novos devem ser informados pelo titular.');return;}
   lookupLock.current=true;setLookupBusy(true);
   try{
+   const {supabase}=await import('./supabase.js');
    const {data:result,error:failure}=await supabase.functions.invoke('orders-workflow',{body:{action:'CUSTOMER_DIRECTORY',documento:doc,refresh}});
    if(failure||result?.error||result?.documento!==doc||!result?.dados?.razaoSocial){let detail=result?.error;try{if(!detail&&failure?.context?.json)detail=(await failure.context.json()).error;}catch{}throw Error(detail||'Consulta indisponível. Os dados digitados foram preservados.');}
    setDraft(old=>{
     if(digits(old.documento)!==doc)return old;
     const next={...old};
-    for(const [k,v] of Object.entries(result.dados))if(!String(old[k]??'').trim()||refresh&&!['telefone','email','whatsapp'].includes(k))next[k]=v;
+    for(const [k,v] of Object.entries(result.dados))if(!String(old[k]??'').trim()||refresh&&!['telefone','email','whatsapp','website'].includes(k))next[k]=v;
     if(!String(old.nome||'').trim())next.nome=result.dados.nomeFantasia||result.dados.razaoSocial;
     return {...next,consultaCadastral:{documento:doc,source:result.source,consultadoEm:result.consultadoEm,dados:result.dados,iePendente:result.iePendente,inscricoesEstaduais:result.inscricoesEstaduais,simples:result.simples}};
    });
@@ -127,6 +127,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
    }else if(kind==='clientes'){
     if(Array.isArray(item.prazosPagamento))item.prazosPagamento=customerRegisteredTerms(item);
     item=normalizeCustomerAddress(item);
+    if(item.website!==undefined){const raw=String(item.website||'').trim();if(raw){let url;try{url=new URL(/^https?:\/\//i.test(raw)?raw:'https://'+raw);}catch{throw Error('Confira o endereço do site da empresa.');}if(!['http:','https:'].includes(url.protocol)||!url.hostname.includes('.')||url.username||url.password)throw Error('Informe um site HTTP ou HTTPS válido.');item.website=url.href;}else item.website='';}
     if(item.documento&&!validCustomerDocument(item.documento))throw Error('Confira o CPF/CNPJ informado.');
     if(item.cep&&(!/^\d{8}$/.test(item.cep)||item.cep==='00000000'))throw Error('Confira o CEP informado.');
     if(item.uf&&!CUSTOMER_UFS.includes(item.uf))throw Error('Confira a UF informada.');
@@ -176,7 +177,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
     </div>
     {kind==='clientes'&&[
      ['Endereço',['cep','logradouro','numero','complemento','bairro','cidade','linkLocalizacao']],
-     ['Contatos',['telefone','whatsapp','email','contatoResponsavel']],
+     ['Contatos',['telefone','whatsapp','email','website','contatoResponsavel']],
      ['Dados fiscais complementares',['optanteSimples','fonteCadastro','dataAbertura','capitalSocial','atividadePrincipal','representanteLegal','cpfRepresentante']],
      ['Crédito e observações',['limiteCredito','observacoes']]
     ].map(([section,keys])=><details key={section} className="ft-customer-section"><summary>{section}</summary><div className="ft-quick-grid">{fields.clientes.filter(([key])=>keys.includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} step={type==='number'?'any':undefined} value={fieldValue(draft,key)} onChange={e=>setValue(key,e.target.value)}/></label>)}</div></details>)}

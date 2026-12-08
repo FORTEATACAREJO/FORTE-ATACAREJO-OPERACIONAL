@@ -23,26 +23,20 @@ export function LoadCloseConfirmation({load,onClose,busy=false}){
  if(load.finalizadaEm)return <div><span className="ft-pill ft-good">FINALIZADA</span><small>Concluída por {load.finalizadaPor||'Responsável não informado'} em {new Date(load.finalizadaEm).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}</small>{load.fechamentoPedro?.observacao&&<small>Observação: {load.fechamentoPedro.observacao}</small>}</div>;
  if(!onClose)return null;
  async function finish(){if(lock.current||!checked)return;lock.current=true;setSaving(true);setStatus('');try{await onClose(load.id,observation.trim());setChecked(false);setStatus('Confirmação registrada. Confira o status da carga.');}catch(e){setStatus(e.message||'Não foi possível finalizar.');}finally{lock.current=false;setSaving(false);}}
- return <div className="ft-close-confirmation"><label style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={checked} disabled={busy||saving} onChange={e=>setChecked(e.target.checked)}/> Conferi e imprimi o dossiê completo</label>{checked&&<><label>Observação (opcional)<textarea value={observation} maxLength={500} disabled={saving||busy} onChange={e=>setObservation(e.target.value)}/></label><button type="button" className="ft-primary ft-approve-action ft-action ft-action-save" disabled={busy||saving} onClick={finish}><FtActionIcon kind="save"/>{saving?'Finalizando…':'Confirmar carga finalizada'}</button></>}{status&&<p role="status">{status}</p>}</div>;
+ return <div className="ft-close-confirmation"><label style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={checked} disabled={busy||saving} onChange={e=>setChecked(e.target.checked)}/> Conferi e imprimi o dossiê completo</label>{checked&&<><label>Observação (opcional)<textarea value={observation} maxLength={500} disabled={saving||busy} onChange={e=>setObservation(e.target.value)}/></label><button type="button" className="ft-primary ft-approve-action" disabled={busy||saving} onClick={finish}>{saving?'Finalizando…':'Confirmar carga finalizada'}</button></>}{status&&<p role="status">{status}</p>}</div>;
 }
 
-function TestOrderPurge({load,os,onPurge,busy}){
- const [status,setStatus]=useState(''),[saving,setSaving]=useState(false);
+export function TestOrderPurge({load,os,onPurge,busy,initiallyOpen=false}){
+ const [marked,setMarked]=useState(false),[confirmation,setConfirmation]=useState(''),[motivo,setMotivo]=useState(''),[status,setStatus]=useState(''),[saving,setSaving]=useState(false);
  const lock=useRef(false);
  if(!onPurge)return null;
- async function purge(){
-  if(lock.current||!confirm('Excluir '+os+'? Confirme que é somente teste e que nenhum envio gerou pedido externo. Vendas serão preservadas; efeitos fiscais, financeiros ou logísticos bloqueiam a exclusão.'))return;
-  lock.current=true;setSaving(true);setStatus('');
-  try{await onPurge(load.id,os,'Exclusão de operação de teste confirmada pelo MASTER',true);}
-  catch(e){setStatus(e.message||'Exclusão bloqueada.');}
-  finally{lock.current=false;setSaving(false);}
- }
- return <div><button type="button" className="ft-outline ft-cancel-action ft-action ft-action-delete" disabled={busy||saving} onClick={purge}><FtActionIcon kind="delete"/>{saving?'Excluindo…':'Excluir operação de teste'}</button>{status&&<p role="alert">{status}</p>}</div>;
+ async function purge(){if(lock.current||!marked||confirmation!==os||motivo.trim().length<5)return;lock.current=true;setSaving(true);setStatus('');try{if(!confirm('Confirmo que esta OS é somente teste. A remoção é exclusivamente interna: não cancela pedidos externos, notas fiscais ou boletos, nem apaga documentos originais. Confirmar?'))return;await onPurge(load.id,os,motivo.trim(),true,true);setMarked(false);}catch(e){setStatus(e.message||'Exclusão bloqueada.');}finally{lock.current=false;setSaving(false);}}
+ return <details open={initiallyOpen||undefined}><summary>Excluir pedido de teste — MASTER</summary><p className="ft-hint">Exclui a OS e o pedido interno sem efeitos externos. Vendas serão desvinculadas e preservadas. Documentos importados do Gmail podem ser desvinculados com preservação dos originais. Estoque, faturamento, cobranças e efeitos logísticos efetivos continuam protegidos. Envio de teste concluído pode ser removido do sistema após confirmação; a mensagem original permanece no destinatário.</p><label style={{display:'flex',alignItems:'center',gap:8}}><input type="checkbox" style={{width:18,height:18,flexShrink:0}} checked={marked} disabled={busy||saving} onChange={e=>setMarked(e.target.checked)}/> Confirmo que esta carga é somente de teste</label>{marked&&<><label>Digite {os} para confirmar<input value={confirmation} disabled={busy||saving} onChange={e=>setConfirmation(e.target.value)} autoComplete="off"/></label><label>Motivo da exclusão<textarea value={motivo} maxLength={500} disabled={busy||saving} onChange={e=>setMotivo(e.target.value)}/></label><button type="button" className="ft-outline ft-cancel-action" disabled={busy||saving||confirmation!==os||motivo.trim().length<5} onClick={purge}>{saving?'Excluindo…':'Excluir definitivamente esta OS'}</button></>}{status&&<p role="alert">{status}</p>}</details>;
 }
 export default function PedidosFTLoadPanel({data,cargas,showReports,onOpen,onClose,onPurge,onPurgeBatch,busy=false,pendingFilter=''}){
- const [query,setQuery]=useState('');
  const [selected,setSelected]=useState([]),[batchStatus,setBatchStatus]=useState(''),[batchBusy,setBatchBusy]=useState(false);
  const batchLock=useRef(false);
+ const [query,setQuery]=useState('');
  const [status,setStatus]=useState(()=>showReports||pendingFilter?'':'Pendentes');
  const suppliers=new Map((data.fornecedores||[]).map(supplier=>[supplier.id,supplier.nome]));
  const orders=data.comprasFornecedor||[];
@@ -67,7 +61,7 @@ export default function PedidosFTLoadPanel({data,cargas,showReports,onOpen,onClo
  const visibleSelected=filtered.filter(r=>selected.includes(r.load.id)).map(r=>r.load.id);
  const allSelected=filtered.length>0&&visibleSelected.length===filtered.length;
  async function purgeBatch(){
-  if(batchLock.current||!visibleSelected.length||!confirm('Excluir '+visibleSelected.length+' operação(ões)? Confirme que todas são testes e que nenhum envio gerou pedido externo. Vendas e auditoria serão preservadas. Se houver vínculo impeditivo, nenhuma será excluída.'))return;
+  if(batchLock.current||!visibleSelected.length||!confirm('Excluir '+visibleSelected.length+' operação(ões)? Confirme que todas são testes. A remoção é exclusivamente interna: não cancela pedidos externos, notas fiscais ou boletos, nem apaga documentos originais. Vendas e auditoria serão preservadas. Se houver vínculo impeditivo, nenhuma será excluída.'))return;
   batchLock.current=true;setBatchBusy(true);setBatchStatus('');
   try{await onPurgeBatch(visibleSelected,'Exclusão em lote de operações de teste confirmada pelo MASTER');setSelected([]);setBatchStatus('Exclusão confirmada pelo servidor.');}
   catch(e){setBatchStatus(e.message||'Exclusão bloqueada.');}
