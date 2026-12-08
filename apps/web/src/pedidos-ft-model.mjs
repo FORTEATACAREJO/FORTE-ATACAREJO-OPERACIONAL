@@ -1,3 +1,4 @@
+import {operationalRules} from '../../../supabase/functions/orders-workflow/operational-rules.mjs';
 import {supplierPalletRule,SUPPLIER_PALLET_OPTIONS} from './supplier-pallet-preferences.mjs';
 import {documentStatus} from '../../../supabase/functions/orders-workflow/domain.mjs';
 import {financialSummary} from './pedidos-ft-finance.mjs';
@@ -79,7 +80,7 @@ export function buildPedidosFTDossier(state,cargaId){
  const rule=recordedRule||preferenceRule||'';
  const pallets=typeof c.palletQuantidade==='number'?c.palletQuantidade:typeof order?.palletQuantidade==='number'?order.palletQuantidade:null;
  const palletMismatch=Boolean(preferenceRule&&recordedRule&&preferenceRule!==recordedRule);
- const requested=rule.startsWith('Solicitar');
+ const requested=rule.startsWith('Solicitar')&&operationalRules(state).manualPalletRelease;
  const evidence=c.liberacaoPalletsFornecedor?.evidencia||order?.liberacaoPalletsFornecedor?.evidencia||null;
  const palletStatus=!preferenceRule?'PREFERÊNCIA NÃO CONFIGURADA':palletMismatch?'DIVERGÊNCIA COM CADASTRO':requested&&!evidence?'AGUARDANDO LIBERAÇÃO':pallets==null?'QUANTIDADE NÃO CONFERIDA':'REGRA CADASTRADA';
  const timeline=[];

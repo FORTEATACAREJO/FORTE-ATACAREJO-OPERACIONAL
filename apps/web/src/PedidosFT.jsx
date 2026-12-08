@@ -332,8 +332,11 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {items.map((item,i)=><div className="ft-line" key={item.produtoId||i}><span>{text(item.produto)}</span><b>{number(item.qtd)} sacos</b></div>)}
    {!items.length&&<p className="ft-hint">Nenhum produto na carga.</p>}
    <div className="ft-subsection"><div className="ft-subsection-heading"><h4>Paletes da carga</h4><Pill tone={needsPalletAttention?'warn':'good'}>{pallets.label}</Pill></div>
+   <Field label="Regra de paletes definida em" value={(c.regraPallets||order?.regraPallets)?'Condição registrada no pedido ou na carga':supplier?.condicaoPaletes?'Cadastro do fornecedor':'Condição do pedido — conferir fornecedor'}/>
    <Field label="Quantidade registrada" value={pallets.quantity===null?'Pendente':number(pallets.quantity)+' paletes'}/>
-   {String(pallets.rule).startsWith('Solicitar')?<Pill tone={pallets.needsRelease?(pallets.returnRecord?.status==='RECUSADO'?'bad':'warn'):'good'}>{pallets.needsRelease?(pallets.returnRecord?.status==='RECUSADO'?'NÃO AUTORIZADO':pallets.returnRecord?.status==='PARCIAL'?'LIBERAÇÃO PARCIAL':'AGUARDANDO LIBERAÇÃO'):'LIBERADO PELO FORNECEDOR'}</Pill>:<Field label="Situação" value={pallets.status}/>}
+   <Field label="Situação" value={pallets.status}/>
+   {String(pallets.rule).startsWith('Solicitar')&&<Pill tone={pallets.evidence?'good':pallets.needsRelease?'warn':'neutral'}>{pallets.evidence?'LIBERADO PELO FORNECEDOR':pallets.returnRecord?.status==='RECUSADO'?'RETORNO RECUSADO':pallets.returnRecord?.status==='PARCIAL'?'LIBERAÇÃO PARCIAL':pallets.needsRelease?'AGUARDANDO LIBERAÇÃO':'LIBERAÇÃO MANUAL DISPENSADA'}</Pill>}
+   {pallets.needsRelease&&onReleasePallets&&<button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={()=>onReleasePallets(c.id)}>Registrar liberação do fornecedor</button>}
    {pallets.returnRecord&&<small>Retorno: {pallets.returnRecord.channel} · {pallets.returnRecord.quantity} paletes · {new Date(pallets.returnRecord.at).toLocaleString('pt-BR')}</small>}
    {needsPalletAttention&&!pallets.needsRelease&&<p className="ft-warning" role="status">Revise a preferência de paletes no cadastro do fornecedor e confira esta carga.</p>}
    </div>

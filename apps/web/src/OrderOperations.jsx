@@ -126,8 +126,8 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
   preview();
  },[autoPreview,busy]);
  return <div className="ow-review-send">
-  {(!autoPreview||(!url&&status)||/a prévia mudou/i.test(status))&&<button type="button" className="secondary ft-action ft-action-preview" disabled={busy||working} onClick={preview}><FtActionIcon kind="preview"/>{autoPreview?'Tentar abrir o PDF novamente':previewLabel}</button>}
-  {(!autoPreview||url)&&<button className="ft-action ft-action-send" type="button" disabled={!url||busy||working||!!blocked||(externalReview&&!reviewed)} onClick={()=>perform(async()=>{if(!externalReview)await onConfirm?.();setStatus(await onSend(previewAt.current,reviewToken.current));})}><FtActionIcon kind="send"/>{sendLabel}</button>}
+  {(!autoPreview||(!url&&status)||/a prévia mudou/i.test(status))&&<button type="button" className="secondary ft-action ft-action-preview ow-large-preview" disabled={busy||working} onClick={preview}><FtActionIcon kind="preview"/>{autoPreview?'Tentar abrir o PDF novamente':previewLabel}</button>}
+  {(!autoPreview||url)&&<button className="ft-action ft-action-send ow-large-send" type="button" disabled={!url||busy||working||!!blocked||(externalReview&&!reviewed)} onClick={()=>perform(async()=>{if(!externalReview)await onConfirm?.();setStatus(await onSend(previewAt.current,reviewToken.current));})}><FtActionIcon kind="send"/>{sendLabel}</button>}
   {autoPreview&&!url&&working&&<p role="status">Preparando PDF…</p>}
   {url&&<div className="ow-preview" role="region" aria-label={previewLabel}>
    {!externalReview&&<object className="ow-pdf-embed" title={previewLabel} data={url} type="application/pdf" width="100%" height="480"><p>Abra o PDF para conferir o documento.</p></object>}
