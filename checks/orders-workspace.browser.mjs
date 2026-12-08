@@ -194,7 +194,8 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await driverModal.getByLabel('Buscar motorista pelo nome, CPF ou placa').fill('nao encontrado');
  assert.equal(await driverModal.locator('.ft-driver-card').count(),0);
  await driverModal.getByRole('button',{name:/VOLTAR AO PEDIDO/}).click();
- assert.equal(await page.getByRole('button',{name:'Sincronizar aprovados',exact:true}).count(),1);
+ assert.equal(await page.getByRole('button',{name:'Sincronizar aprovados',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Conferir motoristas',exact:true}).count(),1);
  await page.getByRole('button',{name:/Voltar ao Pedidos FT/}).click();
  assert.equal(await page.getByRole('region',{name:'PEDIDOS FT'}).count(),1);
  const supplierConfirmation=page.getByRole('form',{name:'Registrar pedido do fornecedor'});
