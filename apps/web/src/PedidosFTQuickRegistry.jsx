@@ -1,5 +1,4 @@
 import {lazy,Suspense,useEffect,useState,useRef} from 'react';
-import {supabase} from './supabase.js';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
 import SupplierBuyerCodes from './SupplierBuyerCodes.jsx';
 import SupplierPaymentPreferences from './SupplierPaymentPreferences.jsx';
@@ -92,6 +91,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
   if(doc.length!==14){setLookupStatus('CPF: consulta somente aos cadastros internos; dados novos devem ser informados pelo titular.');return;}
   lookupLock.current=true;setLookupBusy(true);
   try{
+   const {supabase}=await import('./supabase.js');
    const {data:result,error:failure}=await supabase.functions.invoke('orders-workflow',{body:{action:'CUSTOMER_DIRECTORY',documento:doc,refresh}});
    if(failure||result?.error||result?.documento!==doc||!result?.dados?.razaoSocial){let detail=result?.error;try{if(!detail&&failure?.context?.json)detail=(await failure.context.json()).error;}catch{}throw Error(detail||'Consulta indisponível. Os dados digitados foram preservados.');}
    setDraft(old=>{
