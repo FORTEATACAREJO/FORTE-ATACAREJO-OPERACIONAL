@@ -86,18 +86,21 @@ export function supplierCost(s,id,product,mode='PADRAO',origin='',unitId='') {
 }
 export function palletQuantity(s,items,rule) {if(rule===PALLETS[1])return 0;return (items||[]).reduce((total,i)=>{const p=arr(s,'produtos').find(p=>p.id===i.produtoId),q=Number(i.qtd||0);if(!q)return total;const per=Number(p?.palletQtd||p?.qtdPorPallet||p?.sacosPorPallet||p?.unidadesPorPallet);if(!Number.isSafeInteger(per)||per<=0)fail('Cadastre a quantidade por pallet do produto '+(p?.nome||'selecionado')+'.');return total+Math.ceil(q/per);},0);}
 export function salePrice(s,client,product){const p=arr(s,'produtos').find(x=>x.id===product);const c=arr(s,'precosClientes').find(x=>active(x)&&x.clienteId===client&&x.produtoId===product);return c?.precoFinal??cents(Number(p?.precoTabela||0)*(1-Number(c?.descontoPct||0)/100));}
-export function validDriver(s,id,weight,pedido=false,linkedVehicle=null){
- const original=byId(s,'motoristas',id,'Motorista');
- // O veículo vinculado vem exclusivamente da consulta autenticada do servidor.
- // Nunca altera o cadastro independente do motorista.
- const m=linkedVehicle?{
-  ...original,placa1:linkedVehicle.placa,placa2:'',placa3:'',placa4:'',
+function linkedTransport(linkedVehicle){
+ const trailers=Array.isArray(linkedVehicle.placas_carretas)?linkedVehicle.placas_carretas:[];
+ return {
+  placa1:linkedVehicle.placa,placa2:trailers[0]||'',placa3:trailers[1]||'',placa4:trailers[2]||'',
   capacidadeMaximaKg:Number(linkedVehicle.capacidade_kg)||0,
   capacidadeAlvoKg:Number(linkedVehicle.capacidade_kg)||0,
   veiculoId:linkedVehicle.id,vinculoFrotaId:linkedVehicle.vinculoId,
   transportadoraNome:linkedVehicle.transportadora_nome||'',
   transportadoraCnpj:linkedVehicle.transportadora_cnpj||''
- }:original;
+ };
+}
+export function validDriver(s,id,weight,pedido=false,linkedVehicle=null){
+ const original=byId(s,'motoristas',id,'Motorista');
+ // O veículo vinculado vem exclusivamente da consulta autenticada do servidor.
+ const m=linkedVehicle?{...original,...linkedTransport(linkedVehicle)}:original;
  if(/PENDENTE|ANALISE|RECUSAD|CONFERENCIA|AGUARDANDO|INATIVO|BLOQUEAD/.test(norm(m.statusCadastro)))fail('Motorista aguarda aprovação.');
  if(m.documentosConferidos===true&&!linkedVehicle)fail('Motorista aprovado sem veículo vinculado. Vincule o veículo na aba Veículos antes de emitir ordem.');
  const capacity=num(m.capacidadeMaximaKg||m.capacidadeAlvoKg,'capacidade do conjunto');
@@ -214,7 +217,7 @@ export function applyWorkflow(original,b,p,{id,at}){
   const itens=purchaseItems(s,b,p,at),pesoKg=itens.reduce((a,i)=>a+i.pesoKg,0);
   const candidate=b.motoristaId?(arr(s,'motoristas').find(m=>m.id===b.motoristaId)||fail('Motorista não localizado.')):null;
   const provisional=candidate?.cadastroAdministrativoLiberado===true&&candidate.documentosConferidos!==true&&!/INATIVO|BLOQUEAD|RECUSAD/.test(norm(candidate.statusCadastro));
-  const m=provisional?{id:candidate.id,nome:candidate.nome,cpf:candidate.cpf,telefone:candidate.telefone}:candidate?operationDriver(candidate.id,pesoKg,true):null;
+  const m=provisional?{id:candidate.id,nome:candidate.nome,cpf:candidate.cpf,telefone:candidate.telefone,...(b.internalFleetVehicle?.motoristaId===candidate.id?linkedTransport(b.internalFleetVehicle):{})}:candidate?operationDriver(candidate.id,pesoKg,true):null;
   if(m&&!provisional)confirmCapacity(m,pesoKg);
   const sameSupplier=old?.fornecedorId===f.id;
   const supplierFreight=(sameSupplier&&old.modalidadeFrete)||requireSupplierFreightMode(f);
