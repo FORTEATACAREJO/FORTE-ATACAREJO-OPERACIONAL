@@ -22,7 +22,7 @@ const fields={
  ],
  clientes:[
   ['nome','Cliente / razão social'],['nomeFantasia','Nome fantasia'],['documento','CPF ou CNPJ'],
-  ['inscricaoEstadual','Inscrição estadual'],['telefone','Telefone'],['whatsapp','WhatsApp'],['email','E-mail','email'],['website','Site da empresa','url'],
+  ['inscricaoEstadual','Inscrição estadual'],['telefone','Telefone'],['whatsapp','WhatsApp'],['email','E-mail','email'],['website','Site da empresa','text'],
   ['cep','CEP'],['logradouro','Logradouro'],['numero','Número'],['complemento','Complemento'],['bairro','Bairro'],['cidade','Cidade'],
   ['razaoSocial','Razão social'],['situacaoCadastral','Situação cadastral'],['regimeTributario','Regime tributário'],['optanteSimples','Optante Simples'],['fonteCadastro','Fonte cadastral'],['dataAbertura','Data de abertura'],['capitalSocial','Capital social (R$)','number'],['atividadePrincipal','Atividade principal'],['representanteLegal','Representante legal'],['cpfRepresentante','CPF do representante'],['contatoResponsavel','Contato responsável'],['limiteCredito','Limite de crédito (R$)','number'],['linkLocalizacao','Link de localização'],['observacoes','Observações']
  ]
@@ -127,6 +127,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onSy
    }else if(kind==='clientes'){
     if(Array.isArray(item.prazosPagamento))item.prazosPagamento=customerRegisteredTerms(item);
     item=normalizeCustomerAddress(item);
+    if(item.website!==undefined){const raw=String(item.website||'').trim();if(raw){let url;try{url=new URL(/^https?:\/\//i.test(raw)?raw:'https://'+raw);}catch{throw Error('Confira o endereço do site da empresa.');}if(!['http:','https:'].includes(url.protocol)||!url.hostname.includes('.')||url.username||url.password)throw Error('Informe um site HTTP ou HTTPS válido.');item.website=url.href;}else item.website='';}
     if(item.documento&&!validCustomerDocument(item.documento))throw Error('Confira o CPF/CNPJ informado.');
     if(item.cep&&(!/^\d{8}$/.test(item.cep)||item.cep==='00000000'))throw Error('Confira o CEP informado.');
     if(item.uf&&!CUSTOMER_UFS.includes(item.uf))throw Error('Confira a UF informada.');
