@@ -178,6 +178,7 @@ export function applyWorkflow(original,b,p,{id,at}){
    validity=dataCnh(b.cnhValidade),
    telefone=String(b.telefone||'').replace(/\D/g,'');
   if(cpf&&!cpfValidoOperacional(cpf))fail('CPF inválido; confira os dígitos.');
+  if(cpf&&arr(s,'motoristas').some(other=>other.id!==m.id&&String(other.cpf||'').replace(/\D/g,'')===cpf))fail('CPF já cadastrado em outra ficha. Confira o cadastro existente.');
   if(cnh&&cnh.length!==11)fail('CNH deve conter 11 dígitos.');
   if(categoria&&!/^(A?[CDE])$/.test(categoria))fail('Categoria CNH inválida para veículo de carga; utilize C, D, E, AC, AD ou AE.');
   if(b.cnhValidade&&!validity)fail('Data de validade da CNH inválida.');
@@ -200,7 +201,7 @@ export function applyWorkflow(original,b,p,{id,at}){
    m.aprovacaoOperacional={responsavel:p.user_id,em:at,referenciaConferencia:String(b.referenciaConferencia||'').trim()||'Conferência documental confirmada pelo responsável autenticado.',documentosConferidos:true};
   }else m.aprovacaoOperacional=null;
   result={motoristaId:m.id,aprovado:approved,warning:approved?
-   'Motorista habilitado documentalmente. Para gerar ordem, vincule um veículo ativo na aba Veículos.':
+   'Motorista habilitado documentalmente. Para gerar ordem, confira o conjunto ativo na ficha do motorista.':
    'Cadastro salvo como pendente, sem liberar motorista para ordens.'};
  }else if(b.action==='DRIVERS_IMPORTED'){
   const imported=b.internalDrivers||[];
@@ -235,6 +236,19 @@ export function applyWorkflow(original,b,p,{id,at}){
    if(!privileged(p)&&p.permissoes?.editarFrete!==true)fail('Sem autorização para registrar o frete interno.');
    saveAgreedFreight(c,b.fretePorTon,{id,at,userId:p.user_id});
   }if(b.destinacaoExclusiva===true||c.destinacaoExclusiva){order.destinacaoExclusiva=true;c.destinacaoExclusiva=true;}if(m&&!provisional)assignOrderProtocol(s,order,c,m,at);if(b.vendaIds?.length){linkSales(s,c,b.vendaIds);c.destinoTipo='VENDA DIRETA';}if(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')c.qtdSemDestino=0;c.fase='PEDIDO EM CONFERÊNCIA — ENVIO PENDENTE';if(b.internalSupplierInvoice){const nf=b.internalSupplierInvoice;const fiscal={chave:nf.key,numero:nf.invoiceNumber,totalCentavos:nf.totalFiscalCentavos,emitidaEm:nf.issuedAt,sourceId:nf.sourceId,itens:structuredClone(nf.items),parcelas:structuredClone(nf.installments||[]),conferenciaPendente:true};order.nfPreenchimento=fiscal;c.nfPreenchimento=structuredClone(fiscal);for(const line of order.itens){const actual=nf.items.find(i=>i.produtoId===line.produtoId);line.totalFiscalCentavos=actual.totalFiscalCentavos;line.custoFiscalUnitario=actual.totalFiscalCentavos/100/actual.qtd;}c.itens=structuredClone(order.itens);c.itensPedido=structuredClone(order.itens);order.historico.push({id,acao:'NF-E IMPORTADA PARA CONCILIAÇÃO',chave:nf.key,at,actor:p.user_id});}const official=String(b.numeroPedidoFornecedor??'').trim();if(official){officialUnique(s,f.id,official,c.id,order.id);const evidence='Número oficial informado no cadastro do pedido'+(String(b.origemPreenchimento||'').startsWith('IA')?' — leitura conferida pelo usuário':' — preenchimento manual');Object.assign(order,{numeroPedidoFornecedor:official,evidenciaRetorno:evidence,confirmadoEm:at,confirmadoPor:p.nome,pedidoRegistradoExternamente:true,status:'AGUARDANDO NOTAS FISCAIS'});order.historico.push({id,acao:'CONFIRMAÇÃO DO NÚMERO NO CADASTRO',numero:official,evidencia:evidence,at,actor:p.user_id});Object.assign(c,{numeroPedidoFornecedor:official,fase:'AGUARDANDO NOTAS FISCAIS',pedidoConfirmadoEm:at,pedidoConfirmadoPor:p.nome,evidenciaPedido:evidence});}result={id:order.id,numero:order.numero,cargaId:c.id};
+ }else if(b.action==='TEST_ORDERS_PURGE'){
+  if(p.perfil!=='MASTER')fail('Exclusão definitiva exclusiva do MASTER.');
+  if(b.testeConfirmado!==true||b.confirmacao!=='EXCLUIR OPERAÇÕES DE TESTE')fail('Confirme a exclusão das operações de teste.');
+  if(!Array.isArray(b.cargaIds)||!b.cargaIds.length||b.cargaIds.length>100||b.cargaIds.some(x=>typeof x!=='string'||!x)||new Set(b.cargaIds).size!==b.cargaIds.length)fail('Selecione entre 1 e 100 operações distintas.');
+  const removidas=[];
+  for(const cargaId of b.cargaIds){
+   const c=arr(s,'cargas').find(x=>x.id===cargaId);
+   if(!c)fail('Uma das operações não foi localizada. Nada foi excluído.');
+   const o=arr(s,'comprasFornecedor').find(x=>x.id===c.compraFornecedorId||x.cargaId===c.id);
+   try{removidas.push(purgeTestOrder(s,{cargaId,confirmacao:o?.numero||c.numeroOS,testeConfirmado:true,motivo:b.motivo,envioTesteConfirmado:b.envioTesteConfirmado===true,vinculosTesteConfirmados:b.vinculosTesteConfirmados===true},p));}
+   catch(e){fail((o?.numero||c.numeroOS||cargaId)+': '+e.message+' Nenhuma operação do lote foi excluída.');}
+  }
+  result={count:removidas.length,removidas,warning:removidas.length+' operação(ões) de teste excluída(s). Vendas desvinculadas, cadastros e auditoria preservados.'};
  }else if(b.action==='TEST_ORDER_PURGE'){
   result=purgeTestOrder(s,b,p);
  }else if(b.action==='SUPPLIER_CANCEL'){

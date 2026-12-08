@@ -28,8 +28,8 @@
 
 .ft-top-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .ft-options{position:relative}
-.ft-options summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;border-radius:9px;font-size:24px;cursor:pointer}
-.ft-options summary::-webkit-details-marker{display:none}
+.ft-options>summary{list-style:none;display:grid;place-items:center;width:44px;height:44px;border-radius:9px;font-size:24px;cursor:pointer}
+.ft-options>summary::-webkit-details-marker{display:none}
 .ft-options-list{position:absolute;right:0;top:calc(100% + 6px);z-index:3;min-width:168px;border:1px solid #d2dfe9;border-radius:10px;padding:4px;background:#fff;box-shadow:0 6px 18px #122a402b}
 .ft-options-list button{display:block;width:100%;border:0;background:#fff;color:#09549b;text-align:left}
 .ft-options-list button:hover,.ft-options-list button:focus-visible{background:#edf5fb}
@@ -73,6 +73,24 @@
 .ft-send-list>details>.ow-preview{margin:0}
 
 
+/* Padrão de ações aprovado: somente botões explicitamente classificados. */
+.ft-app button.ft-action,.ow button.ft-action{
+ display:inline-flex;align-items:center;justify-content:center;gap:6px;
+ min-height:44px;max-width:100%;padding:9px 12px;border-radius:8px;
+ border:1px solid transparent;font-weight:650;line-height:1.25;
+ white-space:normal;text-align:center;box-sizing:border-box;
+}
+.ft-app button.ft-action-save,.ow button.ft-action-save,
+.ft-app button.ft-action-send,.ow button.ft-action-send{background:#15803d;color:#fff;border-color:#15803d}
+.ft-app button.ft-action-edit,.ow button.ft-action-edit{background:#2563eb;color:#fff;border-color:#2563eb}
+.ft-app button.ft-action-preview,.ow button.ft-action-preview{background:#a16207;color:#fff;border-color:#a16207}
+.ft-app button.ft-action-delete,.ow button.ft-action-delete{background:#dc2626;color:#fff;border-color:#dc2626}
+.ft-app button.ft-action-back,.ow button.ft-action-back{background:#f1f1f1;color:#222;border-color:#dedede}
+.ft-app button.ft-action:focus-visible,.ow button.ft-action:focus-visible{outline:3px solid #1d4ed8;outline-offset:2px}
+.ft-app button.ft-action:disabled,.ow button.ft-action:disabled{background:#e5e7eb;color:#6b7280;border-color:#d1d5db;cursor:not-allowed;opacity:1}
+.ft-action-icon{flex:0 0 18px;width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+
 /* Ações operacionais visíveis, sem modificar as permissões do servidor. */
 .ft-app .ft-load-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
 .ft-app .ft-load-actions button{min-height:44px;width:100%;white-space:normal;overflow-wrap:anywhere;font-weight:600}
@@ -80,3 +98,7 @@
 .ft-app .ft-load-actions .ft-action-delete{color:#fff;background:#a02323;border-color:#a02323}
 .ft-app .ft-load-actions button:disabled{opacity:.55;cursor:not-allowed}
 .ft-app .ft-load-actions button:focus-visible{outline:3px solid #111;outline-offset:2px}
+
+.ft-registry-menu{border-block:1px solid #d2dfe9}
+.ft-registry-menu>summary{padding:8px;color:#09549b;cursor:pointer}
+.ft-registry-menu>button{padding-inline-start:20px}
