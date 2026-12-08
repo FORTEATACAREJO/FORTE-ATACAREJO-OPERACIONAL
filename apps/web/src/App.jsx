@@ -571,7 +571,7 @@ const CARGOS = [
   "CONSULTA",
 ];
 const MODULES = [
-  ["freteSolicitacoes", "4A", "FORTE-OP FRETE", "Solicitações, motoristas e sincronização de fretes."],
+  ["freteSolicitacoes", "4A", "FORTE-OP FRETE", "Rotas e histórico de solicitações de frete."],
   ["painelUnicoVendas", "0", "PAINEL DE PEDIDOS DE VENDA", "Entrada central de todas as vendas e roteamento autorizado para Balcão ou Carga Direta."],
   ["clientes", "1", "CARGA DIRETA", "Venda/carga direta com destino definido."],
   ["diretas", "1A", "PAINEL VENDAS DIRETAS", "Nota fiscal, documentos e distribuição por cliente."],
@@ -3370,7 +3370,7 @@ export default function App() {
       {modal?.type === "cad" && (
         <CadModal
           type={cadType}
-          onSyncDrivers={()=>commitOrderWorkflow({action:"IMPORT_DRIVERS",requestId:crypto.randomUUID()})}
+          onDataRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}}
           data={data}
           search={cadSearch}
           setSearch={setCadSearch}
@@ -10963,17 +10963,17 @@ const META = {
   },
 };
 function CadModal({
-  onSyncDrivers,
   type,
   data,
   search,
   setSearch,
   onClose,
+  onDataRefresh,
   onChange,
   isAdmin,
 }) {
   if (type === "usuarios" && !isAdmin) return null;
-  if(type==="motoristas")return <DriverDirectory data={data} onClose={onClose} onSync={onSyncDrivers} isAdmin={isAdmin}/>;
+  if(type==="motoristas")return <DriverDirectory data={data} onClose={onClose} onDataRefresh={onDataRefresh} isAdmin={isAdmin}/>;
   const meta = META[type];
   const list = data[type] || [];
   const [edit, setEdit] = useState(null);
