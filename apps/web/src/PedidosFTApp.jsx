@@ -74,7 +74,7 @@ export default function PedidosFTApp({profile,grants}){
    try{message=(await error.context.json()).error;}catch{}
   }
   if(error||message)throw Error(message||error.message);
-  try{const state=await refresh();if(body.action==='SUPPLIER_TERM'&&!state.fornecedores?.find(f=>f.id===body.fornecedorId)?.prazosPagamento?.some(t=>paymentKey(t)===paymentKey(body.pagamento)))throw Error('Condição não confirmada na releitura.');}catch(e){setNotice('A operação foi recebida. Atualize as cargas para conferir.');if(body.action==='SUPPLIER_TERM')throw e;}
+  try{const state=await refresh();if(body.action==='SUPPLIER_TERM'&&!state.fornecedores?.find(f=>f.id===body.fornecedorId)?.prazosPagamento?.some(t=>paymentKey(t)===paymentKey(body.pagamento)))throw Error('Condição não confirmada na releitura.');if(body.action==='TEST_ORDER_PURGE'&&(state.cargas||[]).some(c=>c.id===body.cargaId))throw Error('Exclusão não confirmada: a OS continua no servidor.');}catch(e){setNotice('A operação foi recebida. Atualize as cargas para conferir.');if(['SUPPLIER_TERM','TEST_ORDER_PURGE','OPERATIONAL_RULES_SAVE'].includes(body.action))throw e;}
   return receipt;
  }
  async function checkChannels(){

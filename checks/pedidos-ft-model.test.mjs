@@ -64,7 +64,7 @@ test('documentos mensagens e respostas sao filtrados por carga, mesmo fornecedor
 });
 
 test('ausencia de pedido ou carga e paletes pendentes nao geram aprovacao falsa',()=>{
- const data=fixture();
+ const data=fixture();data.settings={...data.settings,operationalRules:{manualPalletRelease:true}};
  data.fornecedores[0].condicaoPaletes='COM_PALETES_SOLICITADOS_AO_VENDEDOR';
  assert.equal(buildPedidosFTDossier(data,'c1').pallets.status,'DIVERGÊNCIA COM CADASTRO');
  data.cargas[0].regraPallets='Solicitar pallets com liberação do vendedor';
@@ -123,7 +123,7 @@ test('não inventa endereço quando a venda não tem destino; deduplica produtos
 });
 
 test('mudança no cadastro não oculta a exigência de liberação já registrada na carga',()=>{
- const data=fixture();
+ const data=fixture();data.settings={...data.settings,operationalRules:{manualPalletRelease:true}};
  data.fornecedores[0].condicaoPaletes='SEM_PALETES';
  data.cargas[0].regraPallets='Solicitar pallets com liberação do vendedor';
  const d=buildPedidosFTDossier(data,'c1');
@@ -131,3 +131,5 @@ test('mudança no cadastro não oculta a exigência de liberação já registrad
  assert.equal(d.pallets.needsRelease,true);
  assert.equal(d.pallets.rule,data.cargas[0].regraPallets);
 });
+
+ test('paletes solicitados não bloqueiam por padrão',()=>{const data=fixture();data.fornecedores[0].condicaoPaletes='COM_PALETES_SOLICITADOS_AO_VENDEDOR';data.cargas[0].regraPallets='Solicitar pallets com liberação do vendedor';const d=buildPedidosFTDossier(data,'c1');assert.equal(d.pallets.needsRelease,false);assert(!dossierPending(d).includes('paletes'));assert.equal(d.pallets.quantity,3);});
