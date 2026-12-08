@@ -52,6 +52,7 @@ export default function PedidosFTApp({profile,grants}){
   if(!saved)throw Error('Servidor não confirmou o cadastro.');
   const confirmedRecord=saved[kind]?.find(row=>row.id===item.id);
   if(!confirmedRecord)throw Error('Cadastro não localizado na releitura.');
+  if(kind==='clientes'&&item.website!==undefined&&String(confirmedRecord.website||'')!==String(item.website||''))throw Error('Site da empresa não confirmado na releitura do cadastro.');
   setData(applyAuthUser(saved));
   if(kind==='fornecedores'){
    const confirmed=saved.fornecedores?.find(f=>f.id===item.id);
