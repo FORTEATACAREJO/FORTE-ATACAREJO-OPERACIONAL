@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {isDriverSelectable,driverOptionsFrom} from '../apps/web/src/pedidos-ft-drivers.mjs';
+import {isDriverSelectable,driverOptionsFrom,hasMissingSupplierTransport,supplierTransportDiffers} from '../apps/web/src/pedidos-ft-drivers.mjs';
 
 test('somente motoristas ativos e aprovados entram no seletor',()=>{
  const rows=[
@@ -28,4 +28,39 @@ test('pré-aprovação cadastral pelo gestor não substitui a habilitação oper
  const preApproved={id:'pre',nome:'Motorista pré-aprovado',ativo:false,statusCadastro:'LEGADO',preAprovadoCadastro:true,documentosConferidos:false};
  assert.equal(isDriverSelectable(preApproved),false);
  assert.equal(driverOptionsFrom([preApproved]).length,0,'o motorista deve continuar bloqueado para expedição');
+});
+
+
+test('pedido CIF pode ser conferido sem dados de transporte',()=>{
+ const order={modalidadeFrete:' cif ',pesoKg:38000};
+ assert.equal(hasMissingSupplierTransport(order),false);
+ assert.equal(hasMissingSupplierTransport({...order,motoristaSnapshot:{cpf:'',capacidadeMaximaKg:1},placas:[]}),false);
+});
+
+test('pedido FOB exige placas, CPF, contato e capacidade suficiente no snapshot',()=>{
+ const driver={cpf:'00000000000',telefone:'00000000000',capacidadeAlvoKg:38000};
+ const order={modalidadeFrete:'FOB',pesoKg:38000,placas:['AAA1B23'],motoristaSnapshot:driver};
+ assert.equal(hasMissingSupplierTransport(order),false);
+ for(const patch of [
+  {placas:[]},
+  {motoristaSnapshot:undefined},
+  {motoristaSnapshot:{...driver,cpf:''}},
+  {motoristaSnapshot:{...driver,telefone:''}},
+  {motoristaSnapshot:{...driver,capacidadeAlvoKg:0}},
+  {pesoKg:38001}
+ ])assert.equal(hasMissingSupplierTransport({...order,...patch}),true,JSON.stringify(patch));
+ assert.equal(hasMissingSupplierTransport({pesoKg:38000}),true);
+});
+
+test('modalidade ausente ou inválida não recebe a dispensa de transporte do CIF',()=>{
+ for(const modalidadeFrete of ['', 'desconhecida', undefined])assert.equal(hasMissingSupplierTransport({modalidadeFrete,pesoKg:38000}),true);
+});
+
+test('confere placas e vínculo do conjunto sem bloquear CIF',()=>{
+ const order={modalidadeFrete:'FOB',placas:['AAA1B23','BBB2C34'],veiculoId:'v',vinculoFrotaId:'l'};
+ const binding={vehicle:{id:'v',placa:'AAA-1B23',placas_carretas:['BBB2C34']},link:{id:'l'}};
+ assert.equal(supplierTransportDiffers(order,binding),false);
+ assert.equal(supplierTransportDiffers({...order,placas:['AAA1B23']},binding),true);
+ assert.equal(supplierTransportDiffers({...order,modalidadeFrete:'CIF',placas:[]},binding),false);
+ assert.equal(supplierTransportDiffers(order,{...binding,link:{id:'other'}}),true);
 });

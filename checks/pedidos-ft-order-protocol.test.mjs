@@ -12,6 +12,10 @@ test('Cleuber Júnior em 22/11/2027 gera apenas Cleuber221127',()=>{
  assert.throws(()=>protocolBase('Cleuber Junior','2027-02-30'),/Data inválida/);
 });
 
+test('protocolo usa a data de São Paulo quando o instante já está no dia seguinte em UTC',()=>{
+ assert.equal(protocolBase('José da Silva','2027-11-23T01:00:00Z'),'Jose221127');
+});
+
 test('protocolo é único por carga e preserva histórico na troca de motorista',()=>{
  const s={cargas:[]};
  const first={id:'c1',criadaEm:'2027-11-22T12:00:00Z'};
