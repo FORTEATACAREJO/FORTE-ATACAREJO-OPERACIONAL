@@ -24,7 +24,7 @@ export function driverOptionsFrom(drivers=[],{draft=false}={}){
  return drivers.filter(draft?isDriverDraftSelectable:isDriverSelectable).filter(m=>{const key=m.freteMotoristaId||m.id;if(seen.has(key))return false;seen.add(key);return true;}).map(m=>({
   value:m.id,
   label:(m.nome||'Motorista')+(draft&&!isDriverSelectable(m)?' • cadastro ativo, documentos a conferir':' • '+(m.placa1||'placa pendente'))+
-   ' • limite '+Number(m.capacidadeMaximaKg||m.capacidadeAlvoKg||m.capacidade_operacional_kg||0).toLocaleString('pt-BR')+' kg',
+   ' • limite '+(Number(m.capacidadeMaximaKg||m.capacidadeAlvoKg||m.capacidade_operacional_kg)>0?Number(m.capacidadeMaximaKg||m.capacidadeAlvoKg||m.capacidade_operacional_kg).toLocaleString('pt-BR')+' kg':'não informado'),
   search:[m.nome,m.cpf,m.placa1,m.placa2,m.placa3,m.placa4].join(' ')
  }));
 }
