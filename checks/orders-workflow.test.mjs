@@ -1,7 +1,7 @@
 import {capacityCheck,supplierDispatchCapacity} from '../supabase/functions/orders-workflow/capacity.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyWorkflow,matchingSupplierInvoices,supplierProducts,documentStatus,isResaleProduct,supplierCost,supplierExpeditions} from '../supabase/functions/orders-workflow/domain.mjs';
+import {applyWorkflow,validDriver,matchingSupplierInvoices,supplierProducts,documentStatus,isResaleProduct,supplierCost,supplierExpeditions} from '../supabase/functions/orders-workflow/domain.mjs';
 const p={user_id:'actor',empresa_id:'e',nome:'Admin',perfil:'MASTER',ativo:true,status_aprovacao:'APROVADO'};
 const base=()=>({settings:{},unidades:[{id:'u',nome:'Filial',cnpj:'11111111000191'}],fornecedores:[{id:'f',nome:'CSN',modalidadeFrete:'FOB',codigosPorCnpj:{'11111111000191':'COD-TESTE'},condicaoPagamento:'14 DIAS'},{id:'g',nome:'CIPLAN',modalidadeFrete:'CIF',codigosPorCnpj:{'11111111000191':'COD-TESTE'},condicaoPagamento:'14 DIAS'}],produtos:[{id:'p',nome:'Cimento CSN',marca:'CSN',pesoKg:50,precoNegociado:22,palletQtd:50,precoTabela:34},{id:'q',nome:'Ciplan',marca:'CIPLAN',pesoKg:50,precoNegociado:22,palletQtd:50,precoTabela:34}],locais:[{id:'l',nome:'Arcos',ativo:true}],custosFornecedor:[{fornecedorId:'f',produtoId:'p',condicaoPagamento:'14 DIAS',custoUnitario:22}],motoristas:[{id:'m',nome:'Motorista',cpf:'52998224725',telefone:'34999999999',placa1:'ABC1D23',capacidadeMaximaKg:40000}],usuarios:[{id:'v',nome:'Vendedor'}],clientes:[{id:'c',nome:'Cliente',limiteCredito:100000}],cargas:[],vendas:[],documentos:[]});
 const supplier={action:'SUPPLIER_CREATE',fornecedorId:'f',unidadeId:'u',pagamento:'14 DIAS',motoristaId:'m',itens:[{produtoId:'p',qtd:800}],regraPallets:'Sem pallets',palletQuantidade:0,origem:'Arcos',destino:'Galpão',destinoTipo:'GALPÃO',modalidadeFrete:'FOB'};
@@ -287,4 +287,14 @@ test('frete combinado é registrado na compra ou ajustado antes do retorno do fo
  c=s.cargas[0];
  assert.equal(c.freteValor,4800);
  assert.equal(c.historicoFinanceiro.at(-1).fretePorTon,120);
+});
+
+ test('veículo vinculado projeta todas as placas sem alterar cadastro do motorista',()=>{
+ const state=base();const original=JSON.stringify(state.motoristas);
+ const vehicle={id:'v1',vinculoId:'l1',placa:'AAA1B23',placas_carretas:['BBB2C34','CCC3D45','DDD4E56'],capacidade_kg:40000};
+ const driver=validDriver(state,'m',40000,true,vehicle);
+ assert.deepEqual([driver.placa1,driver.placa2,driver.placa3,driver.placa4],['AAA1B23','BBB2C34','CCC3D45','DDD4E56']);
+ assert.equal(JSON.stringify(state.motoristas),original);
+ const single=validDriver(state,'m',40000,true,{...vehicle,placas_carretas:[]});
+ assert.deepEqual([single.placa1,single.placa2,single.placa3,single.placa4],['AAA1B23','','','']);
 });
