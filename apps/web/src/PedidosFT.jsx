@@ -43,10 +43,11 @@ function FtOptions({onSelect,extraActions,canConfigure,onRegistry,onUsers}){
    <button type="button" onClick={()=>select(()=>onSelect('relatorios'))}>Relatórios</button>
    {canConfigure&&<button type="button" onClick={()=>select(()=>onSelect('destinatarios'))}>Destinatários internos</button>}
    {onRegistry&&<>
+    <button type="button" onClick={()=>select(()=>onRegistry('produtos'))}>Produtos</button>
     <button type="button" onClick={()=>select(()=>onRegistry('fornecedores'))}>Fornecedores</button>
-    {onUsers&&<button type="button" onClick={()=>select(onUsers)}>Usuários</button>}
-    <button type="button" onClick={()=>select(()=>onRegistry('motoristas'))}>Motoristas</button>
     <button type="button" onClick={()=>select(()=>onRegistry('clientes'))}>Clientes</button>
+    <button type="button" onClick={()=>select(()=>onRegistry('motoristas'))}>Motoristas e veículos</button>
+    {onUsers&&<button type="button" onClick={()=>select(onUsers)}>Usuários</button>}
    </>}
    {extraActions}
   </div>
