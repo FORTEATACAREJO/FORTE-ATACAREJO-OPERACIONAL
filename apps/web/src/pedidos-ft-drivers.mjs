@@ -1,3 +1,6 @@
+import {plateKey} from './frota-vinculos.mjs';
+import {supplierFreightMode} from '../../../supabase/functions/orders-workflow/supplier-freight-mode.mjs';
+
 // A seleção no PEDIDOS FT nunca ativa cadastros ou ignora aprovação no servidor.
 // O vínculo operacional definitivo também é conferido pelo orders-workflow.
 const normalize=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
@@ -9,6 +12,12 @@ export function isDriverSelectable(m){
 }
 export function isDriverDraftSelectable(m){
  return isDriverSelectable(m)||!!(m?.id&&m.cadastroAdministrativoLiberado===true&&m.documentosConferidos!==true&&m.bloqueadoGestor!==true&&!/INATIVO|BLOQUEAD|RECUSAD|REPROVADO/.test(normalize([m.statusCadastro,m.status_ia].filter(Boolean).join(' '))));
+}
+export function hasMissingSupplierTransport(order){
+ if(supplierFreightMode(order)==='CIF')return false;
+ const driver=order.motoristaSnapshot;
+ return !order.placas?.length||!driver?.cpf||!(driver.whatsapp||driver.telefone)||
+  !(Number(driver.capacidadeMaximaKg||driver.capacidadeAlvoKg)>=Number(order.pesoKg));
 }
 export function driverOptionsFrom(drivers=[],{draft=false}={}){
  const seen=new Set();
@@ -35,4 +44,12 @@ export function driverRegistrationWarnings(m={},today=new Date().toISOString().s
  if(m.enderecoInformado===false)notices.push('Endereço não informado');
  if(m.documentosConferidos!==true)notices.push('Documentação pessoal a conferir');
  return notices;
+}
+
+// Divergências no vínculo ativo exigem atualizar o pedido antes de enviar o PDF gravado.
+export function supplierTransportDiffers(order,binding){
+ if(supplierFreightMode(order)!=='FOB'||!binding)return false;
+ const {vehicle,link}=binding;
+ const plates=[...new Set([vehicle.placa,...(Array.isArray(vehicle.placas_carretas)?vehicle.placas_carretas:[])].map(plateKey).filter(Boolean))];
+ return JSON.stringify(plates)!==JSON.stringify((order.placas||[]).map(plateKey))||String(order.veiculoId||'')!==String(vehicle.id)||String(order.vinculoFrotaId||'')!==String(link.id);
 }
