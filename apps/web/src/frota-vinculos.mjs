@@ -20,3 +20,14 @@ export const canLink=({links=[],vehicleId,driverId,vehicles=[],drivers=[],allowP
  return {ok:true,reason:''};
 };
 export const driverName=(drivers,id)=>drivers.find(d=>d.id===id)?.nome||'Cadastro de motorista não encontrado';
+
+export function vehicleMatchesPlate(vehicle, query) {
+ const key=plateKey(query);
+ return !!key&&[vehicle?.placa,...(vehicle?.placas_carretas||[])].some(plate=>plateKey(plate).includes(key));
+}
+
+export function linkedVehicleForRegistration({links,vehicles,driverId,sourceId}) {
+ const link=links.find(link=>link.motorista_operacional_id===driverId&&activeLink(link))
+  ||links.find(link=>sourceId&&link.motorista_operacional_id===sourceId&&activeLink(link));
+ return link?vehicles.find(vehicle=>vehicle.id===link.veiculo_id):undefined;
+}

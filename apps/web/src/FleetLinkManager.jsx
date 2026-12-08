@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabase.js';
-import {activeLink,canLink,driverName,plateKey,validPlate,vehicleDriver} from './frota-vinculos.mjs';
+import {activeLink,canLink,driverName,plateKey,validPlate,vehicleDriver,vehicleMatchesPlate} from './frota-vinculos.mjs';
 import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
 import './frota-vinculos.css';
 
@@ -28,7 +28,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
  const check=canLink({links,vehicleId:choice.veiculo_id,driverId:choice.motorista_operacional_id,drivers:allDrivers,vehicles,allowPendingVehicle:true});
  const normalize=value=>String(value||'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase().trim();
  const shownDrivers=allDrivers.filter(d=>d.id===choice.motorista_operacional_id||normalize(d.nome).includes(normalize(driverQuery)));
- const shownVehicles=vehicles.filter(v=>v.id===displayedVehicleId||plateKey(v.placa).includes(plateKey(vehicleQuery))||normalize(v.proprietario_nome).includes(normalize(vehicleQuery)));
+ const shownVehicles=vehicles.filter(v=>v.id===displayedVehicleId||vehicleMatchesPlate(v,vehicleQuery)||normalize(v.proprietario_nome).includes(normalize(vehicleQuery)));
  function selectDriver(id){setChoice(v=>({...v,motorista_operacional_id:id,veiculo_id:''}));}
 
  async function load(){
@@ -140,10 +140,10 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
     <section className="ft-fleet-column" aria-label="Veículos">
      <h4>{compact?'Placa do conjunto':'2. Escolha o veículo'}</h4>
      {!selectedDriver&&<p>Selecione um motorista para buscar a placa.</p>}
-     <input type="search" disabled={!selectedDriver||!!driverLink||busy} aria-label="Buscar veículo pela placa" placeholder="Placa" value={vehicleQuery} onChange={e=>setVehicleQuery(e.target.value)}/>
+     <input type="search" disabled={!selectedDriver||!!driverLink||busy} aria-label="Buscar veículo pela placa" placeholder="Placa do cavalo ou da carreta" value={vehicleQuery} onChange={e=>setVehicleQuery(e.target.value)}/>
      <div className="ft-fleet-select-list" role="group" aria-label="Selecionar veículo">
       {selectedDriver&&(compact?shownVehicles.filter(v=>driverLink?v.id===displayedVehicleId:!vehicleDriver({links:current,vehicleId:v.id})):shownVehicles).map(v=>{const l=vehicleDriver({links:current,vehicleId:v.id});return <button key={v.id} type="button" aria-pressed={displayedVehicleId===v.id} disabled={busy||loading||!!driverLink} onClick={()=>setChoice(s=>({...s,veiculo_id:v.id}))}>
-       <strong>{v.placa}</strong><small>{v.tipo}</small><small>{l?'Vinculado · '+driverName(allDrivers,l.motorista_operacional_id):v.ativo===false?'Cadastro pendente · vínculo para planejamento':'Disponível'}</small>
+       <strong>{v.placa}</strong>{!!v.placas_carretas?.length&&<small>Carretas: {v.placas_carretas.join(' / ')}</small>}<small>{v.tipo}</small><small>{l?'Vinculado · '+driverName(allDrivers,l.motorista_operacional_id):v.ativo===false?'Cadastro pendente · vínculo para planejamento':'Disponível'}</small>
       </button>;})}
       {selectedDriver&&!shownVehicles.length&&<p>{loading?'Consultando veículos…':'Nenhum veículo encontrado.'}</p>}
      </div>
