@@ -27,6 +27,7 @@ import { PROFILE_CODES, PROFILE_LABELS, normalizeProfile, profileOptionsFor } fr
 import { useEffect, useMemo, useRef, useState } from "react";
 import PalletsPanel from "./PalletsPanel.jsx";
 import PaymentSettingsV47 from "./PaymentSettingsV47.jsx";
+import {GESTAO_NAME,LEGACY_PURCHASES_PATH} from "./gestao-brand.js";
 import HomeCompactV47 from "./HomeCompactV47.jsx";
 import EmployeesV654 from "./EmployeesV654.jsx";
 import PreConferenciaBoletos from "./PreConferenciaBoletos.jsx";
@@ -805,7 +806,7 @@ export default function App() {
       .catch(()=>{if(active)setFinanceGranted(false)});
     return()=>{active=false;};
   },[]);
-  const pedidosFtMode = window.location.pathname === "/pedidos-ft.html";
+  const pedidosFtMode = window.location.pathname === LEGACY_PURCHASES_PATH;
   const financeMode=new URLSearchParams(window.location.search).get("app")==="financeiro",navigationRoot=financeMode?"group:financeiro":"home";
   const [data, setData] = useState(() => applyAuthUser(loadData(seed)));
   const cloudReady = useRef(false);
@@ -2217,7 +2218,7 @@ export default function App() {
       <SefazAutoSync data={data} onChange={setData} currentUser={currentUser} />
       <Drawer drawer={drawer}><button onClick={()=>setModal({type:"ajudaIa",tab})}>Ajuda IA</button>
         <div className="sideBrand">
-          <b>FORTE-OP</b>
+          <b>{GESTAO_NAME}</b>
           <small>Gestão operacional integrada</small>
         </div>
         <WorkspaceMenu navigation={navigation} screen={tab} group={tab.startsWith("group:")?tab.slice(6):groupForTab(tab)} onNavigate={setTab}/>
@@ -2227,12 +2228,12 @@ export default function App() {
           <small>VERSÃO</small>
           <b>V6.9.1</b>
           <span>{cloudError?"⚠ Gravação pendente":"● Conectado"}</span>
-          <small className="workspace-release">FORTE-OP unificado · 16/11/2026</small>
+          <small className="workspace-release">Gestão unificada · 16/11/2026</small>
         </div>
       </Drawer>
       <main className="main">
         {cloudError&&<div role="alert" className="workspace-cloud-error"><b>Gravação pendente</b><p>{cloudError}</p></div>}
-        <header className="header dashboardHeader forte-header"><MenuButton drawer={drawer}/><Brand label="FORTE-OP"/>
+        <header className="header dashboardHeader forte-header"><MenuButton drawer={drawer}/><Brand label={GESTAO_NAME}/>
           <div className="globalSearchWrap">
             <input
               className="headerSearchInput"
@@ -2392,6 +2393,7 @@ export default function App() {
             onLoad={()=>setTab("planejamento")}
             canAccess={canAccessTab}
             unread={whatsappUnread}
+            showMobilePurchases={isMaster && canAccessTab("comprasFornecedor")}
             canBuy={canAccessTab("comprasFornecedor","editar")}
             navigation={navigation}
             canSell={canAccessGroup("vendas","editar")}

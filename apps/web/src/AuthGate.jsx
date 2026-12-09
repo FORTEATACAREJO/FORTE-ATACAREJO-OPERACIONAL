@@ -1,3 +1,4 @@
+import {GESTAO_NAME} from './gestao-brand.js';
 import {useEffect,useState} from 'react';
 import App from './App.jsx';
 import UnifiedRoleWorkspace from './UnifiedRoleWorkspace.jsx';
@@ -5,7 +6,7 @@ import {supabase,setAuthContext} from './supabase.js';
 import {accessTimeout} from './access-standard.js';
 import {loadForteOpGrants,preferredForteOpGrant} from './forte-op-grants.js';
 
-export default function AuthGate({renderWorkspace, title='FORTE-OP'}={}){
+export default function AuthGate({renderWorkspace, title=GESTAO_NAME}={}){
  const [ready,setReady]=useState(false),[error,setError]=useState(''),[attempt,setAttempt]=useState(0);
  const [scope,setScope]=useState(null);
  useEffect(()=>{
@@ -20,7 +21,7 @@ export default function AuthGate({renderWorkspace, title='FORTE-OP'}={}){
       throw Error('Cadastro sem aprovação válida ou com senha pendente.');
     const grants=await accessTimeout(loadForteOpGrants(supabase));
     const activeGrant=preferredForteOpGrant(grants);
-    if(!activeGrant)throw Error('Seu usuário ainda não possui módulo FORTE-OP autorizado.');
+    if(!activeGrant)throw Error('Seu usuário ainda não possui módulo do FORTE GESTÃO autorizado.');
     const role=String(activeGrant.role||p.perfil||'').toUpperCase();
     const profile={...p,perfil:role,permissoes:activeGrant.permissions||p.permissoes};
     const restricted=['MOTORISTA','OPERADOR_PATIO','VENDEDOR_EXTERNO'].includes(role)||!grants.vendas?.allowed;

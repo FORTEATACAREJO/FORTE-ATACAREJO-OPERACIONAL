@@ -1,4 +1,5 @@
-import {registerSharedTerms,customerRegisteredTerms,supplierRegisteredTerms} from './supplier-terms-selection.mjs';
+import {PURCHASES_TITLE} from './gestao-brand.js';
+import {registerSharedTerms,customerRegisteredTerms,supplierRegisteredTerms,supplierTermsConfirmed} from './supplier-terms-selection.mjs';
 import {paymentKey} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
 import {useCallback,useEffect,useState} from 'react';
 import OrdersWorkspace from './OrdersWorkspace.jsx';
@@ -56,7 +57,7 @@ export default function PedidosFTApp({profile,grants}){
   setData(applyAuthUser(saved));
   if(kind==='fornecedores'){
    const confirmed=saved.fornecedores?.find(f=>f.id===item.id);
-   if(!confirmed?.prazosPagamento?.some(t=>paymentKey(t)===paymentKey(item.condicaoPagamento)))throw Error('Condição não confirmada na releitura do cadastro.');
+   if(!supplierTermsConfirmed(item,confirmed))throw Error('Condições de pagamento não confirmadas na releitura do cadastro.');
    if(Array.isArray(item.expedicoes)&&(!Array.isArray(confirmed.expedicoes)||JSON.stringify([...confirmed.expedicoes].sort())!==JSON.stringify([...item.expedicoes].sort())||String(confirmed.localCarregamentoPadrao||'')!==String(item.localCarregamentoPadrao||'')))throw Error('Expedições não confirmadas na releitura do cadastro.');
   }
   return saved;
@@ -120,7 +121,7 @@ export default function PedidosFTApp({profile,grants}){
   {(!allowed||!data)&&<header className="pedidos-ft-toolbar">
    <details className="ft-admin-tools"><summary aria-label="Mais opções">⋮</summary><div className="ft-toolbar-menu">{extraActions}</div></details>
   </header>}
-  {!allowed?<section className="ft-guard" role="alert"><h1>Pedidos FT</h1><p>Acesso exclusivo para usuários Master autorizados.</p></section>:
+  {!allowed?<section className="ft-guard" role="alert"><h1>{PURCHASES_TITLE}</h1><p>Acesso exclusivo para usuários Master autorizados.</p></section>:
    <>
     {registryCleanup&&<RegistryCleanup onClose={()=>setRegistryCleanup(false)} onSaved={refresh}/>}
     {notice&&<p role="alert" className="ft-warning">{notice}</p>}
@@ -128,9 +129,9 @@ export default function PedidosFTApp({profile,grants}){
     {data?<OrdersWorkspace standalone extraActions={extraActions} initialTab="dossie" data={data}
      currentUser={profile}
      onRefresh={refresh} onCommit={commit} onSaveRegistry={saveRegistry} onManageUsers={openUsers}
-     onNavigate={()=>setNotice('Esta operação está disponível no Forte OP.')}
-     onBilling={()=>setNotice('As cobranças são emitidas no Forte OP.')}/>:<section className="ft-guard">
-     <h1>Pedidos FT</h1>
+     onNavigate={()=>setNotice('Esta operação está disponível na área principal do Forte Gestão.')}
+     onBilling={()=>setNotice('As cobranças são emitidas na área principal do Forte Gestão.')}/>:<section className="ft-guard">
+     <h1>{PURCHASES_TITLE}</h1>
      {notice?<button type="button" onClick={()=>{setNotice('');refresh().catch(error=>setNotice(error.message));}}>Tentar novamente</button>:<p role="status">Carregando as cargas…</p>}
     </section>}
    </>}

@@ -1,3 +1,4 @@
+import {GESTAO_ICON,PURCHASES_TITLE} from './gestao-brand.js';
 import FtActionIcon from './FtActionIcon.jsx';
 import PedidosFTAgentEntry from './PedidosFTAgentEntry.jsx';
 import {supplierConfirmationChannel,phone} from '../../../supabase/functions/orders-workflow/communications.mjs';
@@ -22,8 +23,8 @@ const validMaster=user=>user?.master===true||String(user?.perfil||'').toUpperCas
 
 function FtTitle({subtitle,heading}) {
  return <div className="ft-title">
-  <img src="/icons/pedidos-ft-192.png" width="58" height="58" alt=""/>
-  <div><h2 ref={heading} tabIndex={heading?-1:undefined}>PEDIDOS FT</h2><p>{subtitle}</p></div>
+  <img src={GESTAO_ICON} width="58" height="58" alt=""/>
+  <div><h2 ref={heading} tabIndex={heading?-1:undefined}>{PURCHASES_TITLE}</h2><p>{subtitle}</p></div>
  </div>;
 }
 function FtOptions({onSelect,extraActions,canConfigure,onRegistry,onUsers}){
@@ -258,7 +259,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    {manual&&<button type="button" className="ft-outline" onClick={()=>go('novo-fornecedor')}>Abrir formulário completo</button>}
   </section>;
  }
- if(loadView)return <section className="ft-app" aria-label="PEDIDOS FT">
+ if(loadView)return <section className="ft-app" aria-label={PURCHASES_TITLE}>
   <header className="ft-top">
    <FtTitle heading={loadHeading} subtitle={loadView==='relatorios'?'Relatórios':'Todas as cargas'}/>
    <div className="ft-top-actions">
@@ -271,7 +272,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
    setLoadView(null);
   }}/>
  </section>;
- if(!d)return <section className="ft-app" aria-label="PEDIDOS FT"><header className="ft-top"><FtTitle subtitle="Criação e acompanhamento de pedidos"/><FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={setLoadView}/></header><Panel title="Nenhuma carga localizada"><p>Cadastre um pedido ao fornecedor para iniciar o primeiro dossiê.</p><button type="button" className="ft-primary" onClick={startManual}>Criar pedido ao fornecedor</button>{agentButton}</Panel></section>;
+ if(!d)return <section className="ft-app" aria-label={PURCHASES_TITLE}><header className="ft-top"><FtTitle subtitle="Criação e acompanhamento de pedidos"/><FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={setLoadView}/></header><Panel title="Nenhuma carga localizada"><p>Cadastre um pedido ao fornecedor para iniciar o primeiro dossiê.</p><button type="button" className="ft-primary" onClick={startManual}>Criar pedido ao fornecedor</button>{agentButton}</Panel></section>;
  const {carga:c,order,supplier,driver,clients,reconciliation:r,finance,pallets,documents,items,timeline}=d;
  const invoice=c.nfPreenchimento||order?.nfPreenchimento;
  const invoiceReady=supplierInvoiceReady(data.documentos||[],c,invoice);
@@ -295,7 +296,7 @@ export default function PedidosFT({data={},fleetLinks=[],fleetVehicles=[],curren
  const conciliada=r.status==='CONCILIADA';
  const cargasPendentes=pendingLoads.filter(l=>l.keys.some(k=>!['finalizada','cancelada'].includes(k))).length;
  const needsPalletAttention=pallets.status!=='REGRA CADASTRADA';
- return <section className="ft-app ft-overview" aria-label="PEDIDOS FT">
+ return <section className="ft-app ft-overview" aria-label={PURCHASES_TITLE}>
   <header className="ft-top">
    <FtTitle subtitle="Criação e acompanhamento de pedidos"/>
    <div className="ft-top-actions"><button type="button" className="ft-primary ft-create-btn ft-approve-action" onClick={startManual}>Novo pedido ao fornecedor</button><FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
