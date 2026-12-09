@@ -18,7 +18,7 @@ try{
   await page.evaluate(async()=>{
    const client={auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange:()=>({data:{subscription:{unsubscribe(){}}}})}};
    const {startAccess}=await import('/access-standard.js');
-   startAccess({client,app:'vendas',title:'Pedidos FT',icon:'/icons/pedidos-ft-192.png',content:document.querySelector('#root')});
+   startAccess({client,app:'vendas',title:'FORTE GESTÃO',purchasesAccess:true,icon:'/icons/forte-op-192.png',content:document.querySelector('#root')});
   });
   const login=page.locator('.forte-access[data-mode=login]');
   await login.getByRole('heading',{name:'Entrar com CPF'}).waitFor();
@@ -40,7 +40,7 @@ try{
     if(body.action==='USERS')return {data:{users:[]}};
     return {error:{message:'fixture: operação indisponível'}};
    }}};
-   const {startAccess}=await import('/access-standard.js');window.control=startAccess({client,app:'vendas',title:'Pedidos FT',content:document.querySelector('#root')});
+   const {startAccess}=await import('/access-standard.js');window.control=startAccess({client,app:'vendas',title:'FORTE GESTÃO',purchasesAccess:true,content:document.querySelector('#root')});
   });
   await page.locator('.ft-admin-tools > summary').click();await page.locator('.fa-invite-button').click();
   const modal=page.locator('dialog.ft-admin-dialog');await modal.waitFor({state:'visible'});assert.equal(await modal.evaluate(el=>el.matches(':modal')),true);

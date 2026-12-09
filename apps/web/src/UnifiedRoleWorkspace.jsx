@@ -1,3 +1,4 @@
+import {GESTAO_NAME} from './gestao-brand.js';
 import {useEffect,useState} from 'react';
 import {supabase} from './supabase.js';
 import ExternalSalesWorkspace from './ExternalSalesWorkspace.jsx';
@@ -66,7 +67,7 @@ export default function UnifiedRoleWorkspace({grants,profile}){
  if(grants.vendas?.allowed&&role==='MOTORISTA')eligible.unshift({id:'motorista',label:'Motorista'});
  const [tab,setTab]=useState(eligible[0]?.id||'');
  return <div className="forte-ui forte-op" style={{minHeight:'100vh',padding:16}}>
-  <header style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:12,justifyContent:'space-between'}}><div><h1>FORTE-OP</h1><p>{profile?.nome} — acesso exclusivo aos módulos autorizados</p></div>
+  <header style={{display:'flex',flexWrap:'wrap',alignItems:'center',gap:12,justifyContent:'space-between'}}><div><h1>{GESTAO_NAME}</h1><p>{profile?.nome} — acesso exclusivo aos módulos autorizados</p></div>
   <button type="button" onClick={()=>supabase.auth.signOut()}>SAIR</button></header>
   <nav aria-label="Módulos permitidos" style={{display:'flex',flexWrap:'wrap',gap:8,marginBottom:16}}>
   {eligible.map(m=><button key={m.id} type="button" aria-current={tab===m.id?'page':undefined} onClick={()=>setTab(m.id)}>{m.label}</button>)}

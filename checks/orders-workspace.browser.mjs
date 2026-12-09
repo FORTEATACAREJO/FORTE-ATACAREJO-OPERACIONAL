@@ -19,7 +19,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await page.getByRole('button',{name:'Ordem de Carregamento',exact:true}).click();assert.equal(await page.locator('fieldset input').first().getAttribute('aria-label'),'1. Número oficial do pedido do fornecedor');await page.getByLabel('1. Número oficial do pedido do fornecedor',{exact:true}).fill('P-123');await page.getByRole('combobox',{name:'Fornecedor do pedido',exact:true}).selectOption('f');await page.getByRole('button',{name:'Buscar pedido confirmado',exact:true}).click();await page.getByRole('alert').filter({hasText:'Não foi possível encontrar'}).waitFor();assert.equal(await page.evaluate(()=>window.fixtureState.cargas.length),1);
  assert.equal(await page.getByRole('link',{name:'Abrir Pedidos FT',exact:true}).getAttribute('href'),'/pedidos-ft.html');
  await page.evaluate(()=>window.openStandalone());
- await page.getByRole('region',{name:'PEDIDOS FT'}).waitFor();
+ await page.getByRole('region',{name:'FORTE GESTÃO — Compras'}).waitFor();
  assert.equal(await page.locator('.ow-tabs').count(),0);
  assert.equal(await page.getByLabel('Selecionar carga do PEDIDOS FT',{exact:true}).locator('option').count(),1);
  assert.equal(await page.getByLabel('Selecionar carga do PEDIDOS FT',{exact:true}).locator('option').first().innerText(),'OS-000001');
@@ -40,7 +40,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByRole('button',{name:'Editar pedido',exact:true}).count(),1);
  assert.equal(await page.locator('.ow-context-os').innerText(),'OS-000001');
  await page.getByRole('button',{name:/Voltar ao Pedidos FT/}).click();
- await page.getByRole('region',{name:'PEDIDOS FT'}).waitFor();
+ await page.getByRole('region',{name:'FORTE GESTÃO — Compras'}).waitFor();
  assert.equal(await page.getByLabel('Selecionar carga do PEDIDOS FT').locator('option:checked').innerText(),'OS-000001');
  await page.evaluate(()=>window.addRegisteredTrailer());
  await page.getByText('ABC1D23 / DEF2E34',{exact:true}).waitFor();
@@ -53,12 +53,12 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByRole('combobox',{name:'Marca 1',exact:true}).count(),0);
  assert.deepEqual(await page.getByRole('combobox',{name:'Produto 1',exact:true}).locator('option').allTextContents(),['Selecione...','Cimento CSN 50 KG — saldo 760']);
  await page.getByRole('button',{name:/Voltar ao Pedidos FT/}).click();
- await page.getByRole('region',{name:'PEDIDOS FT'}).waitFor();
+ await page.getByRole('region',{name:'FORTE GESTÃO — Compras'}).waitFor();
  assert.equal(await page.getByRole('combobox',{name:'Vincular venda à OS',exact:true}).locator('option').count(),2);
  assert.equal(await page.getByRole('button',{name:'Vincular venda selecionada',exact:true}).isDisabled(),true);
  await page.getByRole('button',{name:'Abrir compra',exact:true}).click();
  await page.getByRole('heading',{name:'Compra desta OS',exact:true}).waitFor();
- await page.goBack();await page.getByRole('region',{name:'PEDIDOS FT'}).waitFor();
+ await page.goBack();await page.getByRole('region',{name:'FORTE GESTÃO — Compras'}).waitFor();
  assert.equal(await page.getByLabel('Selecionar carga do PEDIDOS FT').locator('option:checked').innerText(),'OS-000001');
 
  assert.equal(await page.getByRole('heading',{name:'4. Conciliação da carga',exact:true}).count(),1);
@@ -197,7 +197,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByRole('button',{name:'Sincronizar aprovados',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Conferir motoristas',exact:true}).count(),1);
  await page.getByRole('button',{name:/Voltar ao Pedidos FT/}).click();
- assert.equal(await page.getByRole('region',{name:'PEDIDOS FT'}).count(),1);
+ assert.equal(await page.getByRole('region',{name:'FORTE GESTÃO — Compras'}).count(),1);
  const supplierConfirmation=page.getByRole('form',{name:'Registrar pedido do fornecedor'});
  await supplierConfirmation.getByLabel('Número do pedido do fornecedor').fill('0006015647');
  await supplierConfirmation.getByLabel('Referência da confirmação').fill('Portal do fornecedor');

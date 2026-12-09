@@ -11,7 +11,7 @@ export function accessTimeout(promise,ms=20000){let timer;return Promise.race([p
 const names={vendas:"FORTE-OP",financeiro:"Forte Financeiro","venda-externa":"Forte Venda Externa","carga-direta":"Forte Carga Direta",patio:"Forte Operador de Pátio",site:"Administração do site",frete:"Forte Frete",fiscal:"Forte Fiscal"};
 const esc=v=>String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const digits=v=>String(v||"").replace(/\D/g,"");
-export function startAccess({client,app,content,onAllowed,onBlocked,allowOtherModules=false,title=names[app],icon}){
+export function startAccess({client,app,content,onAllowed,onBlocked,allowOtherModules=false,title=names[app],icon,purchasesAccess=false}){
 const notificationControl=startNotifications({client,app});let registrationBusy=false;let moduleRegistration;let showBlocked=false;
 const invitationParams=new URLSearchParams(location.search),genericInvitation=invitationParams.get("convite")==="1";
 let cpfStorage;try{cpfStorage=localStorage}catch{}
@@ -42,7 +42,7 @@ const style=document.createElement("style");style.textContent=`
 `;document.head.append(style);
 const mountAdmin=()=>{const host=document.querySelector('[data-forte-top-actions]');if(host&&adminBox.parentElement!==host)host.appendChild(adminBox)};
 const toolbarObserver=new MutationObserver(mountAdmin);toolbarObserver.observe(document.body,{childList:true,subtree:true});mountAdmin();
-let mode=(genericInvitation||(title==="Pedidos FT"&&invitationParams.get("cadastro")==="1"))?"register":"login",notice="",lastStatus=null,disposed=false,checking=false,checkAgain=false,approved=false,mounted=false,resolveReady,queueOpen=false,lastPendingCount=null;
+let mode=(genericInvitation||(purchasesAccess&&invitationParams.get("cadastro")==="1"))?"register":"login",notice="",lastStatus=null,disposed=false,checking=false,checkAgain=false,approved=false,mounted=false,resolveReady,queueOpen=false,lastPendingCount=null;
 let recovery=new URLSearchParams(location.search).get("recovery")==="1"||location.hash.includes("type=recovery");
 const ready=new Promise(resolve=>resolveReady=resolve);
 const call=async(action,body={})=>{const r=await accessTimeout(client.functions.invoke("access-standard",{body:{app,action,...body}}));if(r.error){let msg="Não foi possível concluir. Confira a conexão e tente novamente.";if(r.error.context instanceof Response){try{msg=(await r.error.context.clone().json()).error||msg}catch{}}throw Error(msg)}return r.data};
@@ -101,7 +101,7 @@ const render=()=>{const term=search.value.toLocaleLowerCase("pt-BR"),matched=use
 function adminUI(isAdmin){
  if(!isAdmin){const panel=adminBox.querySelector('.fa-admin-panel');if(panel?.open)panel.close();queueOpen=false;adminBox.innerHTML="";return}
  if(!adminBox.querySelector(".fa-admin-button")){
-  const compact=title==='Pedidos FT'&&typeof HTMLDialogElement!=='undefined';
+  const compact=purchasesAccess&&typeof HTMLDialogElement!=='undefined';
   adminBox.innerHTML='<button class="fa-admin-button" aria-live="polite">CADASTROS • CONFERINDO FILA</button><button class="fa-invite-button">CONVIDAR USUÁRIO</button>'+ (compact?'<dialog class="fa-admin-panel ft-admin-dialog" aria-label="Administração de acessos" hidden></dialog>':'<section class="fa-admin-panel" hidden></section>');
   const panel=adminBox.querySelector('.fa-admin-panel');
   const closePanel=()=>{queueOpen=false;panel.hidden=true;panel.dataset.tab="pending";};
