@@ -1,4 +1,4 @@
-import {paymentDays,paymentKey,paymentOptions} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
+import {paymentDays,paymentKey,paymentLabel,paymentOptions} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
 // Prazo negociado é uma condição de parcelas (ex.: 7/14/21/28 dias), não a forma de pagamento.
 export const SUPPLIER_DUE_DAY_OPTIONS=[0,7,10,14,21,28,30,35,42,45,60,90];
 export const SUPPLIER_PAYMENT_METHODS=['BOLETO','PIX','TRANSFERÊNCIA','DEPÓSITO','DINHEIRO','CARTÃO','A COMBINAR'];
@@ -30,31 +30,37 @@ export const supplierPaymentMethod=value=>{
 // A combinação 7/14/21 é uma ÚNICA condição; outras combinações cadastradas
 // continuam disponíveis, sem serem desmembradas em prazos individuais.
 export function supplierRegisteredTerms(supplier={}){
- const original=[
-  ...(Array.isArray(supplier.prazosPagamento)?supplier.prazosPagamento:[]),
-  supplier.condicaoPagamento
- ];
- const dedup=new Set();
- return original.map(term=>{
-  const parsed=parseDueDays(term);
-  return parsed.length?formatSupplierDueDays(parsed):String(term||'').trim();
- }).filter(term=>{
-  const key=term.toLocaleUpperCase('pt-BR');
-  if(!term||dedup.has(key))return false;
-  dedup.add(key);return true;
- });
+ return paymentOptions([
+  ...(Array.isArray(supplier.prazosPagamento)?supplier.prazosPagamento:[supplier.prazosPagamento]),
+  supplier.condicaoPagamento,
+  ...(paymentDays(supplier.formaPagamentoPadrao).length?[supplier.formaPagamentoPadrao]:[])
+ ]);
+}
+export function supplierPreferredTerm(supplier={}){
+ if(paymentDays(supplier.condicaoPagamento).length)return paymentLabel(supplier.condicaoPagamento);
+ const days=supplierSelectedDueDays(supplier);
+ if(!days.length)return '';
+ const formatted=formatSupplierDueDays(days);
+ const term=supplierRegisteredTerms(supplier)
+  .find(value=>formatSupplierDueDays(paymentDays(value))===formatted);
+ return term?paymentLabel(term):formatted;
+}
+export function addSupplierTerm(supplier,term){
+ return {...supplier,prazosPagamento:paymentOptions([...supplierRegisteredTerms(supplier),term])};
 }
 export function supplierWithSelectedTerms(supplier){
- const days=supplierSelectedDueDays(supplier);
- const term=formatSupplierDueDays(days);
- const original=supplierRegisteredTerms(supplier);
- const next=term?[...original.filter(x=>x!==term),term]:original;
- return {...supplier,
+ const term=supplierPreferredTerm(supplier);
+ return {...addSupplierTerm(supplier,term),
   formaPagamentoPadrao:supplierPaymentMethod(supplier.formaPagamentoPadrao),
-  prazosNegociadosDias:days,
-  condicaoPagamento:term,
-  prazosPagamento:next
+  prazosNegociadosDias:paymentDays(term),
+  condicaoPagamento:term
  };
+}
+export function supplierTermsConfirmed(expected,actual){
+ if(!Array.isArray(actual?.prazosPagamento)||paymentKey(actual.condicaoPagamento)!==paymentKey(expected.condicaoPagamento)||
+    String(actual.formaPagamentoPadrao||'')!==String(expected.formaPagamentoPadrao||''))return false;
+ const keys=new Set(actual.prazosPagamento.map(paymentKey));
+ return expected.prazosPagamento.every(term=>keys.has(paymentKey(term)));
 }
 export function toggleSupplierDueDay(current,day){
  if(!numeric(day))return normalizeDueDays(current);
