@@ -33,3 +33,21 @@ button.ow-operational-cancel:not(:disabled),.ft-app .ft-load-actions button.ft-a
 button.ow-operational-save:focus-visible,button.ow-operational-cancel:focus-visible{outline:3px solid #111;outline-offset:2px}
 
 .ow-review-send>button.ow-large-preview,.ow-review-send .ow-large-confirm{min-height:52px;font-size:16px;font-weight:700;background:#175ca5;color:#fff;border-color:#175ca5}.ow-review-send>button.ow-large-send{min-height:52px;font-size:16px;font-weight:700;background:#17663b;color:#fff;border-color:#17663b}.ow-review-send button:disabled{opacity:.55;cursor:not-allowed}
+
+.ow .ow-unit-filter {
+  display: grid;
+  gap: .375rem;
+  max-width: 28rem;
+  margin-block: 1rem;
+}
+
+.ow .ow-unit-filter select {
+  width: 100%;
+  min-height: 44px;
+}
+
+.ow .ow-tabs > button,
+.ow .ow-tabs > a,
+.ow .ow-standalone-navigation > button {
+  min-height: 44px;
+}
