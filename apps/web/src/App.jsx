@@ -3055,7 +3055,7 @@ export default function App() {
                 ["clientes", "CLIENTES"],
                 ["produtos", "PRODUTOS"],
                 ["fornecedores", "FORNECEDORES / MARCAS"],
-                ["motoristas", "CONSULTAR MOTORISTAS — FORTE FRETE"],
+                ["motoristas", "MOTORISTAS E VEÍCULOS"],
     ...(isAdmin
                   ? [["funcionarios", "FUNCIONÁRIOS E PERMISSÕES"]]
                   : []),
@@ -12658,7 +12658,7 @@ function CadastroIaModal({ data, onChange, currentUser, onClose, onOpenDrivers }
     return comuns / Math.max(a.length, b.length) >= 0.6 ? "CONFERE" : "DIVERGENTE";
   };
   function analisar() {
-    if(tipo==="MOTORISTA")return alert("Cadastro de motorista é exclusivo do Forte Frete.");
+    if(tipo==="MOTORISTA")return alert("Abra Motoristas e Veículos para conferir o cadastro na ficha interna.");
     if (!tipo) return alert("INFORME O TIPO DE CADASTRO.");
     if (!digits) return alert("INFORME O CPF/CNPJ PARA PESQUISA E CONFERÊNCIA.");
     const numeroValido = validarNumero(digits);
