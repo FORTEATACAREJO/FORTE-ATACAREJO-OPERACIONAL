@@ -2,7 +2,7 @@ import {lazy,Suspense,useEffect,useState,useRef} from 'react';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
 import SupplierBuyerCodes from './SupplierBuyerCodes.jsx';
 import SupplierPaymentPreferences from './SupplierPaymentPreferences.jsx';
-import {supplierWithSelectedTerms,supplierSelectedDueDays,supplierRegisteredTerms,formatSupplierDueDays,sharedPaymentTerms,customerRegisteredTerms,parseCustomSupplierDueDays,CLIENT_PAYMENT_METHODS} from './supplier-terms-selection.mjs';
+import {supplierWithSelectedTerms,supplierRegisteredTerms,supplierPreferredTerm,sharedPaymentTerms,customerRegisteredTerms,parseCustomSupplierDueDays,CLIENT_PAYMENT_METHODS} from './supplier-terms-selection.mjs';
 const DriverDirectory=lazy(()=>import('./DriverDirectory.jsx'));
 import {SUPPLIER_PALLET_OPTIONS} from './supplier-pallet-preferences.mjs';
 import {validCustomerDocument,normalizeCustomerAddress,CUSTOMER_UFS} from './customer-address.js';
@@ -17,7 +17,7 @@ const fields={
   ['nome','Fornecedor / marca'],['razaoSocial','Razão social'],['cnpj','CNPJ'],['inscricaoEstadual','Inscrição estadual'],
   ['portalPedidosUrl','Endereço HTTPS do portal de pedidos','url'],['emailPedidos','E-mail para pedidos','email'],['whatsapp','WhatsApp'],['telefone','Telefone'],
   ['emailPallets','E-mail para liberação de paletes','email'],
-  ['enderecoFiscal','Endereço fiscal'],['emailFiscal','E-mail fiscal','email'],['observacoesFiscais','Observações fiscais'],['emailBusca','E-mail busca IA','email'],['limiteCredito','Limite de crédito (R$)','number'],['formaPagamentoPadrao','Forma padrão de pagamento']
+  ['enderecoFiscal','Endereço fiscal'],['emailFiscal','E-mail fiscal','email'],['observacoesFiscais','Observações fiscais'],['emailBusca','E-mail busca IA','email'],['limiteCredito','Limite de crédito (R$)','number']
  ],
  clientes:[
   ['nome','Cliente / razão social'],['nomeFantasia','Nome fantasia'],['documento','CPF ou CNPJ'],
@@ -44,6 +44,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
  const [busy,setBusy]=useState(false);
  const [lookupBusy,setLookupBusy]=useState(false),[lookupStatus,setLookupStatus]=useState('');
  const lookupLock=useRef(false);
+ const saveLock=useRef(false);
  const [customTerm,setCustomTerm]=useState('');
  const [termError,setTermError]=useState('');
  const customerTerms=customerRegisteredTerms(draft);
@@ -104,16 +105,24 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
    setLookupStatus((result.cache?'Dados recuperados da ficha salva.':'Dados recebidos da CNPJ.ws. Confira e salve a ficha.')+(result.iePendente?' IE não confirmada; confira antes de uso fiscal.':''));
   }catch(e){setError(e.message);}finally{lookupLock.current=false;setLookupBusy(false);}
  }
+ async function registerSupplierTerm(term){
+  if(saveLock.current)throw Error('Aguarde a gravação atual.');
+  saveLock.current=true;
+  setBusy(true);
+  try{await onRegisterTerm(selected?.id,term);}
+  finally{saveLock.current=false;setBusy(false);}
+ }
  async function save(e){
   e.preventDefault();
-  if(lookupLock.current)return;
+  if(lookupLock.current||saveLock.current)return;
   if(!['produtos','fornecedores','clientes'].includes(kind))return;
+  saveLock.current=true;
   setError('');setBusy(true);
   try{
    if(!String(draft.nome||'').trim())throw Error('Informe o nome principal do cadastro.');
    let item={...draft,nome:String(draft.nome).trim(),ativo:draft.ativo!==false};
    if(kind==='fornecedores'){
-    if(supplierSelectedDueDays(item).length===0)throw Error('Selecione pelo menos um prazo negociado (à vista ou um ou mais dias).');
+    if(!supplierPreferredTerm(item))throw Error('Selecione pelo menos um prazo negociado (à vista ou um ou mais dias).');
     item={...item,prazosPagamento:[...supplierRegisteredTerms(selected||{}),...supplierRegisteredTerms(item)]};
     item=supplierWithSelectedTerms(item);
     if(Array.isArray(item.expedicoes)){
@@ -144,9 +153,8 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
    const prices=kind==='clientes'?Object.entries(negotiatedPrices).filter(([,v])=>String(v).trim()).map(([produtoId,value])=>({produtoId,precoFinal:Number(String(value).replace(',','.'))})):[];
    if(prices.some(p=>!Number.isFinite(p.precoFinal)||p.precoFinal<=0||!saleProducts.some(x=>x.id===p.produtoId)))throw Error('Confira os preços negociados.');
    await onSave(kind,{...item,id:savedId},selected||null,prices);
-   if(kind==='fornecedores'&&recordId&&item.condicaoPagamento!==formatSupplierDueDays(supplierSelectedDueDays(selected||{})))onChooseTerm?.(savedId,item.condicaoPagamento);
    onClose();
-  }catch(err){setError(err.message||'Não foi possível salvar o cadastro.');}finally{setBusy(false);}
+  }catch(err){setError(err.message||'Não foi possível salvar o cadastro.');}finally{saveLock.current=false;setBusy(false);}
  }
  if(kind==='motoristas')return <Suspense fallback={<div role="status">Abrindo cadastro de motoristas…</div>}><DriverDirectory initialView={mode==='link-vehicle'?'veiculos':'motoristas'} initialDriverId={mode==='link-vehicle'||mode==='edit'?id:''} forForm={request.forForm} data={data} onClose={onClose} onPick={mode==='link-vehicle'||request.forForm==='dossie'?undefined:(id,vehicle)=>onPickDriver?.(id,request.forForm,vehicle)} onDataRefresh={onDataRefresh} isAdmin/></Suspense>;
  if(kind==='usuarios')return <div className="ft-quick-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
@@ -165,7 +173,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
    {recordId&&!editing&&<div className="ft-quick-summary"><strong>{kind==='clientes'?customerDisplayName(selected||{}):selected?.nome||'Cadastro selecionado'}</strong><p>{selected?.cnpj||selected?.documento||''} · {selected?.telefone||selected?.whatsapp||''}</p><div className="ft-quick-actions"><button type="button" onClick={edit}>Editar cadastro</button><button type="button" onClick={create}>+ Novo</button><button type="button" className="secondary" onClick={()=>setRecordId('')}>Buscar outro</button></div></div>}
    {editing&&<form onSubmit={save}>
     {kind==='clientes'&&<div className="ft-customer-lookup"><label>CPF ou CNPJ<input inputMode="numeric" value={draft.documento||''} onChange={e=>setValue('documento',e.target.value)} disabled={lookupBusy}/></label><div className="ft-quick-actions"><button type="button" className="ft-consult" disabled={busy||lookupBusy} onClick={()=>consultCustomer(false)}>{lookupBusy?'Consultando…':'Consultar cadastro'}</button>{draft.consultaCadastral&&<button type="button" className="secondary" disabled={busy||lookupBusy} onClick={()=>consultCustomer(true)}>Atualizar na API</button>}</div>{lookupStatus&&<p role="status">{lookupStatus}</p>}{draft.consultaCadastral?.consultadoEm&&<small>Fonte: CNPJ.ws · {new Date(draft.consultaCadastral.consultadoEm).toLocaleDateString('pt-BR')}</small>}</div>}
-    <fieldset disabled={lookupBusy} className="ft-customer-fieldset">
+    <fieldset disabled={lookupBusy||busy} className="ft-customer-fieldset">
     <div className="ft-quick-grid">
      {(fields[kind]||[]).filter(([key])=>kind!=='clientes'||['nome','razaoSocial','nomeFantasia','inscricaoEstadual','situacaoCadastral','regimeTributario'].includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} value={fieldValue(draft,key)} step={type==='number'?'any':undefined} onChange={e=>setValue(key,e.target.value)}/></label>)}
      <label>Cadastro ativo<select value={draft.ativo===false?'nao':'sim'} onChange={e=>setValue('ativo',e.target.value==='sim')}><option value="sim">Sim</option><option value="nao">Não</option></select></label>
@@ -195,7 +203,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
        {!linkedOptions.length&&<p role="status">Marque as expedições disponíveis antes de escolher o local padrão.</p>}
       </fieldset>
       <SupplierBuyerCodes supplier={draft} units={data.unidades||[]} onChange={setDraft}/>
-      <SupplierPaymentPreferences catalogState={data} supplier={draft} registered={selected} onChange={setDraft} onRegisterTerm={term=>onRegisterTerm?.(selected?.id,term)} onChooseTerm={term=>onChooseTerm?.(selected?.id,term)}/>
+      <SupplierPaymentPreferences key={recordId||'novo'} catalogState={data} supplier={draft} registered={selected} onChange={setDraft} onRegisterTerm={onRegisterTerm?registerSupplierTerm:undefined} onChooseTerm={request.forForm==='fornecedor'||request.forForm==='ordem'?term=>onChooseTerm?.(selected?.id,term):undefined}/>
       <SupplierProductCatalog supplier={draft} catalogState={data} onChange={setDraft}/>
     </>}
     {kind==='clientes'&&<details className="ft-customer-section"><summary>Produtos e preços negociados</summary><fieldset className="ow-supplier-section">

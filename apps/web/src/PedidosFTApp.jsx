@@ -1,4 +1,4 @@
-import {registerSharedTerms,customerRegisteredTerms,supplierRegisteredTerms} from './supplier-terms-selection.mjs';
+import {registerSharedTerms,customerRegisteredTerms,supplierRegisteredTerms,supplierTermsConfirmed} from './supplier-terms-selection.mjs';
 import {paymentKey} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
 import {useCallback,useEffect,useState} from 'react';
 import OrdersWorkspace from './OrdersWorkspace.jsx';
@@ -56,7 +56,7 @@ export default function PedidosFTApp({profile,grants}){
   setData(applyAuthUser(saved));
   if(kind==='fornecedores'){
    const confirmed=saved.fornecedores?.find(f=>f.id===item.id);
-   if(!confirmed?.prazosPagamento?.some(t=>paymentKey(t)===paymentKey(item.condicaoPagamento)))throw Error('Condição não confirmada na releitura do cadastro.');
+   if(!supplierTermsConfirmed(item,confirmed))throw Error('Condições de pagamento não confirmadas na releitura do cadastro.');
    if(Array.isArray(item.expedicoes)&&(!Array.isArray(confirmed.expedicoes)||JSON.stringify([...confirmed.expedicoes].sort())!==JSON.stringify([...item.expedicoes].sort())||String(confirmed.localCarregamentoPadrao||'')!==String(item.localCarregamentoPadrao||'')))throw Error('Expedições não confirmadas na releitura do cadastro.');
   }
   return saved;

@@ -37,7 +37,7 @@ function App(){
     {...f,prazosPagamento:[...(f.prazosPagamento||[]),term]}:f)}));
  };
  return closed?<p>Cadastro salvo com sucesso</p>:
-  <Registry key={supplierId} request={{kind:'fornecedores',mode:'edit',id:supplierId}} data={data}
+  <Registry key={supplierId} request={{kind:'fornecedores',mode:'edit',id:supplierId,forForm:'fornecedor'}} data={data}
    onSave={save} onRegisterTerm={registerTerm} onChooseTerm={(_,term)=>{window.selectedTerm=term;}} onClose={()=>setClosed(true)}/>;
 }
 createRoot(document.getElementById('root')).render(<App/>);`;
@@ -60,42 +60,36 @@ for(const size of [{width:390,height:844},{width:1200,height:980}]){
  await page.addScriptTag({content:js});
  const modal=page.getByRole('dialog',{name:'Cadastro rápido de Fornecedor'});
  await modal.waitFor();
- assert.equal(await modal.getByRole('checkbox',{name:'14 dias',exact:true}).isChecked(),true);
- await modal.getByRole('combobox',{name:'Forma de pagamento',exact:true}).selectOption('BOLETO');
- // Selecionar três vencimentos é apenas um rascunho até registrar a CONDIÇÃO.
+ const preferred=modal.getByRole('combobox',{name:'Condição preferencial'});
+ assert.equal(await preferred.inputValue(),'14 dias');
+ await modal.getByRole('combobox',{name:'Forma de pagamento padrão'}).selectOption('BOLETO');
  assert.equal(await modal.getByRole('combobox',{name:'Local de carregamento padrão'}).inputValue(),'SOBRADINHO - DF');
  assert.deepEqual(await modal.getByRole('combobox',{name:'Local de carregamento padrão'}).locator('option').allTextContents(),['Selecionar no pedido','SOBRADINHO - DF']);
  await modal.getByRole('checkbox',{name:'EDEALINA - GO',exact:true}).check();
  await modal.getByRole('combobox',{name:'Local de carregamento padrão'}).selectOption('EDEALINA - GO');
- await modal.getByRole('combobox',{name:'Condições de pagamento prontas'}).selectOption('7/14/21 dias');
+ const ready=modal.getByRole('combobox',{name:'Condições de pagamento prontas'});
+ await ready.selectOption('7/14/21 dias');
  for(const day of ['7 dias','14 dias','21 dias'])assert(await modal.getByRole('checkbox',{name:day,exact:true}).isChecked());
- const register=modal.getByRole('button',{name:'REGISTRAR CONDIÇÃO 7/14/21 dias'});
- await register.waitFor();
  assert.equal(await page.evaluate(()=>window.registeredTerm),undefined);
- await register.click();
- await page.waitForFunction(()=>window.registeredTerm==='7/14/21 dias');
+ await modal.getByRole('button',{name:'REGISTRAR CONDIÇÃO 7/14/21 dias'}).click();
+ await modal.getByRole('button',{name:'Usar 7/14/21 dias no pedido'}).click();
+ assert.equal(await page.evaluate(()=>window.registeredTerm),'7/14/21 dias');
  assert.equal(await page.evaluate(()=>window.selectedTerm),'7/14/21 dias');
- assert.equal(await page.evaluate(()=>window.savedSupplier),undefined,'deve registrar condição sem salvar ficha completa do fornecedor');
- await modal.getByRole('button',{name:'Selecionar condição 7/14/21 dias'}).waitFor();
- await modal.getByRole('button',{name:'Selecionar condição 7/14/21 dias'}).click();
- const custom=modal.getByLabel('Outros prazos em dias');
+ assert.equal(await page.evaluate(()=>window.savedSupplier),undefined);
+ assert.equal(await preferred.inputValue(),'14 dias');
+ await ready.selectOption('14 dias Banco Fibra');
+ await modal.getByRole('button',{name:'Adicionar ao cadastro'}).click();
+ await preferred.selectOption('14 dias Banco Fibra');
+ const custom=modal.getByLabel('Condição personalizada em dias');
+ const addCustom=modal.getByRole('button',{name:'Adicionar condição personalizada'});
  await custom.fill('7,14,21,28');
- assert.equal(await custom.inputValue(),'7,14,21,28');
- await modal.getByRole('button',{name:'+ Adicionar prazos'}).click();
+ await addCustom.click();
  assert.equal(await custom.inputValue(),'');
- for(const day of ['7 dias','14 dias','21 dias','28 dias'])assert.equal(await modal.getByRole('checkbox',{name:day,exact:true}).isChecked(),true);
- // Uma condição composta digitada substitui a seleção anterior.
- await custom.fill('7/14/21');
- await modal.getByRole('button',{name:'+ Adicionar prazos'}).click();
- assert.equal(await modal.getByRole('checkbox',{name:'28 dias',exact:true}).isChecked(),false);
- await modal.getByRole('checkbox',{name:'28 dias',exact:true}).check();
+ assert.equal(await preferred.inputValue(),'14 dias Banco Fibra');
+ await preferred.selectOption('7/14/21/28 dias');
  await custom.fill('7,abc');
- await modal.getByRole('button',{name:'+ Adicionar prazos'}).click();
- assert.equal(await modal.getByRole('alert').count(),1);
+ await addCustom.click();
  assert.match(await modal.getByRole('alert').innerText(),/Use números separados/);
- await custom.fill('');
- await page.waitForFunction(()=>document.querySelector('.ft-supplier-due-summary')?.textContent?.includes('7/14/21/28 dias'));
- assert.match(await modal.locator('.ft-supplier-due-summary').innerText(),/7\/14\/21\/28 dias/);
  await modal.getByLabel('Pesquisar produtos para vincular').fill('OUTRO');
  assert.equal(await modal.getByRole('checkbox',{name:/CIMENTO OUTRO/}).count(),0);
  await modal.getByLabel('Pesquisar produtos para vincular').fill('CIPLAN');
@@ -110,7 +104,7 @@ for(const size of [{width:390,height:844},{width:1200,height:980}]){
  const saved=await page.evaluate(()=>window.savedSupplier);
  assert.equal(saved.condicaoPagamento,'7/14/21/28 dias');
  assert.deepEqual(saved.prazosNegociadosDias,[7,14,21,28]);
- assert.deepEqual(saved.prazosPagamento,['14 dias','7/14/21 dias','7/14/21/28 dias']);
+ assert.deepEqual(saved.prazosPagamento,['14 dias','7/14/21 dias','14 dias Banco Fibra','7/14/21/28 dias']);
  assert.equal(saved.formaPagamentoPadrao,'BOLETO');
  assert.deepEqual(saved.produtosNegociados.map(x=>x.produtoId),['p1','p2','p3']);
  assert.deepEqual(saved.produtosNegociados.map(x=>x.custoUnitario),[28.9275,30,28]);
@@ -119,6 +113,8 @@ for(const size of [{width:390,height:844},{width:1200,height:980}]){
  await page.evaluate(()=>window.openSupplier('cip'));
  await modal.waitFor();
  assert.equal(await modal.locator('.ft-supplier-linked-product').count(),3);
+ assert.equal(await preferred.inputValue(),'7/14/21/28 dias');
+ assert.deepEqual(await preferred.locator('option').allTextContents(),['Selecione uma condição',...saved.prazosPagamento]);
  assert.equal(await modal.getByRole('combobox',{name:'Local de carregamento padrão'}).inputValue(),'EDEALINA - GO');
  assert.equal(await modal.getByRole('checkbox',{name:'SOBRADINHO - DF',exact:true}).isChecked(),true);
  assert.equal(await modal.getByLabel('Custo negociado CIMENTO CIPLAN EXTRA FORTE 40 KG').inputValue(),'30');

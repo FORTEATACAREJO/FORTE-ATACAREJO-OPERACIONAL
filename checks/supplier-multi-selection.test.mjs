@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {
  supplierSelectedDueDays,parseDueDays,normalizeDueDays,formatSupplierDueDays,
- supplierWithSelectedTerms,supplierRegisteredTerms,toggleSupplierDueDay,supplierPaymentMethod,parseCustomSupplierDueDays
+ supplierWithSelectedTerms,supplierRegisteredTerms,addSupplierTerm,supplierTermsConfirmed,toggleSupplierDueDay,supplierPaymentMethod,parseCustomSupplierDueDays
 } from '../apps/web/src/supplier-terms-selection.mjs';
 import {linkSupplierProductsInBulk} from '../apps/web/src/supplier-products-bulk.mjs';
 import {supplierTerms,applyWorkflow} from '../supabase/functions/orders-workflow/domain.mjs';
@@ -118,7 +118,7 @@ test('cadastro rápido tem botão de gravar condição no servidor sem obrigar f
  const workspace=readFileSync(new URL('../apps/web/src/OrdersWorkspace.jsx',import.meta.url),'utf8');
  assert.match(terms,/REGISTRAR CONDIÇÃO/);
  assert.match(terms,/onRegisterTerm\(formatted\)/);
- assert.match(registry,/onRegisterTerm=\{term=>onRegisterTerm\?\./);
+ assert.match(registry,/onRegisterTerm\(selected\?\.id,term\)/);
  assert.match(workspace,/action:'SUPPLIER_TERM',fornecedorId,pagamento:term/);
  assert.match(terms,/Condições já cadastradas neste fornecedor/);
 });
@@ -140,4 +140,31 @@ test('ação real SUPPLIER_TERM grava 7/14/21 sem exigir frete, paletes ou custo
 test('condições legadas independentes não são somadas ao reabrir',()=>{
  assert.deepEqual(supplierSelectedDueDays({prazosPagamento:['7/14','21']}),[7,14]);
  assert.deepEqual(supplierTerms({fornecedores:[{id:'f',prazosPagamento:['7/14/21','7,14,21 dias','28 dias']}]},'f'),['7/14/21 dias','28 dias']);
+});
+
+test('grava prazos simples, compostos e Fibra em separado, com preferencial editável',()=>{
+ let draft={id:'f',formaPagamentoPadrao:'BOLETO',condicaoPagamento:'14 dias'};
+ for(const term of ['7 dias','7,14,21','7/14/21/28','14 DIAS BANCO FIBRA','56 dias']){
+  draft=addSupplierTerm(draft,term);
+ }
+ assert.equal(draft.condicaoPagamento,'14 dias');
+ const saved=supplierWithSelectedTerms({...draft,condicaoPagamento:'14 dias Banco Fibra',prazosNegociadosDias:[14]});
+ const reloaded=JSON.parse(JSON.stringify(saved));
+ assert.equal(reloaded.formaPagamentoPadrao,'BOLETO');
+ assert.deepEqual(supplierTerms({fornecedores:[reloaded]},'f'),[
+  '14 dias Banco Fibra','14 dias','7 dias','7/14/21 dias','7/14/21/28 dias','56 dias'
+ ]);
+ assert.deepEqual(supplierWithSelectedTerms(reloaded),saved);
+ assert(supplierTermsConfirmed(saved,reloaded));
+ assert(!supplierTermsConfirmed(saved,{...reloaded,condicaoPagamento:'14 dias'}));
+ assert(!supplierTermsConfirmed(saved,{...reloaded,prazosPagamento:reloaded.prazosPagamento.filter(t=>t!=='14 dias Banco Fibra')}));
+ assert(!supplierTermsConfirmed(saved,{...reloaded,prazosPagamento:reloaded.prazosPagamento.filter(t=>t!=='56 dias')}));
+ assert(!supplierTermsConfirmed(saved,{...reloaded,formaPagamentoPadrao:'PIX'}));
+});
+
+test('prazo Banco Fibra legado sobrevive à normalização da forma de pagamento',()=>{
+ const supplier=supplierWithSelectedTerms({formaPagamentoPadrao:'14 dias Fibra'});
+ assert.equal(supplier.condicaoPagamento,'14 dias Banco Fibra');
+ assert.deepEqual(supplier.prazosPagamento,['14 dias Banco Fibra']);
+ assert.equal(supplier.formaPagamentoPadrao,'');
 });
