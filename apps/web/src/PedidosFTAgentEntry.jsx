@@ -1,5 +1,4 @@
 import {lastDriverFreightRate} from '../../../supabase/functions/orders-workflow/freight-rates.mjs';
-import {supplierConfirmationChannel} from '../../../supabase/functions/orders-workflow/communications.mjs';
 import {useState} from 'react';
 import {supplierProducts,supplierTerms,supplierExpeditions} from '../../../supabase/functions/orders-workflow/domain.mjs';
 import {supplierBuyerCode} from '../../../supabase/functions/orders-workflow/supplier-buyer-codes.mjs';
@@ -48,7 +47,7 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
  const units=(data.unidades||[]).filter(u=>u.id&&u.ativo!==false&&u.cnpj);
  const supplier=suppliers.find(s=>s.id===form.supplier),unit=units.find(u=>u.id===form.unit);
  const code=supplierBuyerCode(supplier,unit);
- const channel=supplierConfirmationChannel(supplier)||(supplier?.emailPedidos||supplier?.email?'EMAIL':'WHATSAPP');
+ const channel='EMAIL';
  const title=manual?'Pedido manual ao fornecedor':'Agente Master — pedido ao fornecedor';
  const ciplan=isCiplan(supplier),freight=ciplan?'CIF':supplierFreightMode(supplier);
  const products=supplier?supplierProducts(data,supplier.id):[];

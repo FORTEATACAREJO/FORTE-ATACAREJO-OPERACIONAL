@@ -1,6 +1,6 @@
 // Envio de pedidos pelo e-mail corporativo existente na Hostinger.
 // Nunca expor o token no cliente nem repetir automaticamente envios com resultado incerto.
-export const HOSTINGER_ORDER_SENDER='contato@forteatacarejo.com.br';
+export const HOSTINGER_ORDER_SENDER='pedidos@forteatacarejo.com.br';
 const api='https://api.mail.hostinger.com/api/v1';
 const requestHeaders=token=>({Authorization:'Bearer '+token,'Content-Type':'application/json'});
 const deadline=ms=>AbortSignal.timeout(ms);
@@ -11,7 +11,7 @@ export async function hostingerMailbox(token,{fetcher=fetch}={}){
  if(!res.ok)throw Error(res.status===401||res.status===403?'A credencial da Hostinger requer nova autorização.':'Não foi possível conferir a caixa da Hostinger (HTTP '+res.status+').');
  const result=await res.json();
  const selected=result?.data?.mailboxes?.find(row=>String(row.address||'').toLowerCase()===HOSTINGER_ORDER_SENDER);
- if(!selected?.resourceId)throw Error('A conta autorizada não possui a caixa de e-mail contato@forteatacarejo.com.br.');
+ if(!selected?.resourceId)throw Error('A conta autorizada não possui a caixa de e-mail pedidos@forteatacarejo.com.br.');
  return {mailboxResourceId:selected.resourceId,address:HOSTINGER_ORDER_SENDER};
 }
 
@@ -22,6 +22,8 @@ function encodeBase64(bytes){
  return btoa(blocks.join(''));
 }
 
+const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+
 export function supplierEmailPayload(job,pdf){
  const to=String(job?.to||'').trim().toLowerCase();
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))throw Error('E-mail do fornecedor inválido.');
@@ -30,8 +32,9 @@ export function supplierEmailPayload(job,pdf){
  return {
   displayName:'Forte Atacarejo',
   to:[to],
-  subject:'Pedido '+String(job.reference).replace(/[\r\n]/g,' ').slice(0,130),
-  text:String(job.message||''),
+  subject:String(job.subject||'Pedido '+job.reference).replace(/[\r\n]/g,' ').slice(0,150),
+  text:String(job.message||'')+(job.confirmationUrl?'\n\nConfirmar número do pedido: '+job.confirmationUrl:''),
+  ...(job.confirmationUrl?{html:'<p>'+escapeHtml(job.message)+'</p><p><a style="display:inline-block;padding:12px 20px;background:#126043;color:#fff;text-decoration:none" href="'+escapeHtml(job.confirmationUrl)+'">Confirmar número do pedido</a></p>'}:{}),
   attachments:[{filename:filename+'.pdf',content:encodeBase64(pdf),contentType:'application/pdf'}]
  };
 }

@@ -2,7 +2,6 @@ import {ordersForUnit} from './orders-unit-scope.mjs';
 import {GESTAO_ICON,PURCHASES_TITLE} from './gestao-brand.js';
 import FtActionIcon from './FtActionIcon.jsx';
 import PedidosFTAgentEntry from './PedidosFTAgentEntry.jsx';
-import {supplierConfirmationChannel,phone} from '../../../supabase/functions/orders-workflow/communications.mjs';
 import {lastDriverFreightRate} from '../../../supabase/functions/orders-workflow/freight-rates.mjs';
 import {documentStatus,supplierInvoiceReady} from '../../../supabase/functions/orders-workflow/domain.mjs';
 import {paymentScheduleText} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
@@ -68,8 +67,8 @@ function Panel({title,children,aside,part=false,id,showTitle=true}){return <sect
 function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,onUnlink,supplier,order,onRefreshConfirmation}){
  const [number,setNumber]=useState('');
  const [evidence,setEvidence]=useState('');
- const channel=supplierConfirmationChannel(supplier),channelLabel=channel==='EMAIL'?'E-mail':channel==='WHATSAPP'?'WhatsApp':'Não definido';
- const contact=channel==='EMAIL'?String(supplier?.emailPedidos||supplier?.email||'').trim():channel==='WHATSAPP'?phone(supplier?.whatsapp||supplier?.telefone):'';
+ const channel='EMAIL',channelLabel='E-mail';
+ const contact=String(supplier?.emailPedidos||supplier?.email||'').trim();
  const [searching,setSearching]=useState(false),[matches,setMatches]=useState(null),[searchError,setSearchError]=useState(''),[linked,setLinked]=useState(false);
  const automaticAttempt=useRef(false),confirmationLock=useRef(false);
  async function search(){if(confirmationLock.current)return;confirmationLock.current=true;setSearching(true);setMatches(null);setSearchError('');setLinked(false);try{const result=await onSearch();const candidates=result.candidates||[];if(candidates.length===1){await onLink(candidates[0].messageId);setLinked(true);}else setMatches(candidates);}catch(e){setSearchError(e.message||'Não foi possível pesquisar no Gmail.');}finally{confirmationLock.current=false;setSearching(false);}}
@@ -89,8 +88,6 @@ function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onLink,on
  }}>
   <Field label="Canal de confirmação" value={channelLabel}/>
   <Field label="Contato cadastrado" value={contact||'Não cadastrado'}/>
-  {channel==='WHATSAPP'&&<p className="ft-hint">Aguardando resposta do fornecedor pelo WhatsApp. O número será vinculado quando a mensagem identificar esta OS ou responder ao pedido original.</p>}
-  {channel==='WHATSAPP'&&onRefreshConfirmation&&<button type="button" className="ft-outline" disabled={busy||searching} onClick={async()=>{setSearching(true);setSearchError('');try{await onRefreshConfirmation();}catch(e){setSearchError(e.message);}finally{setSearching(false);}}}>Atualizar retorno do WhatsApp</button>}
   {channel!=='EMAIL'&&searchError&&<p role="alert">{searchError}</p>}
   {channel==='EMAIL'&&onSearch&&onLink&&<div className="ow-actions">
    <p className="ft-hint">A CIPLAN envia a confirmação automaticamente. A busca verifica os e-mails recebidos e compara produtos e quantidades da compra, mesmo sem nossa OS no e-mail.</p>
@@ -199,7 +196,7 @@ function DriverChange({carga,options=[],onSave,onAdjustPallets,busy}){
  </div>}</div>;
 }
 
-export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onCancelPurchase,onPurgeTestOrder,onPurgeTestOrders,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onCancelPurchase,onNotifySupplierCancellation,onPurgeTestOrder,onPurgeTestOrders,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>ordersForUnit(data.cargas,unitFilter).filter(x=>x?.id).reverse(),[data.cargas,unitFilter]);
  const [selection,setSelection]=useState(initialCargaId);
  const [actionPanel,setActionPanel]=useState(null);
@@ -305,7 +302,7 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
    <div className="ft-load-actions" role="group" aria-label="Ações da carga">
     <button type="button" className="ft-outline ft-action-edit" disabled={busy||!order?.id||!onGo||!!c.finalizadaEm||c.status==='CANCELADA'||order.status==='CANCELADO'} onClick={()=>go('fornecedor',1)}>✎ Editar compra</button>
     <button type="button" className="ft-outline ft-action-edit" disabled={busy||!onGo||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={()=>go('ordem',2)}>✎ Editar carregamento</button>
-    {c.cancelamento&&<p>Motivo do cancelamento: {c.cancelamento.motivo}</p>}{onCancelPurchase&&order&&<button type="button" className="ft-outline ft-action-cancel" disabled={busy||order.status==='CANCELADO'||c.status==='CANCELADA'} onClick={()=>onCancelPurchase(order)}>Cancelar pedido</button>}
+    {c.cancelamento&&<p>Motivo do cancelamento: {c.cancelamento.motivo}</p>}{order?.status==='CANCELADO'&&onNotifySupplierCancellation&&<button type="button" disabled={busy} onClick={()=>onNotifySupplierCancellation(order)}>Avisar cancelamento por e-mail</button>}{onCancelPurchase&&order&&<button type="button" className="ft-outline ft-action-cancel" disabled={busy||order.status==='CANCELADO'||c.status==='CANCELADA'} onClick={()=>onCancelPurchase(order)}>Cancelar pedido</button>}
     {onPurgeTestOrder&&<button type="button" className="ft-outline ft-action-delete" disabled={busy} aria-expanded={actionPanel==='excluir'} onClick={()=>setActionPanel(v=>v==='excluir'?null:'excluir')}>Excluir OS de teste</button>}
    </div>
    {actionPanel==='excluir'&&<TestOrderPurge key={c.id} load={c} os={order?.numero||c.numeroOS||'OS não vinculada'} onPurge={onPurgeTestOrder} busy={busy} initiallyOpen/>}
@@ -337,6 +334,7 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
    {String(pallets.rule).startsWith('Solicitar')&&<Pill tone={pallets.evidence?'good':pallets.needsRelease?'warn':'neutral'}>{pallets.evidence?'LIBERADO PELO FORNECEDOR':pallets.returnRecord?.status==='RECUSADO'?'RETORNO RECUSADO':pallets.returnRecord?.status==='PARCIAL'?'LIBERAÇÃO PARCIAL':pallets.needsRelease?'AGUARDANDO LIBERAÇÃO':'LIBERAÇÃO MANUAL DISPENSADA'}</Pill>}
    {pallets.needsRelease&&onReleasePallets&&<button type="button" className="ft-outline" disabled={busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={()=>onReleasePallets(c.id)}>Registrar liberação do fornecedor</button>}
    {pallets.returnRecord&&<small>Retorno: {pallets.returnRecord.channel} · {pallets.returnRecord.quantity} paletes · {new Date(pallets.returnRecord.at).toLocaleString('pt-BR')}</small>}
+   {d.returns.filter(r=>r.channel==='EMAIL').length>0&&<details><summary>Retornos por e-mail desta OS</summary>{d.returns.filter(r=>r.channel==='EMAIL').map(r=><article key={r.providerId}><b>{r.subject||'Confirmação'} · {r.state}</b><p>{r.analysis?.summary||r.text}</p>{r.analysis?.number&&<small>Número identificado para conferência: {r.analysis.number}</small>}</article>)}</details>}
    {needsPalletAttention&&!pallets.needsRelease&&<p className="ft-warning" role="status">Revise a preferência de paletes no cadastro do fornecedor e confira esta carga.</p>}
    </div>
   </Panel>
