@@ -10,6 +10,13 @@ begin
   if not exists (select 1 from public.gmail_hub_config where id and empresa_id is not null) then
     return;
   end if;
+  if not exists (
+    select 1 from private.integration_credentials
+    where provider = 'other' and reference = 'hostinger_pedidos' and not archived
+      and (expires_at is null or expires_at > now())
+  ) then
+    return;
+  end if;
   select decrypted_secret into worker_token
   from vault.decrypted_secrets
   where name = 'gmail_hub_worker_token';

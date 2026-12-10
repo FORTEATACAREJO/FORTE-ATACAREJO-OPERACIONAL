@@ -51,6 +51,11 @@ async function driverPDFDetails(db:any,empresa:string,state:any,c:any){
  return {order,freightPayment:{mode,amount,pix}};
 }
 function supplierPDF(j:any){return new Uint8Array(purchaseDocument(jsPDF,j.order,j.audience==='MOTORISTA',{freightPayment:j.driverFreightPayment}).output('arraybuffer'));}
+async function supplierMailboxToken(db:any){
+ const {data,error}=await db.rpc('integration_vault_read',{p_provider:'other',p_reference:'hostinger_pedidos'});
+ if(error)throw Error('Não foi possível consultar a autorização da caixa de pedidos.');
+ return data||env('FORTE_ATENDE_HOSTINGER_MAIL_TOKEN');
+}
 async function supplierMailSession(db:any){
  const {data:config}=await db.from('gmail_hub_config').select('empresa_id').eq('id',true).maybeSingle();
  const {data:secrets}=await db.rpc('gmail_hub_secrets_read');
@@ -71,7 +76,7 @@ async function sendJob(j:any,business?:any,template?:string){
   const stored=await db.storage.from('forte-vendas-dossies').upload(path,bytes,{contentType:'application/pdf',upsert:true});
   if(stored.error)throw Error('Falha ao arquivar PDF antes do envio.');
   const confirmationUrl=j.supplierPurpose==='CANCELAMENTO'?'':'https://forte-vendas.onrender.com/confirmar-pedido.html#t='+await makeConfirmationToken(j,session.secret);
-  return await sendSupplierEmailHostinger(env('FORTE_ATENDE_HOSTINGER_MAIL_TOKEN'),{...j,confirmationUrl},bytes);
+  return await sendSupplierEmailHostinger(await supplierMailboxToken(db),{...j,confirmationUrl},bytes);
  }
  if(j.canal==='EMAIL'){
   const key=env('RESEND_API_KEY'),from=env('ORDERS_EMAIL_FROM');if(!key||!from)throw new Error('E-MAIL DE ENVIO NÃO CONFIGURADO');
@@ -89,7 +94,7 @@ async function channelStatus(supplierOnly=false){
    // Leitura de saúde; não envia e-mail, WhatsApp ou pedido a terceiros.
    const email:any={ready:false,address:HOSTINGER_ORDER_SENDER,detail:'Hostinger não configurada'};
    try{
-    await hostingerMailbox(env('FORTE_ATENDE_HOSTINGER_MAIL_TOKEN'));
+    await hostingerMailbox(await supplierMailboxToken(admin()));
     email.ready=true;email.detail='Caixa corporativa autorizada na Hostinger';
    }catch(e){email.detail=e instanceof Error?e.message:'Não foi possível conferir a Hostinger';}
    if(supplierOnly)return {email,checkedAt:new Date().toISOString(),sent:false};
@@ -135,7 +140,7 @@ Deno.serve(async req=>{
    if(req.method!=='POST')return Response.json({error:'Método inválido'},{status:405});
    const db=admin(),session=await supplierMailSession(db);
    if(!await constantTimeTokenMatch(req.headers.get('x-forte-worker')||'',session.secret))return Response.json({error:'Não autorizado'},{status:403});
-   return Response.json(await pollSupplierMailbox({db,token:env('FORTE_ATENDE_HOSTINGER_MAIL_TOKEN'),company:session.company,rowFor,persist,aiKey:env('OPENAI_API_KEY'),aiModel:env('SUPPLIER_EMAIL_AI_MODEL')||undefined}));
+   return Response.json(await pollSupplierMailbox({db,token:await supplierMailboxToken(db),company:session.company,rowFor,persist,aiKey:env('OPENAI_API_KEY'),aiModel:env('SUPPLIER_EMAIL_AI_MODEL')||undefined}));
   }
   // Acesso servidor-servidor com segredo do worker existente; sem sessão do usuário.
   if(new URL(req.url).pathname.endsWith('/internal-channel-status')){
@@ -301,7 +306,7 @@ Deno.serve(async req=>{
    if(j.audience==='FORNECEDOR'&&j.supplierPurpose!=='CANCELAMENTO'){try{supplierDispatchCapacity(row.estado,j,await supplierDispatchVehicle(db,p.empresa_id,row.estado,j));}catch(e){j.state='BLOCKED';j.reason='CAPACIDADE: '+e.message;await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}}
    let driverPDF;
    if(j.audience==='MOTORISTA'){try{const c=driverDispatchCheck(row.estado,j);await verifyDriverVehicleLink(db,p.empresa_id,c);driverPDF=await driverPDFDetails(db,p.empresa_id,row.estado,c);}catch(e){j.state='BLOCKED';j.reason=e.message;await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}}
-   const permittedTenant=j.canal==='EMAIL'&&j.audience==='FORNECEDOR'?p.empresa_id===gmailTenant.data?.empresa_id:(p.empresa_id===env('WHATSAPP_TENANT_ID')||p.empresa_id===gmailTenant.data?.empresa_id);const configured=permittedTenant&&(j.canal==='EMAIL'?j.audience==='FORNECEDOR'?Boolean(env('FORTE_ATENDE_HOSTINGER_MAIL_TOKEN')):env('RESEND_API_KEY')&&env('ORDERS_EMAIL_FROM'):(await getBusiness()).token&&(await getBusiness()).phone);if(!configured){j.state='BLOCKED';j.reason='INTEGRAÇÃO NÃO CONFIGURADA';await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}
+   const permittedTenant=j.canal==='EMAIL'&&j.audience==='FORNECEDOR'?p.empresa_id===gmailTenant.data?.empresa_id:(p.empresa_id===env('WHATSAPP_TENANT_ID')||p.empresa_id===gmailTenant.data?.empresa_id);const configured=permittedTenant&&(j.canal==='EMAIL'?j.audience==='FORNECEDOR'?Boolean(await supplierMailboxToken(db)):env('RESEND_API_KEY')&&env('ORDERS_EMAIL_FROM'):(await getBusiness()).token&&(await getBusiness()).phone);if(!configured){j.state='BLOCKED';j.reason='INTEGRAÇÃO NÃO CONFIGURADA';await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}
    let template;if(j.canal==='WHATSAPP'&&['FORNECEDOR','MOTORISTA'].includes(j.audience)){try{template=await requireDocumentTemplate(await getBusiness(),j.kind,env);}catch(e){j.state='BLOCKED';j.reason=e.message;await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}}
    j.state='SENDING';j.attemptAt=new Date().toISOString();await persist(db,p.empresa_id,row);let providerId='',failure='',uncertain=false;try{providerId=await sendJob(driverPDF?{...j,order:driverPDF.order,driverFreightPayment:driverPDF.freightPayment}:j,business,template);}catch(e){failure=e.message;uncertain=e.uncertain===true||j.canal==='EMAIL';}
    // Claim before contacting the provider; a timeout or interrupted invocation is never retried automatically.

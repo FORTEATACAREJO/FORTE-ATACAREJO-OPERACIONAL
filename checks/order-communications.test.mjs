@@ -21,6 +21,7 @@ test('supplier dispatch requires the approved version and only queues corporate 
  assert.equal(s.comunicacoes.length,1);
  s.comunicacoes[0].state='SENT';
  s=run(s,{action:'SUPPLIER_SEND',id,canal:'EMAIL',reenviar:true});
+ s=run(s,{action:'SUPPLIER_SEND',id,canal:'EMAIL',reenviar:true});
  assert.deepEqual(s.comunicacoes.map(j=>j.state),['SENT','QUEUED']);
  assert(s.comunicacoes.every(j=>j.canal==='EMAIL'));
  assert.equal(s.cargas.length,1);

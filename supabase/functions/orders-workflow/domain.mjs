@@ -333,8 +333,9 @@ export function applyWorkflow(original,b,p,{id,at}){
   if(prior.some(j=>j.state==='SENDING'))fail('Há um envio em andamento. Aguarde sua conclusão.');
   const baseJob=prior.find(j=>j.id===originalKey);
   const resend=b.reenviar===true&&baseJob&&['SENT','DELIVERED','READ','UNCERTAIN','FAILED'].includes(baseJob.state);
-  const jobKey=resend?originalKey+':'+id:originalKey;
-  if(!baseJob||resend){
+  const inQueue=prior.find(j=>j.id.startsWith(originalKey+':')&&['QUEUED','BLOCKED'].includes(j.state));
+  const jobKey=inQueue?.id||(resend?originalKey+':'+id:originalKey);
+  if((!baseJob||resend)&&!inQueue){
    const kind=resend?'REENVIO':o.revisao>0&&prior.length?'CORREÇÃO':'PEDIDO';
    const transport=o.modalidadeFrete==='CIF'?'':'. Motorista: '+(o.motorista||'A definir')+'. Placas: '+((o.placas||[]).join(' / ')||'A definir');
    s.comunicacoes.push({id:jobKey,key:jobKey,kind:'FORNECEDOR',audience:'FORNECEDOR',canal:'EMAIL',to,compraFornecedorId:o.id,cargaId:o.cargaId,unidadeId:o.unidadeId,unidade:o.unidade,reference:o.numero,snapshot:purchaseSnapshot(o),order:structuredClone(o),subject:kind+' '+o.numero+' — '+o.unidade,message:'Forte Atacarejo — '+kind+' '+o.numero+' · '+o.unidade+'. '+itemsText(o.itens)+'. Expedição: '+o.origem+transport+'. Pagamento: '+o.pagamento+'. Confira o PDF e confirme o número oficial pelo botão do e-mail ou em resposta com a nossa OS.',state:'QUEUED',createdAt:at});
