@@ -1,7 +1,7 @@
 // FORTE-OP: single in-app navigation with permission-filtered entry points.
-export function workspaceNavigation(canGroup,canScreen,unread=0){
+export function workspaceNavigation(canGroup,canScreen){
  const item=(id,label,description,icon,screens=[],groups=[])=>({id,label,description,icon,screens,groups});
- const main=[item('home','Início','Painel único FORTE-OP','home',['home'])];
+ const main=[item('home','Início','Painel Forte Gestão','home',['home'])];
  if(canScreen('painelUnicoVendas'))main.push(item('painelUnicoVendas','Vendas','Pedidos, documentos e histórico','file',['painelUnicoVendas']));
  if(canScreen('externas'))main.push(item('externas','Vendas externas','Pedidos e representantes sem sair do aplicativo','users',['externas']));
  if(canScreen('clientes'))main.push(item('clientes','Carga direta','Vendas e entregas diretas','truck',['clientes','diretas']));
@@ -21,10 +21,9 @@ export function workspaceNavigation(canGroup,canScreen,unread=0){
  ['fornecedores','Fornecedores','Cadastros e condições comerciais','box'],
  ['cadastros','Cadastros e usuários','Clientes, produtos e acessos','users'],
  ['relatorios','Relatórios','Consulta e desempenho','file'],
- ['integracoes','Integrações','WhatsApp, Gmail, bancos e cartões','grid']
+ ['integracoes','Integrações','Conexões e importações','grid']
  ];
  const more=tools.filter(([g])=>canGroup(g)&&g!=='financeiro'&&!(g==='cobrancas'&&canGroup('financeiro'))).map(([g,label,description,icon])=>item('group:'+g,label,description,icon,[],g==='financeiro'?['financeiro','cobrancas']:[g]));
- if(canScreen('whatsapp'))more.unshift(item('whatsapp','WhatsApp — Central'+(unread?' ('+unread+')':''),'Conversas, respostas e anexos','users',['whatsapp']));
  return{main,more};
 }
 export function workspaceItemActive(item,screen,group){
