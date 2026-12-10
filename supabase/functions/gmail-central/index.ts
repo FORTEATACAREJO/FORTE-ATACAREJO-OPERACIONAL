@@ -1,7 +1,4 @@
 import {classifyPalletDocument} from './pallets.mjs';
-import {supplierDispatchCapacity,supplierDispatchVehicle} from '../orders-workflow/capacity.mjs';
-import {jsPDF} from 'npm:jspdf@4.2.1';
-import {orderMime} from './mime.mjs';
 import {createClient} from 'npm:@supabase/supabase-js@2.57.4';
 import {createRemoteJWKSet,jwtVerify} from 'npm:jose@5.9.6';
 import {XMLParser,XMLValidator} from 'npm:fast-xml-parser@5.11.2';
@@ -12,7 +9,6 @@ import {parseCiplan,safeCandidates} from './supplier-confirmation.mjs';
 import {applyWorkflow,supplierProducts} from '../orders-workflow/domain.mjs';
 import {buyerAllowedForSupplier} from '../orders-workflow/votorantim-buyer.mjs';
 import {discoverSupplierInvoice,supplierInvoiceReferences,loadSupplierInvoiceSources} from './supplier-invoice-preview.mjs';
-import {supplierConfirmationChannel} from '../orders-workflow/communications.mjs';
 import {applyPalletReturn,palletDecision} from '../orders-workflow/pallet-return.mjs';
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
 const env=(s:string)=>Deno.env.get(s)||'',url=env('SUPABASE_URL'),callback=url+'/functions/v1/gmail-central/callback',pushURL=url+'/functions/v1/gmail-central/push';
@@ -107,19 +103,6 @@ async function worker(target?:{empresa:string,queries:string[]}){const owner=cry
  if(c.topic&&(!c.watch_updated_at||Date.parse(c.watch_updated_at)<Date.now()-24*3600000||!c.watch_expires||Date.parse(c.watch_expires)<Date.now()+24*3600000)){try{const w=await api(t,'/watch',{topicName:c.topic,labelIds:['INBOX'],labelFilterBehavior:'INCLUDE'});await workerPatch({watch_expires:new Date(Number(w.expiration)).toISOString(),watch_updated_at:new Date().toISOString(),error:null});}catch{notificationError='NOTIFICACOES_GOOGLE_PENDENTES';}}
  await workerPatch({last_sync:new Date().toISOString(),status:'SERVIDOR_CONECTADO',error:notificationError});return {imported};
  }catch(e){await workerPatch({status:'ERRO',error:e.message});throw e;}finally{ok(await db.from('gmail_hub_config').update({lease_until:null,lease_owner:null}).eq('id',true).eq('lease_owner',owner));}}
-function supplierPDF(j:any){const d=new jsPDF();let y=20;const line=(s:string)=>{const lines=d.splitTextToSize(s,180);for(const t of lines){if(y>275){d.addPage();y=20;}d.text(t,15,y);y+=6;}};d.setFillColor(22,42,58);d.rect(0,0,210,34,'F');d.setTextColor(255);d.setFontSize(14);d.text('FORTE ATACAREJO',15,14);d.setFontSize(10);d.text('PEDIDO '+j.reference,15,24);d.setFillColor(228,111,30);d.rect(0,34,210,2,'F');d.setTextColor(22,42,58);y=45;d.setFontSize(10);const o=j.order;line('Fornecedor: '+o.fornecedor+' • Unidade: '+o.unidade);line('Código cliente Forte no fornecedor: '+(o.codigoFornecedor||o.fornecedorSnapshot?.codigoCliente||o.fornecedorSnapshot?.codigoForte||'Não informado'));line('Origem: '+o.origem+' • Destino: '+o.destino);line('Motorista: '+(o.motorista||'A definir')+' • '+o.placas.join(' / '));line('Tipo de compra: '+(o.modalidadeCompra||'PADRAO'));for(const [k,label] of [['cpf','CPF'],['cnhNumero','CNH'],['rntrc','RNTRC'],['proprietario','Proprietário']])if(o.motoristaSnapshot?.[k])line(label+': '+o.motoristaSnapshot[k]);line('Pagamento: '+o.pagamento+' • '+o.modalidadeFrete+' • '+o.regraPallets+' • '+o.palletQuantidade);for(const i of o.itens)line(i.qtd+' • '+i.produto+' • Unitário R$ '+Number(i.custoUnitario).toFixed(2)+' • Total R$ '+Number(i.total).toFixed(2));line('Peso: '+Number(o.pesoKg/1000).toLocaleString('pt-BR')+' t • Total da compra R$ '+o.itens.reduce((a:any,i:any)=>a+Number(i.total),0).toFixed(2));line('Referência interna: '+o.id);line('Contato: (34) 99920-9335');return new Uint8Array(d.output('arraybuffer'));}
-async function sendOrder(id:string){
- const c=await config();if(!c?.refresh_secret_id)throw Error('AUTORIZACAO_SERVIDOR_PENDENTE');
- const row=ok(await db.from('fc_app_state').select('estado').eq('empresa_id',c.empresa_id).single()),j=(row.estado.comunicacoes||[]).find((j:any)=>j.id===id);
- if(!j||j.canal!=='EMAIL'||j.audience!=='FORNECEDOR'||j.state!=='SENDING')throw Error('PEDIDO_NAO_AUTORIZADO_PARA_ENVIO');
- const old=ok(await db.from('gmail_hub_outbox').select('*').eq('job_id',id).maybeSingle());if(old?.status==='SENT')return {id:old.message_id,threadId:old.thread_id};if(old)throw Error('ENVIO_ANTERIOR_NAO_CONFIRMADO');
- supplierDispatchCapacity(row.estado,j,await supplierDispatchVehicle(db,c.empresa_id,row.estado,j));
- const t=await token(c),p=await api(t,'/profile');if(p.emailAddress.toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
- const bytes=supplierPDF(j),raw=orderMime(j,btoa(Array.from(bytes).map(n=>String.fromCharCode(n)).join('')));
- ok(await db.from('gmail_hub_outbox').insert({job_id:id,empresa_id:c.empresa_id,status:'SENDING'}));
- try{const sent=await api(t,'/messages/send',{raw});if(!sent.id)throw Error('GOOGLE_ENVIO_NAO_CONFIRMADO');ok(await db.from('gmail_hub_outbox').update({status:'SENT',message_id:sent.id,thread_id:sent.threadId,updated_at:new Date().toISOString()}).eq('job_id',id));return sent;
- }catch(e){await db.from('gmail_hub_outbox').update({status:'UNCERTAIN',error:e.message,updated_at:new Date().toISOString()}).eq('job_id',id);throw e;}
-}
 Deno.serve(async req=>{
  const u=new URL(req.url),origin=req.headers.get('origin')||'',source=origins[origin],headers={'Access-Control-Allow-Origin':source?origin:'null','Access-Control-Allow-Headers':'authorization,apikey,content-type,x-client-info','Access-Control-Allow-Methods':'POST,OPTIONS','Cache-Control':'no-store',Vary:'Origin'},reply=(x:any,s=200)=>Response.json(x,{status:s,headers});
  if(req.method==='OPTIONS')return new Response(null,{status:source?204:403,headers});
@@ -144,7 +127,7 @@ Deno.serve(async req=>{
   ok(await db.from('gmail_hub_events').upsert({email:CENTRAL_EMAIL,history_id:data.historyId},{onConflict:'email,history_id',ignoreDuplicates:true}));await patch({last_push:new Date().toISOString()});EdgeRuntime.waitUntil(worker().catch(()=>{}));return reply({accepted:true});
  }
  if(req.method!=='POST')return reply({error:'Método inválido'},405);const body=await req.json();
- if(body.action==='SEND_ORDER'){const s=await secrets();if(!s.worker_token||req.headers.get('x-forte-worker')!==s.worker_token)return reply({error:'Não autorizado'},401);return reply(await sendOrder(String(body.id||'')));}
+
  if(body.action==='TICK'){const s=await secrets();if(!s.worker_token||req.headers.get('x-forte-worker')!==s.worker_token)return reply({error:'Não autorizado'},401);return reply(await worker());}
  if(!source)return reply({error:'Origem não permitida'},403);const auth=req.headers.get('authorization')||'';let actor,empresa,actorProfile;
  if(source.app==='vendas'||source.app==='financeiro'){const client=createClient(url,env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:auth}}});const user=await client.auth.getUser();if(user.error||!user.data.user)return reply({error:'Entre no sistema'},401);const p=ok(await client.from('fc_perfis').select('*').eq('user_id',user.data.user.id).single());if(!p?.ativo||p.trocar_senha||p.status_aprovacao!=='APROVADO'||!(['MASTER','ADMINISTRADOR'].includes(p.perfil)||(source.app==='financeiro'&&(p.permissoes?.financeiro===true||p.permissoes?.FINANCEIRO===true))))return reply({error:'Acesso administrativo necessário'},403);const grant=ok(await db.rpc('access_module_context',{p_user:user.data.user.id,p_app:source.app}));if(!grant.allowed||!grant.isAdmin)return reply({error:'Aprovação administrativa neste módulo é necessária'},403);actor=user.data.user.id;empresa=p.empresa_id;actorProfile={...p,user_id:actor,perfil:grant.role||p.perfil};
@@ -163,7 +146,6 @@ Deno.serve(async req=>{
   const order=(row.estado.comprasFornecedor||[]).find((o:any)=>o.id===body.orderId);
   const load=(row.estado.cargas||[]).find((l:any)=>l.id===order?.cargaId||l.compraFornecedorId===order?.id);
   if(!order||!load||order.numeroPedidoFornecedor||load.numeroPedidoFornecedor||load.finalizadaEm||/CANCELAD|EXCLUID|FINALIZAD/i.test(String(order.status))||load.status==='CANCELADA')throw Error('OS indisponível ou já confirmada. Atualize a tela.');
-  if(supplierConfirmationChannel((row.estado.fornecedores||[]).find((f:any)=>f.id===order.fornecedorId))==='WHATSAPP')throw Error('Este fornecedor utiliza WhatsApp para confirmações.');
   if(order.fornecedorId!=='f-ciplan')throw Error('O formato de confirmação deste fornecedor ainda não está homologado. Utilize o registro manual.');
   const created=Date.parse(order.criadaEm);if(!Number.isFinite(created))throw Error('A OS não possui data de criação válida.');
   const t=await token(c),profile=await api(t,'/profile');if(String(profile.emailAddress).toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');

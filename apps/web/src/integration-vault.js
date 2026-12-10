@@ -45,6 +45,7 @@ export async function renderIntegrationVault({client, host, app, onClose}) {
   <p class="vault-notice">Guarde tokens, chaves e senhas de serviços. Os valores ficam criptografados no servidor e não são exibidos após salvar. Este cofre pertence a este sistema. Credenciais já configuradas nas integrações continuam nos seus cofres atuais. Guardar aqui não ativa nem altera uma conexão automaticamente.</p>
   <p data-vault-status role="status" aria-live="polite">Conferindo acesso…</p><div data-vault-body hidden>
   <div data-vault-supplier hidden class="vault-notice"><h3>Portais dos fornecedores — Caldas Novas/GO</h3><p>Escolha o fornecedor e informe somente a senha. A conexão ao portal será homologada separadamente.</p><div data-vault-supplier-list></div><div class="vault-actions"><button type="button" data-vault-new>OUTRA CREDENCIAL</button></div></div>
+  <button type="button" data-vault-pedidos hidden>CONFIGURAR E-MAIL DE PEDIDOS</button>
   <h3 data-vault-title>Adicionar credencial</h3><form data-vault-form autocomplete="off">
   <label>Integração<select name="provider">${Object.entries(providers).map(([key,label])=>`<option value="${key}">${label}</option>`).join('')}</select></label>
   <label>Referência da credencial<input name="reference" required pattern="[a-z0-9][a-z0-9_-]{1,63}" minlength="2" maxlength="64" placeholder="Ex.: token_producao" autocapitalize="none" spellcheck="false"></label>
@@ -72,6 +73,17 @@ export async function renderIntegrationVault({client, host, app, onClose}) {
     host.querySelector('[data-vault-title]').textContent = 'Configurar ' + preset.name + ' — informe a senha';
     form.elements.secret.focus();
   };
+  const mailButton=host.querySelector('[data-vault-pedidos]');
+  mailButton.onclick=()=>{
+    clear();
+    form.elements.provider.value='other';
+    form.elements.reference.value='hostinger_pedidos';
+    form.elements.label.value='E-mail de fornecedores — pedidos@forteatacarejo.com.br';
+    form.elements.provider.disabled=true;
+    form.elements.reference.disabled=true;
+    host.querySelector('[data-vault-title]').textContent='Token da Hostinger para pedidos@forteatacarejo.com.br';
+    form.elements.secret.focus();
+  };
   host.querySelector('[data-vault-new]').onclick = clear;
   const close = () => { closed = true; form.elements.secret.value = ''; host.innerHTML = ''; onClose?.(); };
   host.querySelector('[data-vault-close]').onclick = close;
@@ -83,6 +95,7 @@ export async function renderIntegrationVault({client, host, app, onClose}) {
     entries = result.entries || [];
     body.hidden = false;
     supplierPanel.hidden = !isOperational;
+    mailButton.hidden = !isOperational || entries.some(e=>e.provider==='other'&&e.reference==='hostinger_pedidos');
     if (isOperational) {
       host.querySelector('[data-vault-supplier-list]').innerHTML = supplierPresets.map((preset,i) => {
         const entry = entries.find(e => e.provider === 'other' && e.reference === preset.reference);
@@ -122,6 +135,7 @@ export async function renderIntegrationVault({client, host, app, onClose}) {
     event.preventDefault();
     return run(async()=>{
       const value = form.elements.secret.value;
+      const supplierMail = form.elements.provider.value==='other' && form.elements.reference.value==='hostinger_pedidos';
       try {
         await vaultCall(client, 'SAVE', {
           provider:form.elements.provider.value, reference:form.elements.reference.value,
@@ -130,7 +144,7 @@ export async function renderIntegrationVault({client, host, app, onClose}) {
         });
         if (closed) return '';
         clear();
-        await refresh(); return 'Credencial salva e protegida no cofre. A conexão com o serviço não foi alterada.';
+        await refresh(); return supplierMail ? 'Token salvo. Confira a caixa em Compras → Conferir e-mail de pedidos.' : 'Credencial salva e protegida no cofre. A conexão com o serviço não foi alterada.';
       } finally { form.elements.secret.value = ''; }
     });
   };

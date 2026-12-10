@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Confirmar pedido | Forte Atacarejo</title>
+  <style>
+    body { margin: 0; background: #f5f8f6; color: #153c33; font: 1rem system-ui, sans-serif; }
+    main { box-sizing: border-box; max-width: 32rem; margin: 6vh auto; padding: 1.75rem; background: #fff; border: 1px solid #d1e0d8; border-radius: 16px; }
+    h1 { font-size: 1.5rem; }
+    label, input, button { display: block; }
+    input, button { box-sizing: border-box; width: 100%; font: inherit; border-radius: 8px; padding: .8rem; margin-top: .5rem; }
+    input { border: 1px solid #5d746e; }
+    button { margin-top: 1rem; border: 0; background: #126043; color: #fff; font-weight: bold; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: default; }
+    @media (max-width: 35rem) { main { margin: 1rem; padding: 1rem; } }
+  </style>
+  <script defer src="/confirmar-pedido.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Confirmar pedido à Forte Atacarejo</h1>
+    <form>
+      <label for="numero">Número oficial do pedido no fornecedor</label>
+      <input id="numero" name="numero" maxlength="40" autocomplete="off" required>
+      <button type="submit">Confirmar número do pedido</button>
+    </form>
+    <p role="status" id="status"></p>
+  </main>
+</body>
+</html>

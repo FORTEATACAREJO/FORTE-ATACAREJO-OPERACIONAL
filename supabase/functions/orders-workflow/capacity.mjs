@@ -31,7 +31,7 @@ export function workflowCapacityCheck(state,body) {
  let driverId=body.motoristaId,weight;
  const orders=state.comprasFornecedor||[],loads=state.cargas||[];
  if(['SUPPLIER_SEND','SUPPLIER_RECEIPT','SUPPLIER_EXTERNAL_SEND'].includes(body.action)){
-  const order=orders.find(o=>o.id===body.id);if(!order||isProvisionalCommercialOrder(state,order))return null;
+  const order=orders.find(o=>o.id===body.id);if(!order||order.modalidadeFrete==='CIF'||isProvisionalCommercialOrder(state,order))return null;
   driverId=order.motoristaId;weight=order.pesoKg;
  }else if(body.action==='LOAD_ASSIGN'){
   const load=loads.find(c=>c.id===body.cargaId);if(!load)return null;weight=load.pesoKg;
@@ -50,6 +50,7 @@ export function supplierDispatchCapacity(state,job,vehicle) {
  const order=(state.comprasFornecedor||[]).find(o=>o.id===job.compraFornecedorId);
  if(!order||order.status==='CANCELADO')throw Error('Pedido indisponível.');
  if(job.snapshot!==purchaseSnapshot(order))throw Error('Pedido alterado após preparar envio. Confira e prepare o envio novamente.');
+ if(order.modalidadeFrete==='CIF')return null;
  if(job.order?.pedidoComercialSemLiberacao===true)throw Error('Confira novamente o pedido com um motorista e conjunto aptos.');
  const driver=(state.motoristas||[]).find(m=>m.id===order.motoristaId&&m.ativo!==false);
  const status=String(driver?.statusCadastro||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
@@ -69,7 +70,7 @@ export function assertSupplierTransport(order,driver) {
 
 export async function supplierDispatchVehicle(db,empresa,state,job){
  const order=(state.comprasFornecedor||[]).find(o=>o.id===job.compraFornecedorId);
- if(!order?.vinculoFrotaId)return;
+ if(!order?.vinculoFrotaId||order.modalidadeFrete==='CIF')return;
  const {data:link,error:linkError}=await db.from('fc_frota_vinculos').select('veiculo_id,motorista_operacional_id,fim_em')
   .eq('empresa_id',empresa).eq('id',order.vinculoFrotaId).maybeSingle();
  if(linkError||!link||link.fim_em||String(link.motorista_operacional_id)!==String(order.motoristaId)||String(link.veiculo_id)!==String(order.veiculoId))

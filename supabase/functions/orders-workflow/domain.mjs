@@ -14,7 +14,7 @@ import {linkFreightReceipt,receiptSyncResult} from './freight-receipts.mjs';
 import {sheetAction,linkSales,unlinkSale,terminalSale} from './operation-sheet.mjs';
 import {requireCapacity,isProvisionalCommercialOrder} from './capacity.mjs';
 import {PURCHASE_MODES,driverSnapshot,supplierSnapshot,canEditPurchase,palletReleaseNeeded,supplierWasSent} from './complements.mjs';
-import {supplierConfirmationChannel,CUSTOMER_AUTOMATIC_MESSAGES_ENABLED,purchaseSnapshot,queueCustomer,queueLoading,itemsText,phone} from './communications.mjs';
+import {CUSTOMER_AUTOMATIC_MESSAGES_ENABLED,purchaseSnapshot,queueCustomer,queueLoading,itemsText,phone} from './communications.mjs';
 import {assignOrderProtocol} from './order-protocol.mjs';
 import {requireSupplierFreightMode,assertFreightSnapshot} from './supplier-freight-mode.mjs';
 import {assertVotorantimBuyer} from './votorantim-buyer.mjs';
@@ -215,7 +215,7 @@ export function applyWorkflow(original,b,p,{id,at}){
  }else if(b.action==='FRETE_PUBLISHED'){
   const c=load();if(palletReleaseNeeded(c,s))fail('Liberação de pallets pendente.');Object.assign(c,{fretePublicadaId:b.internalReceipt.id,fretePublicadaEm:at,ordemMotoristaEnviada:true,ordemEnviadaEm:b.internalReceipt.enviadaEm,ordemCanal:'FORTE FRETE',ordemDestinatario:b.internalReceipt.motoristaId,fase:'ORDEM DISPONÍVEL NO FORTE FRETE'});result={cargaId:c.id,freteId:b.internalReceipt.id};
  }else if(['SUPPLIER_CREATE','SUPPLIER_EDIT'].includes(b.action)){
-  const old=b.action==='SUPPLIER_EDIT'?purchase():null;if(old&&!canEditPurchase(s,old))fail('Pedido enviado, cancelado, confirmado ou faturado não pode ser editado.');const editReason=old?String(b.motivo??'').trim():'';
+  const old=b.action==='SUPPLIER_EDIT'?purchase():null;if(old&&!canEditPurchase(s,old))fail('Carga movimentada, faturada, cancelada ou com envio em curso. Confira antes de editar.');const editReason=old?String(b.motivo??'').trim():'';
   const f=byId(s,'fornecedores',b.fornecedorId,'Fornecedor'),u=byId(s,'unidades',b.unidadeId,'Unidade');assertVotorantimBuyer(f.id,u);
   const selectedTerm=text(b.pagamento,'prazo');const keepHistorical=old?.fornecedorId===f.id&&paymentKey(old.pagamento)===paymentKey(selectedTerm);if(!keepHistorical&&!paymentDays(selectedTerm).length&&!supplierTerms(s,f.id).some(t=>paymentKey(t)===paymentKey(selectedTerm)))fail('Informe um prazo válido, como 14 dias ou 7/14/21.');const payment=keepHistorical?old.pagamento:paymentLabel(selectedTerm);const schedule=paymentSchedule(payment,old?.dataBasePagamento||old?.criadaEm||at);
   const itens=purchaseItems(s,b,p,at),pesoKg=itens.reduce((a,i)=>a+i.pesoKg,0);
@@ -232,6 +232,9 @@ export function applyWorkflow(original,b,p,{id,at}){
   if(b.destinacaoExclusiva===true||old?.destinacaoExclusiva){const priorLoad=old&&arr(s,'cargas').find(c=>c.id===old.cargaId);b={...b,destinoTipo:priorLoad?.destinoTipo||'A DEFINIR',destino:priorLoad?.destino||'A DEFINIR'};}
   if(!['GALPÃO','VENDA DIRETA','A DEFINIR'].includes(b.destinoTipo))fail('Selecione o tipo de destino.');
   const order={id:old?.id||id,numero:old?.numero||nextOS(s),fornecedorId:f.id,fornecedor:f.nome,unidadeId:u.id,unidade:u.nome,modalidadeCompra:b.modalidadeCompra||'PADRAO',fornecedorSnapshot:supplierSnapshot(f,u),cnpjComprador:buyerCnpj(u),motoristaSnapshot:driverSnapshot(m),confirmacaoCapacidade:capacityDecision,codigoFornecedor:supplierBuyerCode(f,u),itens,pesoKg,custoTotal:cents(itens.reduce((a,i)=>a+i.total,0)),qtd:itens.reduce((a,i)=>a+i.qtd,0),produto:itens.map(i=>i.produto).join(' / '),motoristaId:m?.id||'',motorista:m?.nome||'',veiculoId:m?.veiculoId||'',vinculoFrotaId:m?.vinculoFrotaId||'',transportadoraNome:m?.transportadoraNome||'',placas:m?[m.placa1,m.placa2,m.placa3,m.placa4].filter(Boolean):[],origem:text(b.origem,'expedição'),destino:text(b.destino,'destino'),destinoTipo:b.destinoTipo,modalidadeFrete:supplierFreight,pagamento:payment,...schedule,...pallets(s,b,p,at),nfPalletsAplica:b.regraPallets!==PALLETS[1],origemPreenchimento:b.origemPreenchimento||'MANUAL',protocolo:old?.protocolo||'',protocoloMotoristaId:old?.protocoloMotoristaId||'',protocoloDataReferencia:old?.protocoloDataReferencia||'',protocoloGeradoEm:old?.protocoloGeradoEm||'',protocoloHistorico:structuredClone(old?.protocoloHistorico||[]),status:'RASCUNHO — NÃO ENVIADO',criadaEm:old?.criadaEm||at,criadaPor:old?.criadaPor||p.nome,...(old?(old.responsavelPedido?{responsavelPedido:old.responsavelPedido}:{}):{responsavelPedido:purchaseResponsible(p)}),revisao:old?(old.revisao||0)+1:0,historico:[...(old?.historico||[]),{id,acao:old?'EDIÇÃO':'CRIAÇÃO',at,actor:p.user_id,motivo:editReason,...(old?{antes:purchaseSnapshot(old)}:{})}]};
+  if(old?.numeroPedidoFornecedor){
+   Object.assign(order,{numeroPedidoFornecedor:old.numeroPedidoFornecedor,pedidoRegistradoExternamente:true,evidenciaRetorno:old.evidenciaRetorno,confirmadoEm:old.confirmadoEm,confirmadoPor:old.confirmadoPor});
+  }
   if(old){const c=arr(s,'cargas').find(c=>c.id===old.cargaId);if(c?.vendaIds?.length&&(c.fornecedorId!==order.fornecedorId||c.unidadeId!==order.unidadeId))fail('Carga com vendas vinculadas: mantenha fornecedor e unidade.');for(const v of arr(s,'vendas').filter(v=>c?.vendaIds?.includes(v.id))){const i=order.itens.find(i=>i.produtoId===v.produtoId);const qty=arr(s,'vendas').filter(x=>c.vendaIds.includes(x.id)&&x.produtoId===v.produtoId).reduce((a,x)=>a+Number(x.qtd),0);if(!i||qty>i.qtd)fail('Ajuste primeiro as vendas vinculadas.');}order.cargaId=old.cargaId;order.codigoCarga=old.codigoCarga;if(c)Object.assign(c,{...order,itensPedido:structuredClone(order.itens),pesoPedidoKg:order.pesoKg,qtdPedida:order.qtd,condicaoFornecedor:order.pagamento,localCarregamento:order.origem,qtdSemDestino:order.qtd-arr(s,'vendas').filter(v=>c.vendaIds?.includes(v.id)).reduce((a,v)=>a+Number(v.qtd),0),id:c.id,codigo:c.codigo,compraFornecedorId:old.id,status:'VERMELHO',ordemRevisadaEm:null,ordemRevisadaPor:null,vendaIds:c.vendaIds||[],fase:'PEDIDO EDITADO — CONFERIR ESPELHO'});for(const j of arr(s,'comunicacoes').filter(j=>j.compraFornecedorId===old.id&&['QUEUED','BLOCKED','FAILED'].includes(j.state))){j.state='CANCELLED';j.reason='PEDIDO EDITADO';}s.comprasFornecedor=arr(s,'comprasFornecedor').map(x=>x.id===old.id?order:x);}else s.comprasFornecedor=[...arr(s,'comprasFornecedor'),order];const c=ensureLoad(s,order,id+'-carga',at);if(!old&&supplierFreight==='FOB'&&m&&String(b.fretePorTon??'').trim()){
    if(!privileged(p)&&p.permissoes?.editarFrete!==true)fail('Sem autorização para registrar o frete interno.');
    saveAgreedFreight(c,b.fretePorTon,{id,at,userId:p.user_id});
@@ -288,13 +291,60 @@ export function applyWorkflow(original,b,p,{id,at}){
    :'Cancelamento registrado. O histórico foi preservado.'};
  }else if(b.action==='PALLETS_RELEASE'){
   if(!privileged(p)&&p.permissoes?.liberarPallets!==true)fail('Sem permissão para registrar a liberação.');const c=load();if(c.finalizadaEm)fail('Carga finalizada.');if(!String(c.regraPallets).startsWith('Solicitar'))fail('Esta carga não solicita liberação.');c.liberacaoPalletsFornecedor={evidencia:text(b.evidencia,'referência da autorização do fornecedor'),at,actor:p.user_id};const o=arr(s,'comprasFornecedor').find(o=>o.id===c.compraFornecedorId);if(o)o.liberacaoPalletsFornecedor=structuredClone(c.liberacaoPalletsFornecedor);result={cargaId:c.id};
+ }else if(b.action==='SUPPLIER_EMAIL_REVIEW'){
+  if(!privileged(p))fail('Conferência de retorno restrita ao Master e Administrador.');
+  const r=arr(s,'retornosFornecedor').find(x=>x.providerId===b.providerId&&x.channel==='EMAIL'&&x.state==='CONFERIR');
+  if(!r)fail('Retorno indisponível para conferência.');
+  const o=arr(s,'comprasFornecedor').find(x=>x.id===b.id);
+  const c=arr(s,'cargas').find(x=>o&&x.id===o.cargaId);
+  if(!o||!c||r.compraFornecedorId&&r.compraFornecedorId!==o.id||r.unidadeId&&r.unidadeId!==c.unidadeId)fail('Confira a OS e a unidade do retorno.');
+  Object.assign(r,{state:'VINCULADO',reason:'Conferido por '+p.nome,compraFornecedorId:o.id,cargaId:c.id,unidadeId:c.unidadeId,unidade:o.unidade,reviewedAt:at,reviewedBy:p.user_id});
+  for(const a of (r.attachments||[]).filter(a=>a.path&&a.hash&&['XML NF','PDF NF','BOLETO FORNECEDOR'].includes(a.category))){
+   if(!arr(s,'documentos').some(d=>d.hash===a.hash&&d.cargaId===c.id)){
+    s.documentos=[...arr(s,'documentos'),{id:'email:'+c.id+':'+a.hash,cargaId:c.id,compraFornecedorId:o.id,unidadeId:c.unidadeId,categoria:a.category,validationStatus:'RECEBIDO',filename:a.filename,hash:a.hash,storagePath:a.path,storageBucket:'forte-vendas-dossies',origem:'EMAIL FORNECEDOR'}];
+   }
+  }
+  result={id:o.id,cargaId:c.id};
+ }else if(b.action==='SUPPLIER_NOTIFY_CANCEL'){
+  const o=arr(s,'comprasFornecedor').find(x=>x.id===b.id&&x.status==='CANCELADO');
+  const c=arr(s,'cargas').find(x=>o&&x.id===o.cargaId&&x.status==='CANCELADA');
+  if(!o||!c)fail('Cancele a OS internamente antes de avisar o fornecedor.');
+  const supplier=byId(s,'fornecedores',o.fornecedorId,'Fornecedor');
+  const to=String(supplier.emailPedidos||supplier.email||'').trim().toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))fail('Cadastre o e-mail de pedidos do fornecedor.');
+  const key=o.id+':CANCELAMENTO:EMAIL';
+  s.comunicacoes??=[];
+  const prior=s.comunicacoes.find(j=>j.id===key);
+  if(!prior){
+   const message='Forte Atacarejo solicita o cancelamento de '+o.numero+' · '+o.unidade+(o.numeroPedidoFornecedor?' · pedido oficial '+o.numeroPedidoFornecedor:'')+'. Motivo: '+String(c.cancelamento?.motivo||'Cancelado internamente')+'. Responda confirmando o cancelamento.';
+   s.comunicacoes.push({id:key,key,kind:'FORNECEDOR',supplierPurpose:'CANCELAMENTO',audience:'FORNECEDOR',canal:'EMAIL',to,compraFornecedorId:o.id,cargaId:c.id,unidadeId:o.unidadeId,unidade:o.unidade,reference:o.numero,order:structuredClone(o),subject:'Solicitação de cancelamento '+o.numero+' — '+o.unidade,message,state:'QUEUED',createdAt:at});
+  }
+  result={id:o.id,jobIds:[key]};
  }else if(b.action==='SUPPLIER_PREVIEW'){
   const o=purchase();o.espelhoConferido={snapshot:purchaseSnapshot(o),at,actor:p.user_id};result={id:o.id};
  }else if(b.action==='SUPPLIER_SEND'){
-  const o=purchase();if(o.pedidoRegistradoExternamente&&officialNumberKey(o.numeroPedidoFornecedor))fail('Pedido já registrado na indústria. Não reenvie ao fornecedor.');if(o.espelhoConferido?.snapshot!==purchaseSnapshot(o)||o.espelhoConferido?.actor!==p.user_id)fail('Abra e confira o espelho atualizado antes de enviar.');const driver=operationDriver(o.motoristaId,o.pesoKg);o.confirmacaoCapacidade=confirmCapacity(driver,o.pesoKg);assertSupplierTransport(o,driver);
-  if(!['WHATSAPP','EMAIL','AMBOS'].includes(b.canal))fail('Selecione WhatsApp, e-mail ou ambos.');const f=byId(s,'fornecedores',o.fornecedorId,'Fornecedor');const registeredChannel=supplierConfirmationChannel(f);if(registeredChannel&&b.canal!==registeredChannel)fail('Utilize o canal cadastrado para este fornecedor: '+registeredChannel);const buyer=byId(s,'unidades',o.unidadeId,'Unidade');assertVotorantimBuyer(f.id,buyer);const code=requireSupplierBuyerCode(f,buyer);if(o.codigoFornecedor!==code||o.cnpjComprador!==buyerCnpj(buyer))fail('O código do CNPJ comprador mudou. Edite o pedido e confira novamente o espelho antes de enviar.');
-  const channels=b.canal==='AMBOS'?['WHATSAPP','EMAIL']:[b.canal];const destinations=channels.map(c=>c==='WHATSAPP'?phone(f.whatsapp||f.telefone):String(f.emailPedidos||f.email||'').trim());if(destinations.some((to,i)=>!to||channels[i]==='EMAIL'&&!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)))fail('Cadastre os contatos dos canais selecionados no fornecedor.');
-  s.comunicacoes??=[];channels.forEach((canal,i)=>{const key=o.id+':'+(o.revisao||0)+':FORNECEDOR:'+canal;const prior=s.comunicacoes.find(j=>j.key===key);if(prior){if(prior.state==='BLOCKED'&&String(prior.reason).startsWith('CAPACIDADE:'))Object.assign(prior,{state:'QUEUED',reason:'',snapshot:purchaseSnapshot(o),order:structuredClone(o)});return;}s.comunicacoes.push({id:key,key,kind:'FORNECEDOR',audience:'FORNECEDOR',canal,to:destinations[i],compraFornecedorId:o.id,cargaId:o.cargaId,reference:o.numero,snapshot:purchaseSnapshot(o),order:structuredClone(o),message:'FORTE ATACAREJO — Pedido '+o.numero+'. '+itemsText(o.itens)+'. Expedição: '+o.origem+(o.destinacaoExclusiva?'':'. Destino: '+o.destino)+'. Motorista: '+(o.motorista||'A definir')+'. Placas: '+(o.placas.join(' / ')||'A definir')+'. Pagamento: '+o.pagamento+'. Pallets: '+o.regraPallets+' — '+o.palletQuantidade+'. Responda a esta mensagem informando o número oficial do pedido.',state:'QUEUED',createdAt:at});});o.status='ENVIO PENDENTE';result={id:o.id,queued:channels.length,jobIds:s.comunicacoes.filter(j=>j.compraFornecedorId===o.id&&channels.includes(j.canal)&&j.key===o.id+':'+(o.revisao||0)+':FORNECEDOR:'+j.canal).map(j=>j.id)};
+  const o=purchase();if(o.pedidoRegistradoExternamente&&officialNumberKey(o.numeroPedidoFornecedor)&&!o.revisao&&b.reenviar!==true)fail('Pedido já registrado na indústria. Confirme o reenvio desta OS.');if(o.espelhoConferido?.snapshot!==purchaseSnapshot(o)||o.espelhoConferido?.actor!==p.user_id)fail('Abra e confira o espelho atualizado antes de enviar.');if(o.modalidadeFrete!=='CIF'){const driver=operationDriver(o.motoristaId,o.pesoKg);o.confirmacaoCapacidade=confirmCapacity(driver,o.pesoKg);assertSupplierTransport(o,driver);}
+  if(b.canal!=='EMAIL')fail('Pedido ao fornecedor é enviado exclusivamente pelo e-mail corporativo.');const f=byId(s,'fornecedores',o.fornecedorId,'Fornecedor');const buyer=byId(s,'unidades',o.unidadeId,'Unidade');assertVotorantimBuyer(f.id,buyer);const code=requireSupplierBuyerCode(f,buyer);if(o.codigoFornecedor!==code||o.cnpjComprador!==buyerCnpj(buyer))fail('O código do CNPJ comprador mudou. Edite o pedido e confira novamente o espelho antes de enviar.');
+  const to=String(f.emailPedidos||f.email||'').trim().toLowerCase();
+  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))fail('Cadastre o e-mail de pedidos do fornecedor.');
+  s.comunicacoes??=[];
+  const originalKey=o.id+':'+(o.revisao||0)+':FORNECEDOR:EMAIL';
+  const prior=s.comunicacoes.filter(j=>j.compraFornecedorId===o.id&&j.audience==='FORNECEDOR'&&j.canal==='EMAIL');
+  if(prior.some(j=>j.state==='SENDING'))fail('Há um envio em andamento. Aguarde sua conclusão.');
+  const baseJob=prior.find(j=>j.id===originalKey);
+  const resend=b.reenviar===true&&baseJob&&['SENT','DELIVERED','READ','UNCERTAIN','FAILED'].includes(baseJob.state);
+  const inQueue=prior.find(j=>j.id.startsWith(originalKey+':')&&['QUEUED','BLOCKED'].includes(j.state));
+  const jobKey=inQueue?.id||(resend?originalKey+':'+id:originalKey);
+  if((!baseJob||resend)&&!inQueue){
+   const kind=resend?'REENVIO':o.revisao>0&&prior.length?'CORREÇÃO':'PEDIDO';
+   const transport=o.modalidadeFrete==='CIF'?'':'. Motorista: '+(o.motorista||'A definir')+'. Placas: '+((o.placas||[]).join(' / ')||'A definir');
+   s.comunicacoes.push({id:jobKey,key:jobKey,kind:'FORNECEDOR',audience:'FORNECEDOR',canal:'EMAIL',to,compraFornecedorId:o.id,cargaId:o.cargaId,unidadeId:o.unidadeId,unidade:o.unidade,reference:o.numero,snapshot:purchaseSnapshot(o),order:structuredClone(o),subject:kind+' '+o.numero+' — '+o.unidade,message:'Forte Atacarejo — '+kind+' '+o.numero+' · '+o.unidade+'. '+itemsText(o.itens)+'. Expedição: '+o.origem+transport+'. Pagamento: '+o.pagamento+'. Confira o PDF e confirme o número oficial pelo botão do e-mail ou em resposta com a nossa OS.',state:'QUEUED',createdAt:at});
+   if(!o.numeroPedidoFornecedor)o.status='ENVIO PENDENTE';
+  }else if(baseJob.state==='BLOCKED'&&String(baseJob.reason).startsWith('CAPACIDADE:')){
+   Object.assign(baseJob,{state:'QUEUED',reason:'',snapshot:purchaseSnapshot(o),order:structuredClone(o)});
+  }
+  result={id:o.id,queued:1,jobIds:[jobKey]};
+
  }else if(b.action==='CUSTOMER_CONSENT'){
   const c=byId(s,'clientes',b.clienteId,'Cliente');const evidence=text(b.evidencia,'evidência da autorização do cliente');c.whatsappAutorizado=b.autorizado===true;c.whatsappAutorizacao={actor:p.user_id,at,evidencia:evidence};for(const j of arr(s,'comunicacoes').filter(j=>j.clienteId===c.id&&['QUEUED','BLOCKED'].includes(j.state))){j.to=phone(c.whatsapp||c.telefone);j.state=!CUSTOMER_AUTOMATIC_MESSAGES_ENABLED?'CANCELLED':c.whatsappAutorizado&&j.to?'QUEUED':'BLOCKED';j.reason=j.state==='CANCELLED'?'ENVIOS AUTOMÁTICOS AO CLIENTE DESATIVADOS — USO INTERNO':j.state==='BLOCKED'?'CONTATO OU AUTORIZAÇÃO PENDENTE':'';}result={id:c.id};
  }else if(b.action==='SALE_ADJUST'){
@@ -319,7 +369,7 @@ export function applyWorkflow(original,b,p,{id,at}){
  }else if(b.action==='SUPPLIER_TERM'){
   if(!privileged(p)&&p.permissoes?.editarFornecedor!==true)fail('Seu perfil não pode alterar o prazo do fornecedor.');const f=byId(s,'fornecedores',b.fornecedorId,'Fornecedor');const term=text(b.pagamento,'prazo');if(!paymentDays(term).length)fail('Informe uma condição válida de pagamento.');f.prazosPagamento=paymentOptions([...(Array.isArray(f.prazosPagamento)?f.prazosPagamento:[f.prazosPagamento]),term]);s.pagamentos=registerSharedTerms(arr(s,'pagamentos'),[term]);result={id:f.id};
  }else if(b.action==='SUPPLIER_RECEIPT'){
-  const o=purchase();if(!isProvisionalCommercialOrder(s,o))o.confirmacaoCapacidade=confirmCapacity(operationDriver(o.motoristaId,o.pesoKg,true),o.pesoKg);if(o.envioComprovadoEm)fail('Envio já registrado para este pedido.');const recipient=text(b.destinatario,'destinatário');if(!['WHATSAPP','EMAIL','PORTAL'].includes(b.canal))fail('Selecione o canal.');
+  const o=purchase();if(o.modalidadeFrete!=='CIF'&&!isProvisionalCommercialOrder(s,o))o.confirmacaoCapacidade=confirmCapacity(operationDriver(o.motoristaId,o.pesoKg,true),o.pesoKg);if(o.envioComprovadoEm)fail('Envio já registrado para este pedido.');const recipient=text(b.destinatario,'destinatário');if(!['EMAIL','PORTAL'].includes(b.canal))fail('Selecione e-mail ou portal.');
   const d=arr(s,'documentos').find(d=>d.id===b.documentoId&&d.compraFornecedorId===o.id&&d.categoria==='COMPROVANTE ENVIO FORNECEDOR')||fail('Anexe o comprovante do envio ao pedido.');
   Object.assign(d,{validationStatus:'VALIDADO',conferente:p.nome,validadoEm:at});Object.assign(o,{status:'AGUARDANDO RETORNO DO FORNECEDOR',envioComprovadoEm:at,envioComprovadoPor:p.nome,canalEnvio:b.canal,destinatario:recipient,envioDocumentoId:d.id});const c=ensureLoad(s,o,id,at);d.cargaId=c.id;result={id:o.id,cargaId:c.id};
  }else if(b.action==='OFFICIAL_UNLINK'){

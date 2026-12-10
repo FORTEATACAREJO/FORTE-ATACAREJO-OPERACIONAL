@@ -204,7 +204,7 @@ Deno.serve(async(req)=>{
   // desvinculação manual; consultar novamente ao gravar evita placa obsoleta.
   const sendingSupplier=b.action==='SUPPLIER_SEND';
   const supplierOrder=sendingSupplier?(row.estado.comprasFornecedor||[]).find(o=>o.id===b.id):null;
-  const driverId=String(sendingSupplier?supplierOrder?.motoristaId||'':b.motoristaId||'').trim();
+  const driverId=String(sendingSupplier?(supplierOrder?.modalidadeFrete==='CIF'?'':supplierOrder?.motoristaId||''):b.motoristaId||'').trim();
   const activeActions=new Set(['SUPPLIER_CREATE','SUPPLIER_EDIT','SUPPLIER_SAVE','LOAD_ASSIGN','LOADING_SAVE','LOAD_SHIPMENT']);
   if(driverId&&(sendingSupplier||activeActions.has(b.action))&&!(row.estado.workflowEvents||[]).some((e:any)=>e.requestId===b.requestId)){
    const {data:association,error:linkError}=await stateClient.from('fc_frota_vinculos')

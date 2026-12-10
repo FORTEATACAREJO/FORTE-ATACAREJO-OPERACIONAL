@@ -81,7 +81,7 @@ export default function PedidosFTApp({profile,grants}){
  async function checkChannels(){
   setCheckingChannels(true);setChannels(null);
   try{
-   const {data:out,error}=await supabase.functions.invoke('order-communications',{body:{action:'CHANNEL_STATUS'}});
+   const {data:out,error}=await supabase.functions.invoke('order-communications',{body:{action:'CHANNEL_STATUS',scope:'SUPPLIER'}});
    if(error||out?.error){
     let detail=out?.error||error?.message||'Não foi possível conferir os canais.';
     if(error?.context)try{detail=(await error.context.clone().json()).error||detail;}catch{}
@@ -115,7 +115,7 @@ export default function PedidosFTApp({profile,grants}){
  const extraActions=<>
   {allowed&&<button type="button" onClick={event=>{closeTools(event);setRegistryCleanup(true);}}>Saneamento de cadastros</button>}
   <div data-forte-top-actions/>
-  {allowed&&<button type="button" disabled={checkingChannels} onClick={event=>{closeTools(event);checkChannels();}}>Conferir e-mail / WhatsApp</button>}
+  {allowed&&<button type="button" disabled={checkingChannels} onClick={event=>{closeTools(event);checkChannels();}}>Conferir e-mail de pedidos</button>}
   <button type="button" onClick={event=>{closeTools(event);signOut();}}>Sair</button>
  </>;
  return <main className="pedidos-ft-standalone">
@@ -127,7 +127,7 @@ export default function PedidosFTApp({profile,grants}){
    <>
     {registryCleanup&&<RegistryCleanup onClose={()=>setRegistryCleanup(false)} onSaved={refresh}/>}
     {notice&&<p role="alert" className="ft-warning">{notice}</p>}
-    {channels&&<section className="ft-channel-check" role="status"><header><h3>Verificação de e-mail e WhatsApp Business</h3><button type="button" onClick={()=>setChannels(null)}>Fechar</button></header>{channels.error?<p className="ft-warning">{channels.error}</p>:<><p><strong>E-mail Hostinger:</strong> {channels.email?.ready?'✓ Caixa autorizada':'⚠ Verificação pendente'} — {channels.email?.detail}</p><p><strong>WhatsApp Business:</strong> {channels.whatsapp?.connected?'✓ Conexão cadastrada':'⚠ Conexão não confirmada'}</p><p><strong>Pedido ao fornecedor em PDF:</strong> {channels.whatsapp?.fornecedor?.ready?'✓ Modelo aprovado':'⚠ Modelo pendente'} — {channels.whatsapp?.fornecedor?.detail}</p><p><strong>Ordem ao motorista em PDF:</strong> {channels.whatsapp?.motorista?.ready?'✓ Modelo aprovado':'⚠ Modelo pendente'} — {channels.whatsapp?.motorista?.detail}</p><small>Essa conferência não dispara mensagens. O aceite de envio não comprova a entrega ao destinatário.</small></>}</section>}
+    {channels&&<section className="ft-channel-check" role="status"><header><h3>Verificação do e-mail de pedidos</h3><button type="button" onClick={()=>setChannels(null)}>Fechar</button></header>{channels.error?<p className="ft-warning">{channels.error}</p>:<><p><strong>E-mail Hostinger:</strong> {channels.email?.ready?'✓ Caixa autorizada':'⚠ Verificação pendente'} — {channels.email?.detail}</p><small>A conferência consulta a autorização da caixa corporativa.</small></>}</section>}
     {data?<OrdersWorkspace standalone homeLink={registryCleanup?null:homeLink} extraActions={extraActions} initialTab="dossie" data={data}
      currentUser={profile}
      onRefresh={refresh} onCommit={commit} onSaveRegistry={saveRegistry} onManageUsers={openUsers}
