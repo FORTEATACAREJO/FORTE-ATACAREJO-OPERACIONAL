@@ -1,6 +1,6 @@
 const CENTRAL_ORIGIN='https://site-forte-atacarejo.onrender.com';
 const codes={vendas:'VENDAS',financeiro:'FINANCEIRO',frete:'FRETE',fiscal:'FISCAL','venda-externa':'VENDA_EXTERNA','carga-direta':'CARGA_DIRETA',patio:'PATIO',site:'SITE'};
-const titles={vendas:'Forte Vendas',financeiro:'Forte Financeiro',frete:'Forte Frete',fiscal:'Forte Fiscal','venda-externa':'Venda Externa','carga-direta':'Carga Direta',patio:'Operador de Pátio',site:'Administração do site'};
+const titles={vendas:'Forte Gestão',financeiro:'Forte Financeiro',frete:'Forte Frete',fiscal:'Forte Fiscal','venda-externa':'Venda Externa','carga-direta':'Carga Direta',patio:'Operador de Pátio',site:'Administração do site'};
 export const safeCount=value=>Number.isSafeInteger(Number(value))&&Number(value)>0?Number(value):0;
 export function applicationKey(key){const raw=atob(key.replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(raw,x=>x.charCodeAt(0));}
 export function startNotifications({client,app,bridge=false,worker=app==='site'?'/central-sw.js':'/sw.js'}){

@@ -245,19 +245,16 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
  if(loadView==='destinatarios'&&onInternalRecipients)return <InternalRecipientsSettings invoke={onInternalRecipients} onBack={()=>setLoadView(null)}/>;
  const go=(target,field=0)=>onGo?.(target,d?.carga?.id||'',field);
  const agentButton=<button type="button" className="ft-outline" onClick={()=>setLoadView('agente-master')}>Pedido com Agente Master</button>;
- const startManual=()=>onContinueAgentPurchase?setLoadView('pedido-manual'):go('novo-fornecedor');
- if(loadView==='agente-master'||loadView==='pedido-manual'){
-  const manual=loadView==='pedido-manual';
-  const title=manual?'Pedido manual ao fornecedor':'Pedidos com Agente Master';
+ const startManual=()=>go('novo-fornecedor');
+ if(loadView==='agente-master'){
+  const title='Pedido com Agente Master';
   return <section className="ft-app" aria-label={title}>
    <header className="ft-top">
     <FtTitle subtitle={title}/>
     <button type="button" className="ft-outline ft-action ft-action-back" onClick={()=>setLoadView(null)}><FtActionIcon kind="back"/>Voltar</button>
    </header>
-   {manual&&<button type="button" className="ft-outline" onClick={()=>onGo?.('venda','',0)}>Digitar venda ao cliente</button>}
-   <PedidosFTAgentEntry manual={manual} draftKey={currentUser?.user_id?'forte-agente-rascunho:'+(currentUser.empresa_id||'')+':'+currentUser.user_id:undefined}
+   <PedidosFTAgentEntry draftKey={currentUser?.user_id?'forte-agente-rascunho:'+(currentUser.empresa_id||'')+':'+currentUser.user_id:undefined}
     onContinuePurchase={onContinueAgentPurchase} data={data} fleetLinks={fleetLinks} fleetVehicles={fleetVehicles} busy={busy}/>
-   {manual&&<button type="button" className="ft-outline" onClick={()=>go('novo-fornecedor')}>Abrir formulário completo</button>}
   </section>;
  }
  if(loadView)return <section className="ft-app" aria-label={PURCHASES_TITLE}>
@@ -304,11 +301,11 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
    {agentButton}
   </header>
   <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · <Pill tone={cargasPendentes?'warn':'good'}>{cargasPendentes?`${cargasPendentes} carga(s) a conferir`:'Sem pendências'}</Pill></summary><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div></details>
-  <div className="ft-picker"><label htmlFor="ft-carga">Nossa OS</label><select id="ft-carga" aria-label="Selecionar carga do PEDIDOS FT" value={cargaId} onChange={e=>{setSelection(e.target.value);onSelectCarga?.(e.target.value);}}>{cargas.map(x=>{const linked=(data.comprasFornecedor||[]).find(o=>o.id===x.compraFornecedorId||o.cargaId===x.id);return <option key={x.id} value={x.id}>{linked?.numero||x.numeroOS||'OS não vinculada'}</option>;})}</select>
+  <div className="ft-picker"><label htmlFor="ft-carga">Nossa OS</label><select id="ft-carga" aria-label="Selecionar carga do Forte Gestão" value={cargaId} onChange={e=>{setSelection(e.target.value);onSelectCarga?.(e.target.value);}}>{cargas.map(x=>{const linked=(data.comprasFornecedor||[]).find(o=>o.id===x.compraFornecedorId||o.cargaId===x.id);return <option key={x.id} value={x.id}>{linked?.numero||x.numeroOS||'OS não vinculada'}</option>;})}</select>
    <div className="ft-load-actions" role="group" aria-label="Ações da carga">
     <button type="button" className="ft-outline ft-action-edit" disabled={busy||!order?.id||!onGo||!!c.finalizadaEm||c.status==='CANCELADA'||order.status==='CANCELADO'} onClick={()=>go('fornecedor',1)}>✎ Editar compra</button>
     <button type="button" className="ft-outline ft-action-edit" disabled={busy||!onGo||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={()=>go('ordem',2)}>✎ Editar carregamento</button>
-    {onCancelPurchase&&order&&<button type="button" className="ft-outline ft-action-cancel" disabled={busy||order.status==='CANCELADO'||!!c.finalizadaEm||!!c.fretePublicadaId||!!c.ordemEnviadaEm||documents.some(doc=>['XML NF','PDF NF'].includes(doc.categoria))} onClick={()=>onCancelPurchase(order)}>Cancelar pedido</button>}
+    {c.cancelamento&&<p>Motivo do cancelamento: {c.cancelamento.motivo}</p>}{onCancelPurchase&&order&&<button type="button" className="ft-outline ft-action-cancel" disabled={busy||order.status==='CANCELADO'||c.status==='CANCELADA'} onClick={()=>onCancelPurchase(order)}>Cancelar pedido</button>}
     {onPurgeTestOrder&&<button type="button" className="ft-outline ft-action-delete" disabled={busy} aria-expanded={actionPanel==='excluir'} onClick={()=>setActionPanel(v=>v==='excluir'?null:'excluir')}>Excluir OS de teste</button>}
    </div>
    {actionPanel==='excluir'&&<TestOrderPurge key={c.id} load={c} os={order?.numero||c.numeroOS||'OS não vinculada'} onPurge={onPurgeTestOrder} busy={busy} initiallyOpen/>}

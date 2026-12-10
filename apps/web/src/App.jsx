@@ -56,7 +56,7 @@ import {
   validateCapacity,
 } from "@forte/core";
 import { seed } from "./seed";
-import { loadData, saveData, resetData } from "./storage";
+import { loadData, saveData } from "./storage";
 import { applyAuthUser, loadCloudState, saveCloudState, commitCashClosure, getPatioStatus, supabase, supabaseConfigured, getAuthContext } from "./supabase";
 import { putFile, getFile, openFile, downloadFile } from "./fileStore";
 import {storeReceivableFile, appendReceiptEvidence} from "./receivable-evidence.js";
@@ -933,6 +933,10 @@ export default function App() {
   const tab=requestedTab===navigationRoot||(requestedTab.startsWith("group:")?canAccessGroup(requestedTab.slice(6)):canAccessTab(requestedTab))?requestedTab:navigationRoot;
   useEffect(()=>tabHistory.setGuard(screen=>screen===navigationRoot||(screen.startsWith("group:")?canAccessGroup(screen.slice(6)):canAccessTab(screen))));
   const salesArea=salesAreaFor(tab);
+  function navigateOperation(screen) {
+    if (screen === "comprasFornecedor") setWorkflowInitialTab("fornecedor");
+    setTab(screen);
+  }
   const navigation = workspaceNavigation(canAccessGroup,canAccessTab);
   useEffect(() => {
     const requestedGroup = tab.startsWith("group:") ? tab.slice(6) : groupForTab(tab);
@@ -2067,95 +2071,6 @@ export default function App() {
       `RELATORIO-${tipo === "PAGAR" ? "CONTAS-A-PAGAR" : tipo === "RECEBER" ? "CONTAS-A-RECEBER" : "FINANCEIRO"}-${reportStart || "INICIO"}-${reportEnd || "FIM"}.pdf`,
     );
   }
-  function resetAll() {
-    if (confirm("RESTAURAR A BASE LOCAL DE TESTES?")) {
-      resetData();
-      location.reload();
-    }
-  }
-  function limparHomologacao() {
-    if (
-      !confirm(
-        "LIMPAR SOMENTE OS LANÇAMENTOS FICTÍCIOS DE TESTE / HOMOLOGAÇÃO?\n\nCADASTROS BASE DE PRODUTOS, FORNECEDORES, MOTORISTAS E CLIENTES SERÃO PRESERVADOS.",
-      )
-    )
-      return;
-    setData((d) => {
-      const arrKeys = [
-        "vendas",
-        "cargas",
-        "documentos",
-        "vendasBalcao",
-        "vendasExternas",
-        "caixasBalcao",
-        "notasFiscais",
-        "estoqueMov",
-        "precosClientes",
-        "fretesVendaBalcao",
-        "fretesBalcao",
-        "fretesBalcaoTabela",
-        "despesas",
-        "extratosBancarios",
-        "conciliacoesFinanceiras",
-        "pagamentosFretes",
-        "boletosFornecedores",
-        "emprestimos",
-        "cartoesCredito",
-        "patioSaidas",
-        "palletPatrimonio",
-        "palletClientes",
-        "palletFornecedores",
-        "palletColetas",
-        "palletDevolucoes",
-        "contasPagar",
-        "contasReceber",
-        "auditoria",
-      ];
-      const out = { ...d };
-      out.usuarios = (d.usuarios || []).filter((x) => x?.teste !== true);
-      out.motoristas = (d.motoristas || []).filter((x) => x?.teste !== true);
-      for (const k of arrKeys)
-        out[k] = (d[k] || []).filter((x) => x?.teste !== true);
-      out.contasBancarias = (d.contasBancarias || []).map((x) =>
-        x.saldoHomologacao
-          ? {
-              ...x,
-              saldo: 0,
-              saldoHomologacao: false,
-              observacao: "",
-              atualizadoEm: nowISO(),
-            }
-          : x,
-      );
-      out.clientes = (d.clientes || []).map((x) =>
-        x.homologacaoCredito
-          ? {
-              ...x,
-              limiteCredito: 0,
-              condicaoPagamento: "",
-              vendedorResponsavelId: "",
-              homologacaoCredito: false,
-            }
-          : x,
-      );
-      if (d.resultadoBase?.teste)
-        out.resultadoBase = { valor: 0, dataBase: "", atualizadoEm: nowISO() };
-      const temVenda =
-        (out.vendas || []).length +
-        (out.vendasBalcao || []).filter((x) => !x.numeroOrcamento).length;
-      const temOrc = (out.vendasBalcao || []).some((x) => x.numeroOrcamento);
-      out.settings = {
-        ...d.settings,
-        nextVendaSeq: temVenda ? d.settings?.nextVendaSeq || 1 : 1,
-        nextCargaSeq: (out.cargas || []).length
-          ? d.settings?.nextCargaSeq || 1
-          : 1,
-        nextOrcamentoSeq: temOrc ? d.settings?.nextOrcamentoSeq || 1 : 1,
-      };
-      return out;
-    });
-    alert("DADOS FICTÍCIOS REMOVIDOS. CADASTROS BASE PRESERVADOS.");
-  }
   function gerarFinalizacao(c) {
     if (auditStatus(c) !== "RESOLVIDO")
       return alert(
@@ -2219,7 +2134,7 @@ export default function App() {
           <b>{GESTAO_NAME}</b>
           <small>Gestão operacional integrada</small>
         </div>
-        <WorkspaceMenu navigation={navigation} screen={tab} group={tab.startsWith("group:")?tab.slice(6):groupForTab(tab)} onNavigate={setTab}/>
+        <WorkspaceMenu navigation={navigation} screen={tab} group={tab.startsWith("group:")?tab.slice(6):groupForTab(tab)} onNavigate={navigateOperation}/>
         <section className="drawer-system-actions" aria-label="Configurações e acesso" onClick={event=>event.stopPropagation()}><div data-forte-top-actions aria-label="Ações do sistema" /></section>
         <div className="userSessionBox"><span>{currentUser?.nome}</span>{supabaseConfigured && <button className="dangerBtn sessionExit" onClick={()=>supabase?.auth.signOut()}>SAIR</button>}</div>
         <div className="sideVersion">
@@ -2276,8 +2191,7 @@ export default function App() {
               <button
                 className="ghost dark"
                 onClick={() => {
-                  const g = MODULE_GROUPS.find((x) => x.modules.includes(tab));
-                  setTab(g ? `group:${g.id}` : "home");
+                  setTab("home");
                 }}
               >
                 ← QUADROS
@@ -2303,7 +2217,7 @@ export default function App() {
                   <div className="dashboardGroupHead">
                     <div>
                       <h2>INTEGRAÇÕES</h2>
-                      <p>Conexões e importações do FORTE-OP.</p>
+                      <p>Conexões e importações do Forte Gestão.</p>
                     </div>
                   </div>
                   <div className="integrationCards">
@@ -2327,7 +2241,7 @@ export default function App() {
                 </section>
               );
             if (gid === "patio") {
-              const mods = ["estoque", "paletes"]
+              const mods = ["estoque", "paletes"].filter(id=>canAccessTab(id))
                 .map((id) => MODULES.find((m) => m[0] === id))
                 .filter(Boolean);
               return (
@@ -2337,12 +2251,10 @@ export default function App() {
                       <h2>PÁTIO / ESTOQUE</h2>
                       <p>Movimentação física, expedição, estoque e paletes.</p>
                     </div>
-                    <span>{mods.length} QUADRO(S)</span>
                   </div>
                   <nav className="tabs mega moduleCards dashboardCards groupedCards">
-                    {mods.map(([k, n, t, d]) => (
+                    {mods.map(([k, , t, d]) => (
                       <button key={k} onClick={() => setTab(k)}>
-                        <div className="moduleNumber">{n}</div>
                         <span>{t}</span>
                         <small>{d}</small>
                         <em>ABRIR</em>
@@ -2365,12 +2277,10 @@ export default function App() {
                     <h2>{g.title}</h2>
                     <p>{g.subtitle}</p>
                   </div>
-                  <span>{mods.length} QUADRO(S)</span>
                 </div>
                 <nav className="tabs mega moduleCards dashboardCards groupedCards">
-                  {mods.map(([k, n, t, d]) => (
+                  {mods.map(([k, , t, d]) => (
                     <button key={k} onClick={() => setTab(k)}>
-                      <div className="moduleNumber">{n}</div>
                       <span>{t}</span>
                       <small>{d}</small>
                       <em>ABRIR TELA</em>
@@ -2380,7 +2290,7 @@ export default function App() {
               </section>
             );
           })()}
-        <OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={setTab}/>
+        <OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>
         {tab === "home" && isMaster && <ConnectMirror client={supabase} mode="VENDAS"/>}
         {tab === "home" && (
           <HomeCompactV47
@@ -2390,11 +2300,10 @@ export default function App() {
             onBudget={()=>{setCounterInitialMode("ORCAMENTO");setTab("balcao");}}
             onLoad={()=>setTab("planejamento")}
             canAccess={canAccessTab}
-            showPurchases={isMaster && canAccessTab("comprasFornecedor")}
             canBuy={canAccessTab("comprasFornecedor","editar")}
             navigation={navigation}
             canSell={canAccessGroup("vendas","editar")}
-            onNavigate={screen=>{if(screen==="balcao")setCounterInitialMode("VENDA");setTab(screen);}}
+            onNavigate={screen=>{if(screen==="balcao")setCounterInitialMode("VENDA");navigateOperation(screen);}}
           />
         )}
         <div className="systemDate">
@@ -3034,18 +2943,7 @@ export default function App() {
             <div className="sectionHead">
               <div>
                 <h2>CADASTROS</h2>
-                <p>CADASTROS OPERACIONAIS E CONFIGURAÇÕES PROTEGIDAS.</p>
               </div>
-              {isMaster && (
-                <div className="cadRowActions">
-                  <button className="dangerBtn" onClick={limparHomologacao}>
-                    LIMPAR DADOS DE HOMOLOGAÇÃO
-                  </button>
-                  <button className="ghost dark" onClick={resetAll}>
-                    RESTAURAR BASE TESTE
-                  </button>
-                </div>
-              )}
             </div>
             <div className="cadGrid">
               {[
@@ -3053,7 +2951,7 @@ export default function App() {
                 ["produtos", "PRODUTOS"],
                 ["fornecedores", "FORNECEDORES / MARCAS"],
                 ["motoristas", "MOTORISTAS E VEÍCULOS"],
-    ...(isAdmin
+                ...(isAdmin
                   ? [["funcionarios", "FUNCIONÁRIOS E PERMISSÕES"]]
                   : []),
                 ...(isMaster
@@ -3093,16 +2991,7 @@ export default function App() {
                     <b>☁ SAÚDE DA NUVEM</b>
                     <small>SUPABASE • GITHUB • RENDER • ALERTAS 70% / 85% / 95%</small>
                   </button>
-                  <button onClick={() => setModal({ type: "integracoes" })}>
-                    <b>INTEGRAÇÕES — GMAIL / WHATSAPP</b>
-                    <small>CONEXÃO • SINCRONIZAÇÃO • STATUS</small>
-                  </button>
-                  <button
-                    onClick={() => setModal({ type: "integracoesFinanceiras" })}
-                  >
-                    <b>INTEGRAÇÕES — BANCOS / CARTÕES</b>
-                    <small>CONTAS • OPEN FINANCE • IMPORTAÇÃO</small>
-                  </button>
+
                 </>
               )}
             </div>
@@ -3155,10 +3044,10 @@ export default function App() {
         {tab === "diretas" && (
           <VendasDiretasPanel data={data} onChange={setData} currentUser={currentUser} onDistribuir={loadId=>setModal({type:"distribute",loadId})} onNotas={()=>setTab("conferencia")} onEmails={c=>c?iaConferirEmails(c):alert("VINCULE A NOTA A UMA CARGA PARA BUSCAR OS DOCUMENTOS.")}/>
         )}
-        {tab === "painelUnicoVendas" && <OperationSheet data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
+        {tab === "painelUnicoVendas" && <OperationSheet key="vendas" data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
         {tab === "comprasFornecedor" && <OrdersWorkspace onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} initialTab={workflowInitialTab} data={data} onCommit={commitOrderWorkflow} currentUser={currentUser} onNavigate={setTab} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} />}
         {tab === "painelCompras" && <PurchasesDestinationPanel data={data} onNavigate={setTab} />}
-        {tab === "painelCargas" && <OperationSheet data={data} currentUser={currentUser} canEdit={canAccessTab("painelCargas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
+        {tab === "painelCargas" && <OperationSheet key="cargas" loadsOnly onNewLoad={canAccessTab("planejamento", "editar")?()=>setTab("planejamento"):undefined} data={data} currentUser={currentUser} canEdit={canAccessTab("painelCargas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
         {tab === "ordensCarregamento" && <OrdersWorkspace onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} data={data} onCommit={commitOrderWorkflow} currentUser={currentUser} initialTab="ordem" onNavigate={setTab} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} />}
         {tab === "todasCargas" && (
           <TodasCargas
@@ -5949,7 +5838,7 @@ export function Balcao({ data, onChange, onCommit, currentUser, onOpenBoleto, in
         </span>
       </div>
       <div className="transportBox palletDecisionV49">
-        <h3>PALLETS — PREENCHIMENTO OBRIGATÓRIO</h3>
+        <h3>PALLETS</h3>
         {erroPallets&&<p role="alert" className="alert warning">{erroPallets}</p>}
         <p>
           PARA ESTA QUANTIDADE, O SISTEMA SUGERE{" "}

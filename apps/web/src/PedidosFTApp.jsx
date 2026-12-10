@@ -16,7 +16,7 @@ export default function PedidosFTApp({profile,grants}){
  const [checkingChannels,setCheckingChannels]=useState(false);
  const refresh=useCallback(async()=>{
   const state=await loadCloudState();
-  if(!state)throw Error('Base do Pedidos FT indisponível. Tente novamente.');
+  if(!state)throw Error('Base do Forte Gestão indisponível. Tente novamente.');
   setData(applyAuthUser(state));
   return state;
  },[]);
