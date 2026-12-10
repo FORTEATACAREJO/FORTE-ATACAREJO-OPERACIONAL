@@ -2,7 +2,7 @@ import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCata
 import ConnectMirror from './ConnectMirror.jsx';
 import SupplierBuyerCodes from './SupplierBuyerCodes.jsx';
 import {SUPPLIER_PALLET_OPTIONS,validSupplierPalletPreference} from './supplier-pallet-preferences.mjs';
-import WhatsappInbox,{inboxCall} from './WhatsappInbox.jsx';
+import WhatsappInbox from './WhatsappInbox.jsx';
 import {counterDraftKey,readCounterDraft,counterCancellationBlock} from './counter-draft.js';
 import {useForteNavigation,useForteLayer} from './use-forte-navigation.js';
 import EditSale from './EditSale.jsx';
@@ -933,9 +933,7 @@ export default function App() {
   const tab=requestedTab===navigationRoot||(requestedTab.startsWith("group:")?canAccessGroup(requestedTab.slice(6)):canAccessTab(requestedTab))?requestedTab:navigationRoot;
   useEffect(()=>tabHistory.setGuard(screen=>screen===navigationRoot||(screen.startsWith("group:")?canAccessGroup(screen.slice(6)):canAccessTab(screen))));
   const salesArea=salesAreaFor(tab);
-  const [whatsappUnread,setWhatsappUnread]=useState(0);
-  const navigation = workspaceNavigation(canAccessGroup,canAccessTab,whatsappUnread);
-  useEffect(()=>{if(!supabase||!canAccessTab("whatsapp"))return;let active=true;const refresh=()=>inboxCall(supabase,"INBOX_LIST").then(r=>{if(active)setWhatsappUnread(r.unread||0);}).catch(()=>{});refresh();const timer=setInterval(refresh,60000);return()=>{active=false;clearInterval(timer);};},[currentUser?.id]);
+  const navigation = workspaceNavigation(canAccessGroup,canAccessTab);
   useEffect(() => {
     const requestedGroup = tab.startsWith("group:") ? tab.slice(6) : groupForTab(tab);
     if (tab !== "home" && requestedGroup && !canAccessGroup(requestedGroup))
@@ -2392,7 +2390,6 @@ export default function App() {
             onBudget={()=>{setCounterInitialMode("ORCAMENTO");setTab("balcao");}}
             onLoad={()=>setTab("planejamento")}
             canAccess={canAccessTab}
-            unread={whatsappUnread}
             showPurchases={isMaster && canAccessTab("comprasFornecedor")}
             canBuy={canAccessTab("comprasFornecedor","editar")}
             navigation={navigation}
@@ -3131,7 +3128,7 @@ export default function App() {
             currentUser={currentUser}
           />
         )}
-        {tab === "whatsapp" && <WhatsappInbox client={supabase} onUnread={setWhatsappUnread}/>}
+        {tab === "whatsapp" && <WhatsappInbox client={supabase}/>}
         {tab === "balcao" && (
           <Balcao initialMode={counterInitialMode} data={data} onChange={setData} onCommit={commitCounterSale} currentUser={currentUser} onOpenBoleto={() => setModal({ type: "emissorBoletos", canal: "VENDA BALCÃO" })} />
         )}

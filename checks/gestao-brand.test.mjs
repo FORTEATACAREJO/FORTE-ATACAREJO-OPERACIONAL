@@ -22,7 +22,7 @@ test('home shortcut uses the existing purchases page and requires Master access'
  assert.match(read('gestao-brand.js'), /LEGACY_PURCHASES_PATH = '\/pedidos-ft\.html'/);
  assert.ok(existsSync(new URL('../apps/web/pedidos-ft.html', import.meta.url)));
  assert.match(read('App.jsx'), /showPurchases=\{isMaster && canAccessTab\("comprasFornecedor"\)\}/);
- assert.match(read('HomeCompactV47.jsx'), /label:'Compras \/ Pedidos FT'.*href:LEGACY_PURCHASES_PATH/);
+ assert.match(read('HomeCompactV47.jsx'), /label:'Compras'.*href:LEGACY_PURCHASES_PATH/);
  assert.match(read('PedidosFTApp.jsx'), /profile\.perfil==='MASTER'&&grants\.vendas\?\.allowed/);
 });
 
@@ -102,7 +102,7 @@ test('synthetic home and purchases views preserve local links and refuse unautho
      const shortcut = document.querySelector('nav[aria-label="Compras"] a');
      assert.equal(Boolean(shortcut),allowed);
      if(shortcut) {
-      assert.match(shortcut.textContent,/Compras \/ Pedidos FT/);
+      assert.equal(shortcut.querySelector('b').textContent,'Compras');
       assert.equal(shortcut.origin,window.location.origin);
       assert.equal(shortcut.target,'');
      }
