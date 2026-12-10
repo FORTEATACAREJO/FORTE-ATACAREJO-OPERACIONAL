@@ -74,7 +74,7 @@ export default function PedidosFTLoadPanel({data,cargas,showReports,onOpen,onClo
     [os,supplier,official&&'Pedido '+official,load.fase].filter(Boolean).join(' • ')
    ),
   })).filter(section=>section.rows.length);
-  reportPDF('RESUMO DE CARGAS — PEDIDOS FT',sections).save('PEDIDOS-FT-CARGAS.pdf');
+  reportPDF('RESUMO DE CARGAS — FORTE GESTÃO',sections).save('Resumo de cargas do Forte Gestão.pdf');
  }
  return <section className="ft-card" aria-label={showReports?'Relatórios':'Todas as cargas'}>
   {pendingFilter&&<p><b>{pendingTypes.find(t=>t[0]===pendingFilter)?.[1]}</b></p>}

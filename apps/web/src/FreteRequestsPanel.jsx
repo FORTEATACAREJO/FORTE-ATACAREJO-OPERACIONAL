@@ -66,7 +66,7 @@ export default function FreteRequestsPanel({data}){
  }
 
  return <section className="card">
-  <h3>Frete — FORTE-OP</h3>
+  <h3>Frete</h3>
   <p>Consulte as rotas e solicitações já registradas. O número oficial do fornecedor e a ordem de carregamento são tratados em Pedidos FT.</p>
   <p role="status" aria-live="polite">{message}</p>
   <details onToggle={e=>{if(e.currentTarget.open)loadRoutes();}}>

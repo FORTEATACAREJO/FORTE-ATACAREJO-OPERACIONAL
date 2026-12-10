@@ -301,3 +301,36 @@ test('frete combinado é registrado na compra ou ajustado antes do retorno do fo
  const single=validDriver(state,'m',40000,true,{...vehicle,placas_carretas:[]});
  assert.deepEqual([single.placa1,single.placa2,single.placa3,single.placa4],['AAA1B23','','','']);
 });
+
+test('cancelamento interno após carregamento preserva vendas, documentos e envios concluídos',()=>{
+ const state=confirmed();
+ const cargo=state.cargas[0],order=state.comprasFornecedor[0];
+ Object.assign(cargo,{ordemEnviadaEm:'2026-10-09',finalizadaEm:'2026-10-09',vendaIds:['vinculada'],numeroNotaFiscal:'93'});
+ state.vendas=[{id:'vinculada',cargaId:cargo.id,status:'APROVADO',formaPagamento:'PIX'}];
+ state.documentos=[{id:'xml',cargaId:cargo.id,categoria:'XML NF'}];
+ state.comunicacoes=[
+  {id:'enviado',cargaId:cargo.id,state:'SENT',kind:'ENTREGA',vendaIds:['vinculada'],reply:{answer:'SIM'}},
+  {id:'fila',compraFornecedorId:order.id,state:'QUEUED'},
+  {id:'outro',state:'QUEUED'}
+ ];
+ const action={action:'LOAD_CANCEL',cargaId:cargo.id,motivo:'Devolução combinada com cliente'};
+ const out=execute(state,action);
+ assert.equal(out.state.cargas[0].status,'CANCELADA');
+ assert.equal(out.state.comprasFornecedor[0].status,'CANCELADO');
+ assert.equal(out.state.cargas[0].cancelamento.revisarTransporte,true);
+ assert.equal(out.state.cargas[0].cancelamento.revisarFiscal,true);
+ assert.equal(out.state.cargas[0].cancelamento.revisarContatos,true);
+ assert.deepEqual(out.state.vendas,state.vendas);
+ assert.deepEqual(out.state.documentos,state.documentos);
+ assert.deepEqual(out.state.comunicacoes.map(job=>job.state),['SENT','CANCELLED','QUEUED']);
+ state.comunicacoes[0].state='SENDING';
+ assert.throws(()=>execute(state,action),/envio em andamento/);
+});
+
+test('prazo válido pode ser negociado por pedido sem alterar o cadastro do fornecedor',()=>{
+ const state=base();
+ const out=execute(state,{...supplier,pagamento:'7/14/21'});
+ assert.equal(out.state.comprasFornecedor[0].pagamento,'7/14/21 dias');
+ assert.deepEqual(out.state.fornecedores,state.fornecedores);
+ assert.throws(()=>execute(state,{...supplier,pagamento:'sem data'}),/prazo válido/);
+});

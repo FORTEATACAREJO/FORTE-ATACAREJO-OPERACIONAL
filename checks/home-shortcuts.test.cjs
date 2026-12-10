@@ -27,7 +27,7 @@ test('home shortcuts open authorized workflows without retired or repeated short
   for(const button of [...orderActions,...shortcuts])button.click();
   assert.deepEqual(Array.from(dom.window.events),['nova-compra','nova-venda','orcamento','planejamento']);
   const panels=[...d.querySelectorAll('.home-panel-links button')];for(const button of panels)button.click();
-  assert.deepEqual(Array.from(dom.window.events).slice(-7),['externas','clientes','balcao','painelCompras','paletes','freteSolicitacoes','group:financeiro']);
+  assert.deepEqual(Array.from(dom.window.events).slice(-3),['comprasFornecedor','estoque','group:cadastros']);
   assert.equal(d.querySelector('.home-summary strong').textContent,'1');
   d.querySelector('.home-summary button').click();assert.equal(dom.window.events.at(-1),'painelUnicoVendas');
  }finally{dom.window.close();}
@@ -38,7 +38,7 @@ test('read-only and unapproved users do not gain creation shortcuts or panel sum
   const dom=await fixture(role);const d=dom.window.document;
   try{
    assert.deepEqual([...d.querySelectorAll('.home-shortcuts button b')].map(x=>x.textContent),[]);
-   assert.equal(d.querySelectorAll('.home-panel-links button').length,role==='reader'?7:0);
+   assert.equal(d.querySelectorAll('.home-panel-links button').length,role==='reader'?3:0);
    assert.equal(d.querySelectorAll('.home-summary button').length,role==='reader'?2:0);
    assert.equal(d.querySelectorAll('.home-shortcuts a').length,0);
    assert.equal(d.querySelectorAll('.home-order-actions button').length,0);
