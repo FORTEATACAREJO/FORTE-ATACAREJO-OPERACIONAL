@@ -6,14 +6,13 @@ import './home-shortcuts.css';
 
 export const CENTRAL_FORTE_URL = 'https://site-forte-atacarejo.onrender.com/central.html';
 
-export default function HomeCompactV47({navigation,canSell,canBuy,showMobilePurchases,canAccess,onNavigate,onSale,onPurchase,onBudget,onLoad,unread=0,data={}}){
+export default function HomeCompactV47({navigation,canSell,canBuy,showPurchases,canAccess,onNavigate,onSale,onPurchase,onBudget,onLoad,unread=0,data={}}){
  const allowed = (screen,action='visualizar') => canAccess ? canAccess(screen,action) : navigation.main.some(item=>item.id===screen||item.screens?.includes(screen));
  const orderActions = [
   ...(canBuy&&allowed('comprasFornecedor','editar')?[{label:'Nova compra',description:'Pedido ao fornecedor',icon:'box',onClick:onPurchase,tone:'purchase'}]:[]),
   ...(canSell&&allowed('comprasFornecedor','editar')?[{label:'Nova venda',description:'Pedido do cliente',icon:'plus',onClick:onSale,tone:'sale'}]:[])
  ];
  const shortcuts = [
-  ...(showMobilePurchases?[{label:'Compras no celular',description:'Pedidos e cargas',icon:'box',href:LEGACY_PURCHASES_PATH,tone:'purchase'}]:[]),
   {label:'Central Forte',description:'Outros sistemas FORTE',icon:'grid',href:CENTRAL_FORTE_URL,tone:'central'},
   ...(allowed('whatsapp')?[{label:'WhatsApp',description:'Mensagens e respostas',icon:'chat',onClick:()=>onNavigate('whatsapp'),tone:'whatsapp',badge:unread}]:[]),
   ...(canSell&&allowed('balcao','editar')?[{label:'Venda balcão',description:'Caixa e venda rápida',icon:'money',onClick:()=>onNavigate('balcao')},...(onBudget?[{label:'Novo orçamento',description:'Preparar cotação',icon:'file',onClick:onBudget}]:[])]:[]),
@@ -33,6 +32,9 @@ export default function HomeCompactV47({navigation,canSell,canBuy,showMobilePurc
  }
  return <div className="forte-home">
   <div className="home-heading"><h2>Operações</h2></div>
+  {showPurchases&&<nav className="home-order-actions" aria-label="Compras">
+   {renderShortcut({label:'Compras / Pedidos FT',description:'Pedidos e cargas',icon:'box',href:LEGACY_PURCHASES_PATH,tone:'purchase'})}
+  </nav>}
   {orderActions.length>0&&<nav className="home-order-actions" aria-label="Criar pedido">{orderActions.map(renderShortcut)}</nav>}
   <nav className="home-shortcuts" aria-label="Atalhos principais">{shortcuts.map(renderShortcut)}</nav>
   {navigation.main.length>1&&<section className="home-panels"><h3>Painéis de trabalho</h3><nav className="home-panel-links" aria-label="Painéis de trabalho">{navigation.main.filter(item=>item.id!=='home').map(item=><button key={item.id} type="button" onClick={()=>onNavigate(item.id)}><Icon name={item.icon}/>{item.label}</button>)}</nav></section>}

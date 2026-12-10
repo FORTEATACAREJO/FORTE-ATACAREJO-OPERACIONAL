@@ -111,6 +111,7 @@ export default function PedidosFTApp({profile,grants}){
    menu.querySelector('summary')?.focus();
   }
  }
+ const homeLink=<a href="/">Voltar ao início do Forte Gestão</a>;
  const extraActions=<>
   {allowed&&<button type="button" onClick={event=>{closeTools(event);setRegistryCleanup(true);}}>Saneamento de cadastros</button>}
   <div data-forte-top-actions/>
@@ -119,6 +120,7 @@ export default function PedidosFTApp({profile,grants}){
  </>;
  return <main className="pedidos-ft-standalone">
   {(!allowed||!data)&&<header className="pedidos-ft-toolbar">
+   {homeLink}
    <details className="ft-admin-tools"><summary aria-label="Mais opções">⋮</summary><div className="ft-toolbar-menu">{extraActions}</div></details>
   </header>}
   {!allowed?<section className="ft-guard" role="alert"><h1>{PURCHASES_TITLE}</h1><p>Acesso exclusivo para usuários Master autorizados.</p></section>:
@@ -126,7 +128,7 @@ export default function PedidosFTApp({profile,grants}){
     {registryCleanup&&<RegistryCleanup onClose={()=>setRegistryCleanup(false)} onSaved={refresh}/>}
     {notice&&<p role="alert" className="ft-warning">{notice}</p>}
     {channels&&<section className="ft-channel-check" role="status"><header><h3>Verificação de e-mail e WhatsApp Business</h3><button type="button" onClick={()=>setChannels(null)}>Fechar</button></header>{channels.error?<p className="ft-warning">{channels.error}</p>:<><p><strong>E-mail Hostinger:</strong> {channels.email?.ready?'✓ Caixa autorizada':'⚠ Verificação pendente'} — {channels.email?.detail}</p><p><strong>WhatsApp Business:</strong> {channels.whatsapp?.connected?'✓ Conexão cadastrada':'⚠ Conexão não confirmada'}</p><p><strong>Pedido ao fornecedor em PDF:</strong> {channels.whatsapp?.fornecedor?.ready?'✓ Modelo aprovado':'⚠ Modelo pendente'} — {channels.whatsapp?.fornecedor?.detail}</p><p><strong>Ordem ao motorista em PDF:</strong> {channels.whatsapp?.motorista?.ready?'✓ Modelo aprovado':'⚠ Modelo pendente'} — {channels.whatsapp?.motorista?.detail}</p><small>Essa conferência não dispara mensagens. O aceite de envio não comprova a entrega ao destinatário.</small></>}</section>}
-    {data?<OrdersWorkspace standalone extraActions={extraActions} initialTab="dossie" data={data}
+    {data?<OrdersWorkspace standalone homeLink={registryCleanup?null:homeLink} extraActions={extraActions} initialTab="dossie" data={data}
      currentUser={profile}
      onRefresh={refresh} onCommit={commit} onSaveRegistry={saveRegistry} onManageUsers={openUsers}
      onNavigate={()=>setNotice('Esta operação está disponível na área principal do Forte Gestão.')}

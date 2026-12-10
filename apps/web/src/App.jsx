@@ -2393,7 +2393,7 @@ export default function App() {
             onLoad={()=>setTab("planejamento")}
             canAccess={canAccessTab}
             unread={whatsappUnread}
-            showMobilePurchases={isMaster && canAccessTab("comprasFornecedor")}
+            showPurchases={isMaster && canAccessTab("comprasFornecedor")}
             canBuy={canAccessTab("comprasFornecedor","editar")}
             navigation={navigation}
             canSell={canAccessGroup("vendas","editar")}
