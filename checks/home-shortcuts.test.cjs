@@ -45,3 +45,40 @@ test('read-only and unapproved users do not gain creation shortcuts or panel sum
   }finally{dom.window.close();}
  }
 });
+
+test('Forte Gestão installs one canonical application with the approved icon',()=>{
+ const fs=require('node:fs');
+ const path=require('node:path');
+ const web=path.resolve(__dirname,'../apps/web');
+ const read=p=>fs.readFileSync(path.join(web,p),'utf8');
+ const manifest=JSON.parse(read('public/manifest.webmanifest'));
+ assert.equal(manifest.name,'FORTE GESTÃO');
+ assert.equal(manifest.short_name,'FORTE GESTÃO');
+ assert.equal(manifest.id,'/');
+ assert.equal(manifest.start_url,'/');
+ for(const alias of ['pedidos-ft.webmanifest','financeiro.webmanifest'])
+  assert.deepEqual(JSON.parse(read('public/'+alias)),manifest);
+ for(const entry of ['index.html','pedidos-ft.html']){
+  const dom=new JSDOM(read(entry));
+  try{
+   const d=dom.window.document;
+   assert.equal(d.querySelector('meta[name="application-name"]').content,'FORTE GESTÃO');
+   assert.equal(d.querySelector('meta[name="apple-mobile-web-app-title"]').content,'FORTE GESTÃO');
+   assert.equal(d.querySelector('link[rel="manifest"]').getAttribute('href'),'/manifest.webmanifest');
+   assert.equal(d.querySelector('link[rel="icon"]').getAttribute('href'),'/icons/forte-gestao-192.png');
+   assert.equal(d.querySelector('link[rel="apple-touch-icon"]').getAttribute('href'),'/icons/forte-gestao-180.png');
+   assert.doesNotMatch(d.title,/FORTE-OP|Pedidos FT/);
+  }finally{dom.window.close();}
+ }
+ for(const n of [180,192,512]){
+  const icon=fs.readFileSync(path.join(web,'public/icons/forte-gestao-'+n+'.png'));
+  assert.equal(icon.subarray(0,8).toString('hex'),'89504e470d0a1a0a');
+  assert.equal(icon.readUInt32BE(16),n);
+  assert.equal(icon.readUInt32BE(20),n);
+ }
+ assert.deepEqual(manifest.icons.map(x=>x.src),['/icons/forte-gestao-192.png','/icons/forte-gestao-512.png']);
+ const sw=read('public/sw.js');
+ assert.match(sw,/forte-gestao-20261210-1/);
+ assert.doesNotMatch(sw,/forte-op-icon|icons\/forte-op-/);
+ assert.match(read('src/gestao-brand.js'),/GESTAO_ICON = '\/icons\/forte-gestao-192.png'/);
+});

@@ -1,22 +1,23 @@
 {
-  "name": "FORTE-OP — Financeiro integrado",
-  "short_name": "FORTE-OP",
-  "description": "Caixa, contas, cartões e estoque da Forte Atacarejo",
+  "name": "FORTE GESTÃO",
+  "short_name": "FORTE GESTÃO",
+  "description": "Gestão unificada: vendas, compras, vendas externas, carga direta, financeiro, frete, estoque e operações.",
   "id": "/",
-  "start_url": "/?app=financeiro",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#f4f7fb",
   "theme_color": "#ab0808",
   "icons": [
     {
-      "src": "/icons/forte-op-192.png",
+      "src": "/icons/forte-gestao-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/forte-op-512.png",
+      "src": "/icons/forte-gestao-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
