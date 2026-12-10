@@ -305,11 +305,11 @@ test('frete combinado é registrado na compra ou ajustado antes do retorno do fo
 test('cancelamento interno após carregamento preserva vendas, documentos e envios concluídos',()=>{
  const state=confirmed();
  const cargo=state.cargas[0],order=state.comprasFornecedor[0];
- Object.assign(cargo,{ordemEnviadaEm:'2026-10-09',vendaIds:['vinculada'],numeroNotaFiscal:'93'});
- state.vendas=[{id:'vinculada',cargaId:cargo.id,status:'ENTREGUE'}];
+ Object.assign(cargo,{ordemEnviadaEm:'2026-10-09',finalizadaEm:'2026-10-09',vendaIds:['vinculada'],numeroNotaFiscal:'93'});
+ state.vendas=[{id:'vinculada',cargaId:cargo.id,status:'APROVADO',formaPagamento:'PIX'}];
  state.documentos=[{id:'xml',cargaId:cargo.id,categoria:'XML NF'}];
  state.comunicacoes=[
-  {id:'enviado',cargaId:cargo.id,state:'SENT'},
+  {id:'enviado',cargaId:cargo.id,state:'SENT',kind:'ENTREGA',vendaIds:['vinculada'],reply:{answer:'SIM'}},
   {id:'fila',compraFornecedorId:order.id,state:'QUEUED'},
   {id:'outro',state:'QUEUED'}
  ];
