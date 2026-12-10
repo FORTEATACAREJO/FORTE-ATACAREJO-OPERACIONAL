@@ -47,6 +47,8 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as out:
               out.write(f'texto<<{marker}\n{task}\n{marker}\n')
           PY
+      - name: Preparar dependencias para testes locais
+        run: npm ci --ignore-scripts
       - name: Programar em ambiente isolado
         uses: openai/codex-action@v1
         with:
@@ -60,13 +62,27 @@ jobs:
             credenciais, bancos, deploys, nem altere workflows, configuracoes
             de seguranca, dependencias ou migracoes. Nao faca commits.
             Adicione testes pertinentes. Nao execute codigo de producao.
+            Trabalhe em um lote pequeno, preferencialmente ate 5 arquivos.
+            Limite absoluto: 20 arquivos e patch de 200000 bytes.
+            Confira git diff --stat e tamanho do patch antes de concluir.
+            Nao reformate arquivos inteiros nem amplie o escopo. Se a tarefa
+            for grande, entregue apenas uma etapa funcional testavel.
             Tarefa autorizada: ${{ steps.tarefa.outputs.texto }}
       - name: Exportar patch
         run: |
           git -c core.hooksPath=/dev/null add -N -- .
           git diff --no-ext-diff --no-textconv --binary "$GITHUB_SHA" -- > "$RUNNER_TEMP/forte.patch"
-          test -s "$RUNNER_TEMP/forte.patch"
-          test "$(wc -c < "$RUNNER_TEMP/forte.patch")" -le 200000
+          bytes=$(wc -c < "$RUNNER_TEMP/forte.patch")
+          printf "Patch exportado: %s bytes\n" "$bytes"
+          git diff --stat "$GITHUB_SHA" --
+          if [ "$bytes" -eq 0 ]; then
+            echo "::error::Codex nao deixou alteracoes exportaveis."
+            exit 1
+          fi
+          if [ "$bytes" -gt 200000 ]; then
+            echo "::error::Patch excede 200000 bytes; dividir tarefa em lotes menores."
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: forte-patch
