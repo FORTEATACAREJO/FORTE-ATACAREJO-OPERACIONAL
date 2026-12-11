@@ -3,7 +3,7 @@ import {useState} from 'react';
 import {supplierProducts,supplierTerms,supplierExpeditions} from '../../../supabase/functions/orders-workflow/domain.mjs';
 import {supplierBuyerCode} from '../../../supabase/functions/orders-workflow/supplier-buyer-codes.mjs';
 import {supplierFreightMode} from '../../../supabase/functions/orders-workflow/supplier-freight-mode.mjs';
-import {paymentBaseDate,paymentSchedule,paymentScheduleText} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
+import {DEFAULT_SUPPLIER_PURCHASE_TERM,paymentBaseDate,paymentSchedule,paymentScheduleText} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
 import {activeVehicleForDriver} from './frota-vinculos.mjs';
 import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
 
@@ -51,7 +51,7 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
  const title=manual?'Pedido manual ao fornecedor':'Agente Master — pedido ao fornecedor';
  const ciplan=isCiplan(supplier),freight=ciplan?'CIF':supplierFreightMode(supplier);
  const products=supplier?supplierProducts(data,supplier.id):[];
- const terms=supplier?supplierTerms(data,supplier.id):[];
+ const terms=supplier?supplierTerms(data,supplier.id,DEFAULT_SUPPLIER_PURCHASE_TERM):[];
  const origins=supplier?supplierExpeditions(data,supplier.id):[];
  const drivers=(data.motoristas||[]).filter(isDriverDraftSelectable);
  const driver=drivers.find(d=>d.id===form.driver);
@@ -95,7 +95,7 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
  </div>}
  <p className="ft-hint">Confira a prévia e continue para gravar o pedido. {manual?'O botão de envio fica na OS, pelo canal cadastrado.':'O envio é confirmado na OS.'}</p>
   {open&&<div>
-   <label>Fornecedor<select aria-label="Fornecedor" value={form.supplier} disabled={!!review} onChange={e=>{const id=e.target.value;const next=suppliers.find(s=>s.id===id);const origin=supplierExpeditions(data,id).find(o=>o.nome===next?.localCarregamentoPadrao)?.nome||'';update({supplier:id,items:[],origin,term:id?supplierTerms(data,id)[0]||'':''});}}><option value="">Selecione</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select></label>
+   <label>Fornecedor<select aria-label="Fornecedor" value={form.supplier} disabled={!!review} onChange={e=>{const id=e.target.value;const next=suppliers.find(s=>s.id===id);const origin=supplierExpeditions(data,id).find(o=>o.nome===next?.localCarregamentoPadrao)?.nome||'';update({supplier:id,items:[],origin,term:id?DEFAULT_SUPPLIER_PURCHASE_TERM:''});}}><option value="">Selecione</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.nome}</option>)}</select></label>
    <label>Comprador<select aria-label="Comprador" value="FORTE ATACAREJO LTDA" disabled={!!review} onChange={()=>{}}><option>FORTE ATACAREJO LTDA</option></select></label>
    <label>Código no fornecedor<select aria-label="Código no fornecedor" value={code} disabled={!!review} onChange={()=>{}}><option value={code}>{code||'A confirmar no cadastro do fornecedor'}</option></select></label>
    <label>Empresa / CNPJ<select aria-label="Empresa / CNPJ" value={form.unit} disabled={!!review} onChange={e=>update({unit:e.target.value})}><option value="">Selecione</option>{units.map(u=><option key={u.id} value={u.id}>{u.nome} — {u.cnpj}</option>)}</select></label>
