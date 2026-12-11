@@ -1,9 +1,8 @@
 from types import SimpleNamespace
-import re
 import unittest
 from unittest.mock import Mock, patch
 
-from ciplan_login_check import CHALLENGE, CIPLAN_GO, FISCAL_MAILBOX, LOGIN, ORIGIN, check_with_gmail
+from ciplan_login_check import CHALLENGE, CIPLAN_GO, CIPLAN_OTP_PATTERN, FISCAL_MAILBOX, LOGIN, ORIGIN, check_with_gmail
 from supplier_portal_login import PortalSession, login_only
 from otp_login import LoginStatus
 
@@ -63,12 +62,11 @@ class LoginCheckTest(unittest.TestCase):
         browser, token = Mock(), Mock()
         outcome = check_with_gmail(
             browser, access_token=token, password=self.password,
-            sender="login@example.test", subject="Código",
-            code_pattern=re.compile(r"Código (?P<code>[0-9]{6})"),
         )
         self.assertEqual(outcome, LoginStatus.AUTHENTICATED)
         mailbox.assert_called_once_with(
-            access_token=token, recipient=FISCAL_MAILBOX, sender="login@example.test", subject="Código",
+            access_token=token, recipient=FISCAL_MAILBOX,
+            sender="support@ciplan.com.br", subject="Código de acesso",
         )
         active_browser, profile, password = login.call_args.args
         self.assertIs(active_browser, browser)
@@ -76,3 +74,8 @@ class LoginCheckTest(unittest.TestCase):
         self.assertEqual(login.call_args.kwargs["otp_login"].recipient, FISCAL_MAILBOX)
         self.assertIs(password, self.password)
         token.assert_not_called()
+
+    def test_vendor_template_preserves_leading_zeros(self):
+        match = CIPLAN_OTP_PATTERN.search("Caro usuário, 012345 é o seu Código de acesso único.")
+        self.assertEqual(match.group("code"), "012345")
+        self.assertIsNone(CIPLAN_OTP_PATTERN.search("Pedido 012345 foi confirmado."))
