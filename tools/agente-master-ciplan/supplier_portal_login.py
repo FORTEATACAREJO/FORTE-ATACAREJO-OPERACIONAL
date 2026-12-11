@@ -5,7 +5,9 @@ from enum import StrEnum
 import re
 from urllib.parse import urlsplit
 
-from otp_login import LoginStatus
+class LoginStatus(StrEnum):
+    AUTHENTICATED = "AUTENTICADO"
+    MANUAL = "CONFERIR_LOGIN_MANUALMENTE"
 
 
 class LoginMode(StrEnum):
