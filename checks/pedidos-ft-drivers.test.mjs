@@ -64,3 +64,15 @@ test('confere placas e vínculo do conjunto sem bloquear CIF',()=>{
  assert.equal(supplierTransportDiffers({...order,modalidadeFrete:'CIF',placas:[]},binding),false);
  assert.equal(supplierTransportDiffers(order,{...binding,link:{id:'other'}}),true);
 });
+
+
+test('busca de motorista inclui placas atuais do conjunto além das placas históricas',()=>{
+ const [driver]=driverOptionsFrom([{
+  id:'draft-1',nome:'Motorista de Teste',cpf:'123.456.789-00',placa1:'ABC1A11',
+  placasBusca:['XYZ-2B22','DEF3C33'],ativo:false,statusCadastro:'PENDENTE_DOCUMENTOS',
+  cadastroAdministrativoLiberado:true,documentosConferidos:false
+ }],{draft:true});
+ assert.match(driver.search,/ABC1A11.*XYZ-2B22.*DEF3C33/);
+ assert.match(driver.search,/123\.456\.789-00/);
+ assert.match(driver.label,/documentos a conferir/);
+});

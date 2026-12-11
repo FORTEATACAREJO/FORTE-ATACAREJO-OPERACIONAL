@@ -25,7 +25,7 @@ export function driverOptionsFrom(drivers=[],{draft=false}={}){
   value:m.id,
   label:(m.nome||'Motorista')+(draft&&!isDriverSelectable(m)?' • cadastro ativo, documentos a conferir':' • '+(m.placa1||'placa pendente'))+
    ' • limite '+(Number(m.capacidadeMaximaKg||m.capacidadeAlvoKg||m.capacidade_operacional_kg)>0?Number(m.capacidadeMaximaKg||m.capacidadeAlvoKg||m.capacidade_operacional_kg).toLocaleString('pt-BR')+' kg':'não informado'),
-  search:[m.nome,m.cpf,m.placa1,m.placa2,m.placa3,m.placa4].join(' ')
+  search:[m.nome,m.cpf,m.placa1,m.placa2,m.placa3,m.placa4,...(m.placasBusca||[])].join(' ')
  }));
 }
 

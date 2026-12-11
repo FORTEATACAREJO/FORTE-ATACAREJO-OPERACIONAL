@@ -3,6 +3,7 @@ import {supabase} from './supabase.js';
 import ForteOpMigrationAudit from './ForteOpMigrationAudit.jsx';
 import {isDriverSelectable,isDriverDraftSelectable,driverRegistrationWarnings} from './pedidos-ft-drivers.mjs';
 import {activeVehicleForDriver,linkedVehicleForRegistration,plateKey,validPlate,vehicleMatchesPlate} from './frota-vinculos.mjs';
+import {searchKey} from '../../../supabase/functions/orders-workflow/complements.mjs';
 import {driverIdentityKeys,reconcileFleetDrivers} from './frota-identidade.mjs';
 import FleetLinkManager from './FleetLinkManager.jsx';
 import OperationalDriverApproval from './OperationalDriverApproval.jsx';
@@ -26,22 +27,24 @@ const cpfValido=value=>{
 };
 const maskCpf=value=>{const d=digits(value);return d.length===11?`***.${d.slice(3,6)}.${d.slice(6,9)}-**`:'PENDENTE';};
 
-export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDataRefresh,forForm,initialView='motoristas',initialDriverId=''}){
+export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDataRefresh,forForm,initialView='motoristas',initialDriverId='',initialMode='view'}){
  const [query,setQuery]=useState('');
  const [view]=useState('motoristas');
- const [reviewId,setReviewId]=useState('');
- const [vehicleEditorId,setVehicleEditorId]=useState(initialDriverId);
+ const [reviewId,setReviewId]=useState(initialMode==='edit'?initialDriverId:'');
+ const [vehicleEditorId,setVehicleEditorId]=useState(initialView==='veiculos'?initialDriverId:'');
  const [links,setLinks]=useState([]),[fleetReady,setFleetReady]=useState(false);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [legacy,setLegacy]=useState([]),[existing,setExisting]=useState([]),[vehicles,setVehicles]=useState([]);
- const [selected,setSelected]=useState(null),[form,setForm]=useState(EMPTY),[editor,setEditor]=useState(false);
- const editorRef=useRef(null);
+ const [selected,setSelected]=useState(null),[form,setForm]=useState(EMPTY),[editor,setEditor]=useState(initialMode==='new');
+ const editorRef=useRef(null),initialCardRef=useRef(null);
  useEffect(()=>{if(editor&&editorRef.current)editorRef.current.scrollIntoView({block:'start',behavior:'instant'});},[editor,selected]);
+ useEffect(()=>{if(fleetReady&&initialMode==='edit')initialCardRef.current?.scrollIntoView({block:'start'});},[fleetReady,initialMode]);
  const selectable=forForm==='fornecedor'?isDriverDraftSelectable:isDriverSelectable;
- const operational=data?.motoristas||[];
+ const [freshDrivers,setFreshDrivers]=useState(null);
+ const operational=freshDrivers||data?.motoristas||[];
  const {fichas,unresolved}=useMemo(()=>reconcileFleetDrivers(existing,operational),[existing,operational]);
  const term=query.trim().toLocaleLowerCase('pt-BR');
- const rows=fichas
+ const rows=[...fichas,...unresolved.filter(({conflict})=>!conflict).map(({driver})=>({driver,orderDriver:driver,aliases:[]}))]
   .filter(({driver})=>isAdmin||driver.ativo!==false)
   .map(({driver,orderDriver,aliases})=>{
    const linkedIds=[...new Set([driver.id,...aliases])].filter(id=>links.some(link=>link.motorista_operacional_id===id));
@@ -49,7 +52,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    const linkNeedsReview=linkedIds.some(id=>id!==driver.id)||aliases.some(id=>id!==driver.id);
    return {driver,orderDriver,vehicle,linkNeedsReview,capacity:vehicle?vehicle.capacidade_kg:driver.capacidade_operacional_kg};
   })
-  .filter(({driver,vehicle})=>[driver.nome,driver.cpf,driver.cnh].join(' ').toLocaleLowerCase('pt-BR').includes(term)||vehicleMatchesPlate(vehicle,term));
+  .filter(({driver,orderDriver,vehicle})=>!term||[driver.nome,driver.cpf,driver.cnh,orderDriver?.placa1,orderDriver?.placa2,orderDriver?.placa3,orderDriver?.placa4].some(value=>searchKey(value).includes(searchKey(term)))||vehicleMatchesPlate(vehicle,term));
  const knownIds=new Set([...existing,...operational].flatMap(driverIdentityKeys).filter(key=>key.startsWith('id:')));
  const legacyRows=legacy.filter(l=>!knownIds.has('id:'+l.id_origem))
   .filter(l=>[l.dados?.nome,l.dados?.cpf,l.dados?.whatsapp].join(' ').toLocaleLowerCase('pt-BR').includes(term));
@@ -74,8 +77,13 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   }
  }
  useEffect(()=>{let live=true;load().catch(e=>{if(live)setMessage(e.message)});return()=>{live=false}},[isAdmin]);
+ async function reloadOperational(){
+  const state=await onDataRefresh?.();
+  if(state?.motoristas)setFreshDrivers(state.motoristas);
+  return state;
+ }
  async function refresh(){
-  setBusy(true);try{await load();setMessage('Consulta de motoristas e veículos atualizada. Motoristas pendentes continuam indisponíveis para expedição.')}catch(e){setMessage(e.message||String(e))}finally{setBusy(false)}
+  setBusy(true);try{await Promise.all([load(),reloadOperational()]);setMessage('Consulta de motoristas e veículos atualizada. Motoristas pendentes continuam indisponíveis para expedição.')}catch(e){setMessage(e.message||String(e))}finally{setBusy(false)}
  }
  function begin(row=null){
   setSelected(row?.id_origem||null);
@@ -114,6 +122,19 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    setMessage('Rascunho salvo sem ativar motorista. Pendências: '+missing.length+'.');
    await load();
   }catch(e){setMessage(e.message||'Erro ao salvar rascunho.');}finally{setBusy(false)}
+ }
+ async function prepareDriver(id,select=false){
+  const {data:result,error}=await supabase.functions.invoke('orders-workflow',{body:{
+   action:'DRIVER_PREPARE',motoristaId:id,requestId:crypto.randomUUID()
+  }});
+  if(error||result?.error){
+   let detail=result?.error;
+   if(!detail&&error?.context)try{detail=(await error.context.json()).error;}catch{}
+   throw Error(detail||error?.message||'Falha ao atualizar o cadastro de compras.');
+  }
+  const state=await reloadOperational();
+  const confirmed=state?.motoristas?.find(driver=>driver.id===result.motoristaId);
+  if(select&&onPick&&isDriverDraftSelectable(confirmed))onPick(confirmed.id,null,confirmed);
  }
  async function save(event){
   event.preventDefault();
@@ -159,7 +180,9 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
     if(marked.error)note+=' Atenção: o status do histórico precisa ser conferido.';
    }
    setMessage(note);
-   setEditor(false);setSelected(null);setForm(EMPTY);await load();
+   setEditor(false);setSelected(null);setForm(EMPTY);
+   if(forForm==='fornecedor')await prepareDriver(result.data,true);
+   await load();
   }catch(e){setMessage(e.message||'Não foi possível gravar.')}finally{setBusy(false)}
  }
  const fields=[
@@ -187,7 +210,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  <div className="ft-driver-cards">{rows.map(({driver:m,orderDriver,vehicle,linkNeedsReview,capacity})=>{
    const eligible=selectable(orderDriver)&&(!isDriverSelectable(orderDriver)||m.ativo===true);
   const selectableVehicle=activeVehicleForDriver({links,vehicles,driverId:orderDriver?.id})?.vehicle;
-  return <article className="ft-driver-card" key={m.id}>
+  return <article className="ft-driver-card" key={m.id} ref={m.id===initialDriverId||orderDriver?.id===initialDriverId?initialCardRef:undefined}>
   <strong className="ft-driver-name">{m.nome||'NOME NÃO INFORMADO'}</strong>
   <span>CPF: {maskCpf(m.cpf)} · CNH: {m.cnh||m.cnhNumero?'Informada':'A conferir'}</span>
   {vehicle?<span><b>Veículo vinculado:</b> {vehicle.placa}{vehicle.placas_carretas?.length?' · Carretas '+vehicle.placas_carretas.join(' / '):''}{vehicle.proprietario_nome?' · '+vehicle.proprietario_nome:''} · Capacidade: {Number(vehicle.capacidade_kg)>0?Number(vehicle.capacidade_kg).toLocaleString('pt-BR')+' kg':'não informada'}</span>:fleetReady&&<span>Veículo a vincular</span>}
@@ -201,10 +224,14 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   <span className="ft-driver-status">{eligible&&isDriverSelectable(orderDriver)&&selectableVehicle?'APTO PARA EXPEDIÇÃO':orderDriver?.cadastroAdministrativoLiberado?'CADASTRO ATIVO · DOCUMENTOS A CONFERIR':orderDriver?.preAprovadoCadastro?'PRÉ-APROVADO CADASTRAL · DOCUMENTOS A CONFERIR':'INATIVO — NECESSITA APROVAÇÃO'}</span>
   <details className="ft-driver-more"><summary>Documentos e atualização cadastral</summary>
   {driverRegistrationWarnings(m).length>0&&<p className="ft-driver-status" role="status">Avisos: {driverRegistrationWarnings(m).join(' • ')}</p>}
-  {isAdmin&&orderDriver&&<button type="button" className="ft-driver-approve-button" disabled={busy} onClick={()=>setReviewId(old=>old===m.id?'':m.id)}>{reviewId===m.id?'FECHAR CONFERÊNCIA':isDriverSelectable(orderDriver)?'REVISAR DOCUMENTOS':'CONFERIR / LIBERAR MOTORISTA'}</button>}
+  {isAdmin&&orderDriver&&<button type="button" className="ft-driver-approve-button" disabled={busy} onClick={()=>setReviewId(old=>old===m.id||old===orderDriver?.id?'':m.id)}>{(reviewId===m.id||reviewId===orderDriver?.id)?'FECHAR CONFERÊNCIA':isDriverSelectable(orderDriver)?'REVISAR DOCUMENTOS':'CONFERIR / LIBERAR MOTORISTA'}</button>}
   {isAdmin&&orderDriver&&<DriverIntake driver={orderDriver}/>}
-  {reviewId===m.id&&orderDriver&&<OperationalDriverApproval driver={orderDriver} onCancel={()=>setReviewId('')} onSaved={async result=>{setMessage(result?.warning||'Conferência gravada.');if(onDataRefresh)await onDataRefresh();setReviewId('');}}/>}
+  {(reviewId===m.id||reviewId===orderDriver?.id)&&orderDriver&&<OperationalDriverApproval driver={orderDriver} onCancel={()=>setReviewId('')} onSaved={async result=>{setMessage(result?.warning||'Conferência gravada.');await reloadOperational();setReviewId('');}}/>}
   </details>
+  {isAdmin&&!orderDriver&&forForm!=='ordem'&&<button type="button" disabled={busy} onClick={async()=>{
+   setBusy(true);try{await prepareDriver(m.id,forForm==='fornecedor');setMessage('Motorista disponível para preparar pedidos.');}
+   catch(e){setMessage(e.message);}finally{setBusy(false);}
+  }}>Usar no pedido</button>}
   {onPick&&(eligible
     ?<button type="button" disabled={busy} onClick={()=>onPick(orderDriver.id,selectableVehicle||null)}>SELECIONAR PARA O PEDIDO</button>
     :<small>Cadastro disponível para conferência. Não habilitado para emissão de ordem.</small>)}

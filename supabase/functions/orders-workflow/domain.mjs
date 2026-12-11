@@ -167,6 +167,23 @@ export function applyWorkflow(original,b,p,{id,at}){
  if(sheet){result=sheet;if(requestedAction==='SALE_EDIT'){const rows=arr(s,'vendas').filter(v=>v.id===b.vendaId||v.grupoPedidoId===b.vendaId);for(const j of arr(s,'comunicacoes').filter(j=>j.vendaIds?.some(id=>rows.some(v=>v.id===id))&&['QUEUED','BLOCKED','FAILED'].includes(j.state)))Object.assign(j,{state:'CANCELLED',reason:'PEDIDO EDITADO'});queueCustomer(s,rows,'AJUSTE',id,at);}
  }else if(b.action==='OPERATIONAL_RULES_SAVE'){
   result=saveOperationalRules(s,p,b.rules);
+ }else if(b.action==='DRIVER_PREPARE'){
+  if(!privileged(p))fail('Cadastro de compras restrito a Master ou Administrador.');
+  const driver=b.internalRegisteredDriver;
+  if(!driver||driver.id!==b.motoristaId||!String(driver.nome||'').trim())fail('Motorista não localizado no cadastro da empresa.');
+  if(/INATIVO|BLOQUEAD|RECUSAD|REPROVAD/.test(norm(driver.status_ia)))fail('Cadastro bloqueado. Confira a ficha do motorista.');
+  const records=arr(s,'motoristas');
+  const cpf=String(driver.cpf||'').replace(/\D/g,'');
+  const matches=records.filter(m=>m.id===driver.id||m.freteMotoristaId===driver.id||
+   (cpf.length===11&&String(m.cpf||'').replace(/\D/g,'')===cpf));
+  if(matches.length>1||(matches.length===1&&matches[0].id!==driver.id))fail('Já existe uma ficha de compras para este CPF. Consulte o cadastro existente.');
+  const old=matches[0];
+  if(old?.bloqueadoGestor||/INATIVO|BLOQUEAD|RECUSAD|REPROVAD/.test(norm(old?.statusCadastro)))fail('Cadastro bloqueado pelo gestor.');
+  if(!old)s.motoristas=[...records,{id:driver.id,nome:driver.nome,cpf,telefone:driver.whatsapp||'',whatsapp:driver.whatsapp||'',
+   cnhNumero:driver.cnh||'',cnhCategoria:driver.categoria_cnh||'',ativo:false,statusCadastro:'PENDENTE_DOCUMENTOS',
+   cadastroAdministrativoLiberado:true,documentosConferidos:false,elegivelParaCarga:false}];
+  else old.cadastroAdministrativoLiberado=true;
+  result={motoristaId:driver.id,warning:'Cadastro disponível para preparar o pedido. Confira a documentação antes da expedição.'};
  }else if(b.action==='DRIVER_REVIEW'){
   if(!privileged(p))fail('Somente Master ou Administrador pode conferir e habilitar motoristas.');
   const m=arr(s,'motoristas').find(x=>String(x.id)===String(b.motoristaId))||fail('Motorista não localizado no cadastro operacional.');
