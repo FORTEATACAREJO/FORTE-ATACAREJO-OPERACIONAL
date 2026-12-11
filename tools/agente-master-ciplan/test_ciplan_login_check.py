@@ -1,10 +1,9 @@
 from types import SimpleNamespace
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
-from ciplan_login_check import CHALLENGE, CIPLAN_GO, CIPLAN_OTP_PATTERN, FISCAL_MAILBOX, LOGIN, ORIGIN, check_with_gmail
-from supplier_portal_login import PortalSession, login_only
-from otp_login import LoginStatus
+from ciplan_login_check import CHALLENGE, CIPLAN_GO, LOGIN, ORIGIN
+from supplier_portal_login import LoginStatus, PortalSession, login_only
 
 
 class LoginCheckTest(unittest.TestCase):
@@ -56,26 +55,7 @@ class LoginCheckTest(unittest.TestCase):
         route.abort.assert_called_once_with()
         context.close.assert_called_once_with()
 
-    @patch("ciplan_login_check.login_only", return_value=LoginStatus.AUTHENTICATED)
-    @patch("ciplan_login_check.GmailOtpMailbox")
-    def test_entry_point_binds_the_existing_fiscal_mailbox(self, mailbox, login):
-        browser, token = Mock(), Mock()
-        outcome = check_with_gmail(
-            browser, access_token=token, password=self.password,
-        )
-        self.assertEqual(outcome, LoginStatus.AUTHENTICATED)
-        mailbox.assert_called_once_with(
-            access_token=token, recipient=FISCAL_MAILBOX,
-            sender="support@ciplan.com.br", subject="Código de acesso",
-        )
-        active_browser, profile, password = login.call_args.args
-        self.assertIs(active_browser, browser)
-        self.assertIs(profile, CIPLAN_GO)
-        self.assertEqual(login.call_args.kwargs["otp_login"].recipient, FISCAL_MAILBOX)
-        self.assertIs(password, self.password)
-        token.assert_not_called()
-
-    def test_vendor_template_preserves_leading_zeros(self):
-        match = CIPLAN_OTP_PATTERN.search("Caro usuário, 012345 é o seu Código de acesso único.")
-        self.assertEqual(match.group("code"), "012345")
-        self.assertIsNone(CIPLAN_OTP_PATTERN.search("Pedido 012345 foi confirmado."))
+    def test_missing_bridge_leaves_login_unopened(self):
+        browser = Mock()
+        self.assertEqual(login_only(browser, CIPLAN_GO, self.password), LoginStatus.MANUAL)
+        browser.new_context.assert_not_called()
