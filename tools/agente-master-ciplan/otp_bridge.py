@@ -3,20 +3,24 @@
 import json
 import re
 from time import monotonic, sleep
-from urllib.request import Request
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import uuid4
 
-from gmail_otp_mailbox import read_google
-from otp_login import LoginStatus
+from supplier_portal_login import LoginStatus
 
 
 ENDPOINT = "https://gtwecfyffjszghnvtlzr.supabase.co/functions/v1/ciplan-otp-bridge"
 
 
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise RuntimeError("Redirecionamento inesperado da Central Gmail.")
+
+
 class OtpBridge:
-    def __init__(self, key, *, transport=read_google, clock=monotonic, pause=sleep):
+    def __init__(self, key, *, transport=None, clock=monotonic, pause=sleep):
         self.key = key
-        self.transport = transport
+        self.transport = transport or build_opener(NoRedirect()).open
         self.clock = clock
         self.pause = pause
 
