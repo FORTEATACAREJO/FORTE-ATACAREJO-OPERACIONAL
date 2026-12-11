@@ -18,9 +18,12 @@
 }
 
 .pedidos-ft-integrated {
+ background: transparent;
+}
+
+.pedidos-ft-integrated > .pedidos-ft-standalone {
  min-height: auto;
  padding: 0 0 1rem;
- background: transparent;
 }
 
 .pedidos-ft-toolbar {

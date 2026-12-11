@@ -84,11 +84,13 @@ export default function PedidosFTApp({profile,data,initialTab,onRefresh,onCommit
   <button type="button" onClick={event=>{closeTools(event);setRegistryCleanup(true);}}>Saneamento de cadastros</button>
   <button type="button" disabled={checkingChannels} onClick={event=>{closeTools(event);checkChannels();}}>Conferir e-mail de pedidos</button>
  </>;
- return <section className="pedidos-ft-page pedidos-ft-standalone pedidos-ft-integrated">
-  {registryCleanup&&<RegistryCleanup onClose={()=>setRegistryCleanup(false)} onSaved={onRefresh}/>}
-  {channels&&<section className="ft-channel-check" role="status"><header><h3>Verificação do e-mail de pedidos</h3><button type="button" onClick={()=>setChannels(null)}>Fechar</button></header>{channels.error?<p className="ft-warning">{channels.error}</p>:<><p><strong>E-mail Hostinger:</strong> {channels.email?.ready?'✓ Caixa autorizada':'⚠ Verificação pendente'} — {channels.email?.detail}</p><small>A conferência consulta a autorização da caixa corporativa.</small></>}</section>}
-  {data?<OrdersWorkspace standalone extraActions={extraActions} initialTab={initialTab} data={data}
-   currentUser={profile} onRefresh={onRefresh} onCommit={onCommit} onSaveRegistry={saveRegistry} onManageUsers={openUsers}
-   onNavigate={onNavigate} onBilling={onBilling}/>:<p role="status">Carregando as compras…</p>}
- </section>;
+ return <div className="pedidos-ft-page pedidos-ft-integrated">
+  <section className="pedidos-ft-standalone">
+   {registryCleanup&&<RegistryCleanup onClose={()=>setRegistryCleanup(false)} onSaved={onRefresh}/>}
+   {channels&&<section className="ft-channel-check" role="status"><header><h3>Verificação do e-mail de pedidos</h3><button type="button" onClick={()=>setChannels(null)}>Fechar</button></header>{channels.error?<p className="ft-warning">{channels.error}</p>:<><p><strong>E-mail Hostinger:</strong> {channels.email?.ready?'✓ Caixa autorizada':'⚠ Verificação pendente'} — {channels.email?.detail}</p><small>A conferência consulta a autorização da caixa corporativa.</small></>}</section>}
+   {data?<OrdersWorkspace standalone extraActions={extraActions} initialTab={initialTab} data={data}
+    currentUser={profile} onRefresh={onRefresh} onCommit={onCommit} onSaveRegistry={saveRegistry} onManageUsers={openUsers}
+    onNavigate={onNavigate} onBilling={onBilling}/>:<p role="status">Carregando as compras…</p>}
+  </section>
+ </div>;
 }

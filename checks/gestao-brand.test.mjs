@@ -98,6 +98,7 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
    control.dispatchEvent(new window.Event('change',{bubbles:true}));
    await new Promise(resolve=>setTimeout(resolve,5));
   }
+  await waitFor(()=>document.querySelector('.pedidos-ft-page > .pedidos-ft-standalone .ft-app'));
   await (await button('Pedido com Agente Master')).click();
   await select('Fornecedor','ciplan');
   await select('Empresa / CNPJ','go');
