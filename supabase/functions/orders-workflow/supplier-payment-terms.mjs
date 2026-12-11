@@ -1,3 +1,5 @@
+export const DEFAULT_SUPPLIER_PURCHASE_TERM = '14 dias';
+
 const isBancoFibra = raw => /^14\s*(?:dias?\s*)?(?:[-–]\s*)?(?:banco\s+)?fibra$/i.test(String(raw??'').trim());
 
 // Uma condição negociada é uma unidade; os dias são os vencimentos previstos.
