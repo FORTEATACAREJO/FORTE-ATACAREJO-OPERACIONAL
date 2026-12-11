@@ -4,7 +4,7 @@ import unittest
 from unittest.mock import Mock
 
 from otp_bridge import ENDPOINT, OtpBridge
-from otp_login import LoginStatus
+from supplier_portal_login import LoginStatus
 
 
 class BridgeTest(unittest.TestCase):
@@ -40,3 +40,12 @@ class BridgeTest(unittest.TestCase):
         session = Mock()
         self.assertEqual(self.bridge.authenticate(session), LoginStatus.MANUAL)
         session.request_code.assert_not_called()
+
+    def test_rejected_code_is_not_retried(self):
+        self.responses = [{"status": "CRIADA"}, {"status": "CODIGO", "code": "001234"}]
+        session = Mock()
+        session.request_code.return_value = True
+        session.verify_code.return_value = False
+        self.assertEqual(self.bridge.authenticate(session), LoginStatus.MANUAL)
+        self.assertEqual(len(self.requests), 2)
+        session.verify_code.assert_called_once_with("001234")
