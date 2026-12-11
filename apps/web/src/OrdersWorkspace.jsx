@@ -16,7 +16,7 @@ import {workflowCapacityCheck,capacityMessage} from '../../../supabase/functions
 import {useRef,useState,useEffect} from 'react';
 import {supabase,getAuthContext} from './supabase';
 import {hashBlob} from './gmail';
-import {paymentDays} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
+import {DEFAULT_SUPPLIER_PURCHASE_TERM,paymentDays} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
 import {PALLETS,DOCUMENTS,norm,isResaleProduct,supplierProducts,supplierTerms,supplierCost,supplierLocationPrices,supplierExpeditions,palletQuantity,salePrice,documentStatus} from '../../../supabase/functions/orders-workflow/domain.mjs';
 import {PURCHASE_MODES,searchKey,filterOrders,canEditPurchase,palletReleaseNeeded} from '../../../supabase/functions/orders-workflow/complements.mjs';
 import './orders-workspace.css';
@@ -170,7 +170,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const origem=pickup?.nome||'';
   const required=requiredVotorantimUnit(data.unidades,value);
   set({...form,...(votorantimBuyerCnpj(value)?{unidadeId:required?.id||''}:{}),...(form===supplier&&form.fornecedorId&&form.fornecedorId!==value?{numeroPedidoFornecedor:'',gmailInvoiceSourceId:''}:{}),fornecedorId:value,origem,regraPallets:preferenciaPaletes||PALLETS[1],modalidadeCompra:'PADRAO',
-   palletQuantidadeAjustada:'',justificativaPallets:'',pagamento:supplierTerms(data,value)[0]||'',
+   palletQuantidadeAjustada:'',justificativaPallets:'',pagamento:f?DEFAULT_SUPPLIER_PURCHASE_TERM:'',
    modalidadeFrete:supplierFreightMode(f),itens:saleIds.length?purchaseSeed(data,saleIds).itens:[blankItem()],cargaId:''});
  };
  const changeItem=(form,set,index,patch)=>set({...form,palletQuantidadeAjustada:'',justificativaPallets:'',itens:form.itens.map((i,n)=>n===index?{...i,...patch}:i)});
