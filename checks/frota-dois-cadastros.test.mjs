@@ -51,3 +51,75 @@ test('central de Cadastros fica no menu inicial do Pedidos FT e usa seus callbac
  assert.match(registry,/request\.forForm==='dossie'\?undefined:/);
  assert.match(app,/integratedPurchases=tab==="comprasFornecedor"&&isMaster/);
 });
+
+test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async()=>{
+ const {build}=await import('esbuild');
+ const {JSDOM}=await import('jsdom');
+ const bundle=await build({
+  stdin:{
+   contents:`
+    import {createRoot} from 'react-dom/client';
+    import Directory from './apps/web/src/DriverDirectory.jsx';
+    createRoot(document.getElementById('root')).render(
+      <Directory data={{motoristas:[]}} isAdmin initialMode="new" forForm="fornecedor"/>
+    );
+   `,
+   resolveDir:process.cwd(),loader:'jsx',
+  },
+  bundle:true,write:false,format:'iife',jsx:'automatic',outfile:'fixture.js',
+  plugins:[{name:'fixture',setup(build){
+   build.onResolve({filter:/^\.\/supabase(?:\.js)?$/},()=>({path:'supabase',namespace:'fixture'}));
+   build.onLoad({filter:/supabase/,namespace:'fixture'},()=>({contents:`
+     const data={
+      fc_motoristas:[{id:'driver',nome:'Motorista de teste',ativo:true}],
+      fc_veiculos:[{id:'vehicle',placa:'XYZ9A87',ativo:true,placas_carretas:[]}],
+      fc_frota_vinculos:[{id:'link',veiculo_id:'vehicle',motorista_operacional_id:'driver',fim_em:null}]
+     };
+     export const getAuthContext=()=>null;
+     export const supabase={
+      from(table){const q={select:()=>q,order:()=>q,is:()=>q,
+       limit:()=>Promise.resolve({data:data[table]||[],error:null})};return q;},
+      rpc(){window.writes++;throw Error('Cadastro duplicado');}
+     };
+   `}));
+  }}],
+ });
+ const dom=new JSDOM('<div id="root"></div>',{url:'https://fixture.test',runScripts:'outside-only'});
+ const {window}=dom;
+ async function find(check){
+  for(let i=0;i<100;i++){
+   const result=check();
+   if(result)return result;
+   await new Promise(resolve=>setTimeout(resolve,5));
+  }
+  assert.fail('O fluxo do cadastro não chegou ao estado esperado');
+ }
+ try{
+  window.HTMLElement.prototype.scrollIntoView=()=>{};
+  window.writes=0;
+  window.eval(bundle.outputFiles.find(f=>f.path.endsWith('.js')).text);
+  await find(()=>window.document.querySelector('.ft-driver-card'));
+  const form=window.document.querySelector('form.ft-driver-form');
+  const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;
+  const fill=(label,value)=>{
+   const input=[...form.querySelectorAll('label')].find(el=>el.textContent===label)?.querySelector('input');
+   assert.ok(input,label);
+   set.call(input,value);
+   input.dispatchEvent(new window.Event('input',{bubbles:true}));
+  };
+  fill('Nome completo','Motorista de teste');
+  fill('WhatsApp com DDD','11999999999');
+  fill('Placa do cavalo','XYZ-9A87');
+  fill('Nome completo do proprietário','Titular de teste');
+  fill('Chave Pix do frete','teste@example.test');
+  form.querySelector('button[type=submit]').click();
+  const feedback=await find(()=>form.querySelector('[role=alert]'));
+  assert.match(feedback.textContent,/XYZ9A87 já está cadastrada/);
+  const reopen=[...form.querySelectorAll('button')].find(button=>button.textContent==='Abrir ficha existente');
+  reopen.click();
+  await find(()=>!window.document.querySelector('form.ft-driver-form'));
+  assert.equal(window.document.querySelector('[aria-label="Buscar motorista pelo nome, CPF ou placa"]').value,'XYZ9A87');
+  assert.match(window.document.querySelector('.ft-driver-card').textContent,/Motorista de teste.*XYZ9A87/);
+  assert.equal(window.writes,0);
+ }finally{dom.window.close();}
+});
