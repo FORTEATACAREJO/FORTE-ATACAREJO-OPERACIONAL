@@ -3,3 +3,47 @@
 /* Forte Gestão: mobile cards, no horizontal scrolling for sales. */
 .sheet-mobile-cards{display:none}.operation-sheet,.sheet-editor{min-width:0;max-width:100%;box-sizing:border-box}.sheet-editor input[type=file]{display:block;width:100%;max-width:100%;box-sizing:border-box;min-width:0}.sheet-editor button{max-width:100%;overflow-wrap:anywhere;white-space:normal}.sheet-file-name{display:block;overflow-wrap:anywhere;font-size:.8rem;color:#536273;margin:.25rem 0}.sheet-editor .sheet-toolbar label{min-width:0;max-width:100%;width:100%}.sheet-editor .sheet-toolbar button{min-height:48px}
 @media(max-width:700px){.operation-sheet .sheet-desktop-table{display:none}.sheet-mobile-cards{display:grid;gap:12px;margin:12px 0}.sheet-mobile-card{display:grid;gap:10px;padding:14px;border:1px solid #cbd5e1;border-radius:12px;background:#fff;min-width:0}.sheet-mobile-heading,.sheet-mobile-item{display:flex;align-items:center;justify-content:space-between;gap:10px}.sheet-mobile-heading{font-size:20px}.sheet-mobile-heading input{width:24px!important;height:24px;flex:0 0 24px}.sheet-mobile-item span{min-width:0;overflow-wrap:anywhere}.sheet-mobile-total{font-size:22px}.sheet-mobile-status{color:#526273}.sheet-mobile-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.sheet-mobile-actions button{width:100%;min-height:52px;white-space:normal;font-size:16px;background:#175ca5;color:#fff}.sheet-mobile-actions .sheet-green{background:#17663b}.operation-sheet .sheet-toolbar{flex-wrap:wrap}.operation-sheet input:not([type=checkbox]){max-width:100%;min-width:0;box-sizing:border-box}}
+
+.sheet-heading,.sheet-controls {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.operation-sheet .sheet-heading {
+ padding:0;margin:0 0 16px;background:transparent;color:#122c49;border:0;
+}
+.operation-sheet .sheet-heading h2 {margin:0;color:inherit;font-size:clamp(1.25rem,3vw,1.65rem)}
+.sheet-controls {align-items:start}
+.sheet-views,.sheet-more>div,.sheet-related {display:flex;flex-wrap:wrap;gap:6px}
+.sheet-more {position:relative}
+.sheet-more>summary {min-height:44px;display:flex;align-items:center;cursor:pointer;padding:0 10px;border:1px solid #cbd5e1;border-radius:8px;color:#183858;background:#fff}
+.sheet-more>div {position:absolute;z-index:5;right:0;top:calc(100% + 4px);width:min(220px,70vw);display:grid;background:#fff;border:1px solid #cbd5e1;border-radius:10px;padding:8px;box-shadow:0 8px 24px #0f294426}
+.sheet-related {display:grid;border-top:1px solid #dce4ed;padding-top:6px}
+.operation-sheet .sheet-views button,.operation-sheet .sheet-more button {
+ border:1px solid #cbd5e1;background:#fff;color:#1b3959;padding:8px 10px;border-radius:8px;
+ font-size:.875rem;white-space:normal;text-transform:none;
+}
+.operation-sheet .sheet-views button[aria-pressed=true] {background:#e4eef9;border-color:#346497;color:#132f51;font-weight:700}
+.operation-sheet .sheet-create {background:#13538d;color:white;border-radius:8px;text-transform:none;padding:8px 12px}
+.operation-sheet .sheet-search {display:block;width:100%;margin:12px 0 14px;min-width:0}
+.operation-sheet .sheet-selection {padding:10px;background:#eff5fb;border-radius:10px}
+.operation-sheet .sheet-selection b {flex-basis:100%;font-size:.875rem;color:#1b3959}
+.operation-sheet .sheet-selection button {white-space:normal;text-transform:none}
+.operation-sheet button.sheet-delete {border:1px solid #bc5260;background:#fff5f5;color:#8c182a;font-weight:700;text-transform:none}
+.operation-sheet button.sheet-delete:hover {background:#ffe3e6}
+.operation-sheet button.sheet-delete-confirm {color:#fff;background:#a21c31}
+.operation-sheet button.sheet-delete-confirm:hover {background:#801424}
+.sheet-delete-dialog {box-sizing:border-box;width:min(440px,calc(100% - 32px));padding:20px;border:1px solid #cad6e4;border-radius:14px;color:#152d47;background:#fff;box-shadow:0 14px 44px #152b4c38}
+.sheet-delete-dialog::backdrop {background:#132a4770}
+.sheet-delete-dialog h3 {margin:0;font-size:1.15rem}
+.sheet-delete-actions {display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-top:16px}
+.sheet-delete-actions button:not(.sheet-delete) {color:#183858;background:#eef3fa}
+@media(max-width:700px) {
+ .operation-sheet.sheet-sales {padding:12px}
+ .sheet-sales .sheet-heading {margin-bottom:10px}
+ .sheet-sales .sheet-controls {gap:6px}
+ .sheet-sales .sheet-views {flex:1}
+ .operation-sheet.sheet-sales .sheet-views button {flex:1;min-width:0}
+ .sheet-sales .sheet-mobile-card {gap:8px;padding:12px}
+ .sheet-sales .sheet-mobile-heading {font-size:1rem;overflow-wrap:anywhere}
+ .sheet-sales .sheet-mobile-item {font-size:.875rem}
+ .sheet-sales .sheet-mobile-total {font-size:1.1rem}
+ .sheet-sales .sheet-mobile-status {justify-self:start;border-radius:6px;padding:4px 7px;background:#edf4fc;color:#22466c;font-size:.75rem}
+ .sheet-sales .sheet-mobile-actions button {min-height:44px;font-size:.875rem;border-radius:8px;text-transform:none}
+}

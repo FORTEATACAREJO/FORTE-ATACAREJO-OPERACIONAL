@@ -217,3 +217,19 @@ body{font-size:15px!important}.sideNav>button{font-size:11px!important}.dashboar
 .balcaoFastActions button:disabled{opacity:.5;cursor:not-allowed}
 #balcao-orcamentos{scroll-margin-top:86px}
 @media(max-width:650px){.balcaoFastActions{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));padding:8px}.balcaoFastActions button{min-width:0;padding:9px 5px;font-size:11px}}
+
+.moduleAttachBar > input[type="file"] {
+ flex: 1 1 12rem;
+ min-width: 0;
+ max-width: 100%;
+ box-sizing: border-box;
+}
+@media (max-width: 620px) {
+ .moduleAttachBar {
+  flex-wrap: wrap;
+ }
+ .moduleAttachBar > input[type="file"] {
+  width: 100%;
+  flex-basis: 100%;
+ }
+}

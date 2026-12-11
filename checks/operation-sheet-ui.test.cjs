@@ -15,3 +15,71 @@ test('spreadsheet filter survives component remount and is scoped to the signed-
  const wait=async f=>{for(let i=0;i<100;i++){if(f())return;await new Promise(r=>setTimeout(r,5));}assert.fail('Filter did not settle');};
  try{w.TextEncoder=TextEncoder;w.TextDecoder=TextDecoder;w.eval(code.outputFiles.find(f=>f.path.endsWith('.js')).text);await wait(()=>w.document.querySelector('[aria-label="Buscar na planilha"]'));let input=w.document.querySelector('[aria-label="Buscar na planilha"]');const setter=Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,'value').set;setter.call(input,'Cliente preservado');input.dispatchEvent(new w.Event('input',{bubbles:true}));await new Promise(r=>setTimeout(r,10));w.toggle();await wait(()=>!w.document.querySelector('input'));w.toggle();await wait(()=>w.document.querySelector('input'));assert.equal(w.document.querySelector('[aria-label="Buscar na planilha"]').value,'Cliente preservado');w.owner();await wait(()=>w.document.querySelector('[aria-label="Buscar na planilha"]').value==='');}finally{w.close();}
 });
+
+test('Excluir venda confirma no cartão e envia o grupo ao Histórico',async()=>{
+ const source=`
+  import React,{useState} from 'react';
+  import {createRoot} from 'react-dom/client';
+  import Sheet from './apps/web/src/OperationSheet.jsx';
+  import {applyWorkflow} from './supabase/functions/orders-workflow/domain.mjs';
+  const profile={user_id:'master',perfil:'MASTER',empresa_id:'fixture',ativo:true,status_aprovacao:'APROVADO'};
+  const sale={id:'a',grupoPedidoId:'ga',numeroVenda:'VEN-A',cliente:'Cliente A',status:'APROVADO',qtd:10,produto:'Cimento'};
+  function Harness(){
+   const [data,setData]=useState({vendas:[sale,{...sale,id:'b',qtd:20}],documentos:[{id:'doc',vendaId:'ga'}]});
+   window.data=data;
+   return <Sheet data={data} canEdit currentUser={profile} onCommit={async body=>{
+    window.calls.push(body);
+    const result=applyWorkflow(data,body,profile,{id:'event',at:'2026-12-11T12:00:00Z'});
+    setData(result.state);
+    return result.result;
+   }}/>;
+  }
+  createRoot(document.getElementById('root')).render(<Harness/>);
+ `;
+ const code=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'jsx'},bundle:true,write:false,
+  format:'iife',jsx:'automatic',outfile:'harness.js',plugins:[{name:'mock-supabase',setup(b){
+   b.onResolve({filter:/^\.\/supabase(?:\.js)?$/},()=>({path:'mock',namespace:'fixture'}));
+   b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const supabase=null;export const getAuthContext=()=>null;'}));
+  }}]});
+ const dom=new JSDOM('<div id="root"></div>',{url:'https://fixture.test/?forte_view=painelUnicoVendas',runScripts:'outside-only'});
+ const w=dom.window;
+ async function read(find){
+  for(let i=0;i<100;i++){
+   const result=find();
+   if(result)return result;
+   await new Promise(r=>setTimeout(r,5));
+  }
+  assert.fail('A tela de exclusão não chegou ao estado esperado');
+ }
+ const button=(root,label)=>[...root.querySelectorAll('button')].find(b=>b.textContent===label);
+ try{
+  w.TextEncoder=TextEncoder;w.TextDecoder=TextDecoder;w.structuredClone=structuredClone;w.calls=[];
+  w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
+  w.eval(code.outputFiles.find(f=>f.path.endsWith('.js')).text);
+  const card=await read(()=>w.document.querySelector('.sheet-mobile-card'));
+  const table=await read(()=>w.document.querySelector('.sheet-desktop-table tbody'));
+  assert.equal(w.document.querySelector('.sheet-selection'),null);
+  assert.ok(button(table,'Excluir venda'));
+  button(card,'Excluir venda').click();
+  let dialog=await read(()=>w.document.querySelector('dialog[open]'));
+  assert.match(dialog.textContent,/Excluir venda VEN-A/);
+  assert.equal(w.calls.length,0);
+  button(dialog,'Voltar').click();
+  await read(()=>!w.document.querySelector('dialog'));
+  assert.equal(w.calls.length,0);
+  button(card,'Excluir venda').click();
+  dialog=await read(()=>w.document.querySelector('dialog[open]'));
+  button(dialog,'Confirmar exclusão').click();
+  await read(()=>!w.document.querySelector('.sheet-mobile-card'));
+  assert.equal(w.calls.length,1);
+  assert.equal(w.calls[0].action,'SALE_CANCEL');
+  assert.equal(w.calls[0].vendaId,'ga');
+  assert.equal(w.data.vendas.length,2);
+  assert.ok(w.data.vendas.every(v=>v.status==='CANCELADA'));
+  assert.equal(w.data.documentos[0].id,'doc');
+  button(w.document,'Histórico (1)').click();
+  const historical=await read(()=>w.document.querySelector('.sheet-mobile-card'));
+  assert.equal(button(historical,'Excluir venda'),undefined);
+  assert.equal(w.location.search,'?forte_view=painelUnicoVendas');
+ }finally{w.close();}
+});

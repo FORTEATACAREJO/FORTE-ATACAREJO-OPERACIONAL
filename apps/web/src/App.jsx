@@ -940,6 +940,7 @@ export default function App() {
   const tab=requestedTab===navigationRoot||(requestedTab.startsWith("group:")?canAccessGroup(requestedTab.slice(6)):canAccessTab(requestedTab))?requestedTab:navigationRoot;
   useEffect(()=>tabHistory.setGuard(screen=>screen===navigationRoot||(screen.startsWith("group:")?canAccessGroup(screen.slice(6)):canAccessTab(screen))));
   const salesArea=salesAreaFor(tab);
+  const salesPanel=tab==="painelUnicoVendas";
   const integratedPurchases=tab==="comprasFornecedor"&&isMaster&&workflowInitialTab!=="venda";
   async function refreshPurchases(){
     const remote=await loadCloudState();
@@ -2196,7 +2197,7 @@ export default function App() {
           </div>
           <div className="headerActions"><span className="mode">{currentUser?.nome}</span></div>
         </header>
-        {tab !== "home" && (
+        {tab !== "home" && !salesPanel && (
           <div className="moduleBreadcrumb">
             <button className="ghost dark" onClick={() => tabHistory.back()}>
               ← VOLTAR
@@ -2304,7 +2305,7 @@ export default function App() {
               </section>
             );
           })()}
-        <OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>
+        {!salesPanel&&<OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>}
         {tab === "home" && isMaster && <ConnectMirror client={supabase} mode="VENDAS"/>}
         {tab === "home" && (
           <HomeCompactV47
@@ -2320,11 +2321,11 @@ export default function App() {
             onNavigate={screen=>{if(screen==="balcao")setCounterInitialMode("VENDA");navigateOperation(screen);}}
           />
         )}
-        <div className="systemDate">
+        {!salesPanel&&<div className="systemDate">
           <b>DATA/HORA DO SISTEMA:</b> {stamp()}
-        </div>
+        </div>}
         <BottomNav active={salesBottomTab(tab)} items={[{id:"home",label:"Início",icon:"home"},...(canAccessGroup("vendas")?[{id:"painelUnicoVendas",label:"Vendas",icon:"file"},{id:"new-sale",label:"Vender",icon:"plus",primary:true}]:[]),...(canAccessTab("painelCargas")?[{id:"painelCargas",label:"Cargas",icon:"truck"}]:[])]} onSelect={id=>{if(id==="new-sale"){setWorkflowInitialTab("venda");setTab("comprasFornecedor");}else setTab(id);}} onMore={()=>drawer.setOpen(true)}/>
-        {tab !== "home" && !tab.startsWith("group:") && tab !== "clientes" && !integratedPurchases && (
+        {tab !== "home" && !tab.startsWith("group:") && tab !== "clientes" && !integratedPurchases && !salesPanel && (
           <ModuleAttachBar
             data={data}
             onChange={setData}
@@ -3058,7 +3059,7 @@ export default function App() {
         {tab === "diretas" && (
           <VendasDiretasPanel data={data} onChange={setData} currentUser={currentUser} onDistribuir={loadId=>setModal({type:"distribute",loadId})} onNotas={()=>setTab("conferencia")} onEmails={c=>c?iaConferirEmails(c):alert("VINCULE A NOTA A UMA CARGA PARA BUSCAR OS DOCUMENTOS.")}/>
         )}
-        {tab === "painelUnicoVendas" && <OperationSheet key="vendas" data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
+        {tab === "painelUnicoVendas" && <OperationSheet key="vendas" salesNavigation={<OperationContextNav compact screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>} data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
         {tab==="comprasFornecedor"&&(integratedPurchases?
           <PedidosFTApp key={workflowInitialTab} data={cloudReady.current?data:null} profile={getAuthContext()?.profile||currentUser}
             initialTab={workflowInitialTab} onRefresh={refreshPurchases} onCommit={commitOrderWorkflow}
