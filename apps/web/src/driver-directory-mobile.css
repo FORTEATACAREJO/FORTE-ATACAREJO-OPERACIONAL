@@ -45,3 +45,13 @@
 .ft-driver-review .ft-driver-review-actions button:disabled{opacity:.48;cursor:not-allowed}
 .ft-driver-review-feedback{border-radius:8px;padding:10px;background:#f6ebd7;font-weight:650}
 @media(max-width:600px){.ft-driver-review{padding:12px;scroll-margin-top:150px}.ft-driver-review-grid{grid-template-columns:1fr}}
+
+.ft-driver-form-feedback {
+ margin: 0;
+ padding: 12px;
+ border: 1px solid #e9bebe;
+ border-radius: 8px;
+ background: #fff3f3;
+ color: #7f1d1d;
+ overflow-wrap: anywhere;
+}
