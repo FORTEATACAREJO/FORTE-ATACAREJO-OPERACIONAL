@@ -11,7 +11,7 @@ import {isResaleProduct,supplierProducts,supplierProductTerms} from './supplier-
 export {isResaleProduct,supplierProducts} from './supplier-catalog.mjs';
 import {queueDriverOrder} from './driver-dispatch.mjs';
 import {linkFreightReceipt,receiptSyncResult} from './freight-receipts.mjs';
-import {sheetAction,linkSales,unlinkSale,terminalSale} from './operation-sheet.mjs';
+import {sheetAction,linkSales,unlinkSale,terminalSale,clientDestinations} from './operation-sheet.mjs';
 import {requireCapacity,isProvisionalCommercialOrder} from './capacity.mjs';
 import {PURCHASE_MODES,driverSnapshot,supplierSnapshot,canEditPurchase,palletReleaseNeeded,supplierWasSent} from './complements.mjs';
 import {CUSTOMER_AUTOMATIC_MESSAGES_ENABLED,purchaseSnapshot,queueCustomer,queueLoading,itemsText,phone} from './communications.mjs';
@@ -229,7 +229,13 @@ export function applyWorkflow(original,b,p,{id,at}){
   const palletRule=(sameSupplier&&old.regraPallets)||supplierPalletRule(f);
   if(palletRule&&b.regraPallets&&b.regraPallets!==palletRule)fail('Use a condição de paletes do fornecedor ou a já gravada no pedido.');
   if(palletRule)b={...b,regraPallets:palletRule};
-  if(b.destinacaoExclusiva===true||old?.destinacaoExclusiva){const priorLoad=old&&arr(s,'cargas').find(c=>c.id===old.cargaId);b={...b,destinoTipo:priorLoad?.destinoTipo||'A DEFINIR',destino:priorLoad?.destino||'A DEFINIR'};}
+  if(b.destinacaoExclusiva===true||old?.destinacaoExclusiva){
+   const priorLoad=old&&arr(s,'cargas').find(c=>c.id===old.cargaId);
+   const informed=String(b.destino||'').trim();
+   b={...b,destinoTipo:priorLoad?.destinoTipo||(b.destinoTipo==='VENDA DIRETA'?'VENDA DIRETA':'A DEFINIR'),
+    destino:priorLoad?.destino||(informed&&informed!=='A DEFINIR'?informed:u.nome)};
+  }
+  if(!String(b.destino||'').trim())b={...b,destino:u.nome};
   if(!['GALPÃO','VENDA DIRETA','A DEFINIR'].includes(b.destinoTipo))fail('Selecione o tipo de destino.');
   const order={id:old?.id||id,numero:old?.numero||nextOS(s),fornecedorId:f.id,fornecedor:f.nome,unidadeId:u.id,unidade:u.nome,modalidadeCompra:b.modalidadeCompra||'PADRAO',fornecedorSnapshot:supplierSnapshot(f,u),cnpjComprador:buyerCnpj(u),motoristaSnapshot:driverSnapshot(m),confirmacaoCapacidade:capacityDecision,codigoFornecedor:supplierBuyerCode(f,u),itens,pesoKg,custoTotal:cents(itens.reduce((a,i)=>a+i.total,0)),qtd:itens.reduce((a,i)=>a+i.qtd,0),produto:itens.map(i=>i.produto).join(' / '),motoristaId:m?.id||'',motorista:m?.nome||'',veiculoId:m?.veiculoId||'',vinculoFrotaId:m?.vinculoFrotaId||'',transportadoraNome:m?.transportadoraNome||'',placas:m?[m.placa1,m.placa2,m.placa3,m.placa4].filter(Boolean):[],origem:text(b.origem,'expedição'),destino:text(b.destino,'destino'),destinoTipo:b.destinoTipo,modalidadeFrete:supplierFreight,pagamento:payment,...schedule,...pallets(s,b,p,at),nfPalletsAplica:b.regraPallets!==PALLETS[1],origemPreenchimento:b.origemPreenchimento||'MANUAL',protocolo:old?.protocolo||'',protocoloMotoristaId:old?.protocoloMotoristaId||'',protocoloDataReferencia:old?.protocoloDataReferencia||'',protocoloGeradoEm:old?.protocoloGeradoEm||'',protocoloHistorico:structuredClone(old?.protocoloHistorico||[]),status:'RASCUNHO — NÃO ENVIADO',criadaEm:old?.criadaEm||at,criadaPor:old?.criadaPor||p.nome,...(old?(old.responsavelPedido?{responsavelPedido:old.responsavelPedido}:{}):{responsavelPedido:purchaseResponsible(p)}),revisao:old?(old.revisao||0)+1:0,historico:[...(old?.historico||[]),{id,acao:old?'EDIÇÃO':'CRIAÇÃO',at,actor:p.user_id,motivo:editReason,...(old?{antes:purchaseSnapshot(old)}:{})}]};
   if(old?.numeroPedidoFornecedor){
@@ -238,7 +244,7 @@ export function applyWorkflow(original,b,p,{id,at}){
   if(old){const c=arr(s,'cargas').find(c=>c.id===old.cargaId);if(c?.vendaIds?.length&&(c.fornecedorId!==order.fornecedorId||c.unidadeId!==order.unidadeId))fail('Carga com vendas vinculadas: mantenha fornecedor e unidade.');for(const v of arr(s,'vendas').filter(v=>c?.vendaIds?.includes(v.id))){const i=order.itens.find(i=>i.produtoId===v.produtoId);const qty=arr(s,'vendas').filter(x=>c.vendaIds.includes(x.id)&&x.produtoId===v.produtoId).reduce((a,x)=>a+Number(x.qtd),0);if(!i||qty>i.qtd)fail('Ajuste primeiro as vendas vinculadas.');}order.cargaId=old.cargaId;order.codigoCarga=old.codigoCarga;if(c)Object.assign(c,{...order,itensPedido:structuredClone(order.itens),pesoPedidoKg:order.pesoKg,qtdPedida:order.qtd,condicaoFornecedor:order.pagamento,localCarregamento:order.origem,qtdSemDestino:order.qtd-arr(s,'vendas').filter(v=>c.vendaIds?.includes(v.id)).reduce((a,v)=>a+Number(v.qtd),0),id:c.id,codigo:c.codigo,compraFornecedorId:old.id,status:'VERMELHO',ordemRevisadaEm:null,ordemRevisadaPor:null,vendaIds:c.vendaIds||[],fase:'PEDIDO EDITADO — CONFERIR ESPELHO'});for(const j of arr(s,'comunicacoes').filter(j=>j.compraFornecedorId===old.id&&['QUEUED','BLOCKED','FAILED'].includes(j.state))){j.state='CANCELLED';j.reason='PEDIDO EDITADO';}s.comprasFornecedor=arr(s,'comprasFornecedor').map(x=>x.id===old.id?order:x);}else s.comprasFornecedor=[...arr(s,'comprasFornecedor'),order];const c=ensureLoad(s,order,id+'-carga',at);if(!old&&supplierFreight==='FOB'&&m&&String(b.fretePorTon??'').trim()){
    if(!privileged(p)&&p.permissoes?.editarFrete!==true)fail('Sem autorização para registrar o frete interno.');
    saveAgreedFreight(c,b.fretePorTon,{id,at,userId:p.user_id});
-  }if(b.destinacaoExclusiva===true||c.destinacaoExclusiva){order.destinacaoExclusiva=true;c.destinacaoExclusiva=true;}if(m&&!provisional)assignOrderProtocol(s,order,c,m,at);if(b.vendaIds?.length){linkSales(s,c,b.vendaIds);c.destinoTipo='VENDA DIRETA';}if(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')c.qtdSemDestino=0;c.fase='PEDIDO EM CONFERÊNCIA — ENVIO PENDENTE';if(b.internalSupplierInvoice){const nf=b.internalSupplierInvoice;const fiscal={chave:nf.key,numero:nf.invoiceNumber,totalCentavos:nf.totalFiscalCentavos,emitidaEm:nf.issuedAt,sourceId:nf.sourceId,itens:structuredClone(nf.items),parcelas:structuredClone(nf.installments||[]),conferenciaPendente:true};order.nfPreenchimento=fiscal;c.nfPreenchimento=structuredClone(fiscal);for(const line of order.itens){const actual=nf.items.find(i=>i.produtoId===line.produtoId);line.totalFiscalCentavos=actual.totalFiscalCentavos;line.custoFiscalUnitario=actual.totalFiscalCentavos/100/actual.qtd;}c.itens=structuredClone(order.itens);c.itensPedido=structuredClone(order.itens);order.historico.push({id,acao:'NF-E IMPORTADA PARA CONCILIAÇÃO',chave:nf.key,at,actor:p.user_id});}const official=String(b.numeroPedidoFornecedor??'').trim();if(official){officialUnique(s,f.id,official,c.id,order.id);const evidence='Número oficial informado no cadastro do pedido'+(String(b.origemPreenchimento||'').startsWith('IA')?' — leitura conferida pelo usuário':' — preenchimento manual');Object.assign(order,{numeroPedidoFornecedor:official,evidenciaRetorno:evidence,confirmadoEm:at,confirmadoPor:p.nome,pedidoRegistradoExternamente:true,status:'AGUARDANDO NOTAS FISCAIS'});order.historico.push({id,acao:'CONFIRMAÇÃO DO NÚMERO NO CADASTRO',numero:official,evidencia:evidence,at,actor:p.user_id});Object.assign(c,{numeroPedidoFornecedor:official,fase:'AGUARDANDO NOTAS FISCAIS',pedidoConfirmadoEm:at,pedidoConfirmadoPor:p.nome,evidenciaPedido:evidence});}result={id:order.id,numero:order.numero,cargaId:c.id};
+  }if(b.destinacaoExclusiva===true||c.destinacaoExclusiva){order.destinacaoExclusiva=true;c.destinacaoExclusiva=true;}if(m&&!provisional)assignOrderProtocol(s,order,c,m,at);if(b.vendaIds?.length)linkSales(s,c,b.vendaIds);if(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')c.qtdSemDestino=0;c.fase='PEDIDO EM CONFERÊNCIA — ENVIO PENDENTE';if(b.internalSupplierInvoice){const nf=b.internalSupplierInvoice;const fiscal={chave:nf.key,numero:nf.invoiceNumber,totalCentavos:nf.totalFiscalCentavos,emitidaEm:nf.issuedAt,sourceId:nf.sourceId,itens:structuredClone(nf.items),parcelas:structuredClone(nf.installments||[]),conferenciaPendente:true};order.nfPreenchimento=fiscal;c.nfPreenchimento=structuredClone(fiscal);for(const line of order.itens){const actual=nf.items.find(i=>i.produtoId===line.produtoId);line.totalFiscalCentavos=actual.totalFiscalCentavos;line.custoFiscalUnitario=actual.totalFiscalCentavos/100/actual.qtd;}c.itens=structuredClone(order.itens);c.itensPedido=structuredClone(order.itens);order.historico.push({id,acao:'NF-E IMPORTADA PARA CONCILIAÇÃO',chave:nf.key,at,actor:p.user_id});}const official=String(b.numeroPedidoFornecedor??'').trim();if(official){officialUnique(s,f.id,official,c.id,order.id);const evidence='Número oficial informado no cadastro do pedido'+(String(b.origemPreenchimento||'').startsWith('IA')?' — leitura conferida pelo usuário':' — preenchimento manual');Object.assign(order,{numeroPedidoFornecedor:official,evidenciaRetorno:evidence,confirmadoEm:at,confirmadoPor:p.nome,pedidoRegistradoExternamente:true,status:'AGUARDANDO NOTAS FISCAIS'});order.historico.push({id,acao:'CONFIRMAÇÃO DO NÚMERO NO CADASTRO',numero:official,evidencia:evidence,at,actor:p.user_id});Object.assign(c,{numeroPedidoFornecedor:official,fase:'AGUARDANDO NOTAS FISCAIS',pedidoConfirmadoEm:at,pedidoConfirmadoPor:p.nome,evidenciaPedido:evidence});}result={id:order.id,numero:order.numero,cargaId:c.id};
  }else if(b.action==='TEST_ORDERS_PURGE'){
   if(p.perfil!=='MASTER')fail('Exclusão definitiva exclusiva do MASTER.');
   if(b.testeConfirmado!==true||b.confirmacao!=='EXCLUIR OPERAÇÕES DE TESTE')fail('Confirme a exclusão das operações de teste.');
@@ -462,19 +468,28 @@ export function applyWorkflow(original,b,p,{id,at}){
   const c=load(),j=queueDriverOrder(s,c,at,id);result={cargaId:c.id,jobIds:[j.id],state:j.state};
  }else if(b.action==='LOAD_DESTINATION'){
   const c=load(),o=arr(s,'comprasFornecedor').find(x=>x.id===c.compraFornecedorId||x.cargaId===c.id);
-  if(c.finalizadaEm||c.estoqueConsolidado||c.ordemMotoristaEnviada||c.fretePublicadaId)fail('Carga expedida, finalizada ou incorporada: exige revisão administrativa.');
-  if(!['GALPÃO','VENDA DIRETA'].includes(b.destinoTipo))fail('Selecione uma modalidade exclusiva.');
-  const linked=arr(s,'vendas').filter(v=>(v.cargaId===c.id||(c.vendaIds||[]).includes(v.id))&&!/CANCELAD/.test(norm(v.status)));
-  if(b.destinoTipo==='GALPÃO'&&linked.length)fail('Desvincule as vendas antes de selecionar o galpão.');
-  const warehouse=arr(s,'unidades').find(u=>String(u.cnpj||'').replace(/\D/g,'')==='49832961000232'&&u.ativo!==false);
-  if(b.destinoTipo==='GALPÃO'&&!warehouse)fail('Unidade de Caldas Novas não localizada.');
+  if(c.finalizadaEm||c.estoqueConsolidado)fail('O destino está encerrado após o fechamento ou a entrada em estoque.');
+  if(!['GALPÃO','VENDA DIRETA','A DEFINIR'].includes(b.destinoTipo))fail('Selecione um destino válido.');
+  const linked=arr(s,'vendas').filter(v=>(v.cargaId===c.id||(c.vendaIds||[]).includes(v.id))&&!v.excluidaEm&&!/CANCELAD|REPROVAD/.test(norm(v.status)));
+  if(b.destinoTipo!=='VENDA DIRETA'&&linked.length)fail('Desvincule as vendas antes de destinar a carga integralmente à unidade.');
+  const buyer=arr(s,'unidades').find(u=>u.id===(c.unidadeId||o?.unidadeId)&&u.ativo!==false);
+  if(!buyer)fail('Unidade compradora não localizada.');
+  const informed=String(b.destino??'').trim();
+  const recommended=(b.destinoTipo==='VENDA DIRETA'&&clientDestinations(linked))||buyer.nome;
+  const next={destinacaoExclusiva:true,destinoTipo:b.destinoTipo,destino:text(informed||recommended,'destino'),
+   destinoEnderecoEditado:!!informed&&informed!==recommended,destinoEstoqueUnidadeId:b.destinoTipo==='GALPÃO'?buyer.id:'',
+   qtdSemDestino:b.destinoTipo==='GALPÃO'?0:Number(c.qtd||0)-linked.reduce((a,v)=>a+Number(v.qtd),0)};
   const before={destino:c.destino,destinoTipo:c.destinoTipo};
-  Object.assign(c,{destinacaoExclusiva:true,destinoTipo:b.destinoTipo,destino:b.destinoTipo==='GALPÃO'?'GALPÃO DE CALDAS NOVAS':'VENDA DIRETA — CLIENTES VINCULADOS',destinoEstoqueUnidadeId:b.destinoTipo==='GALPÃO'?warehouse.id:'',qtdSemDestino:b.destinoTipo==='GALPÃO'?0:Number(c.qtd||0)-linked.reduce((a,v)=>a+Number(v.qtd),0),ordemRevisadaEm:null,ordemRevisadaPor:null});
-  if(o)o.destinacaoExclusiva=true;
-  c.historicoOperacao=[...(c.historicoOperacao||[]),{id,at,actor:p.user_id,acao:'DESTINAÇÃO EXCLUSIVA',antes:before,depois:{destino:c.destino,destinoTipo:c.destinoTipo}}];result={cargaId:c.id};
+  const notices=arr(s,'comunicacoes').filter(j=>j.cargaId===c.id&&j.audience==='MOTORISTA');
+  if(notices.some(j=>['SENDING','UNCERTAIN'].includes(j.state)))fail('Confira o envio da ordem em andamento antes de mudar o destino.');
+  for(const j of notices.filter(j=>['QUEUED','BLOCKED','FAILED'].includes(j.state)))Object.assign(j,{state:'CANCELLED',reason:'DESTINO ALTERADO'});
+  Object.assign(c,next,{ordemRevisadaEm:null,ordemRevisadaPor:null});
+  if(o)Object.assign(o,{destinacaoExclusiva:true,destino:c.destino,destinoTipo:c.destinoTipo});
+  c.historicoOperacao=[...(c.historicoOperacao||[]),{id,at,actor:p.user_id,acao:'ALTERAÇÃO DE DESTINO',antes:before,depois:{destino:c.destino,destinoTipo:c.destinoTipo}}];
+  result={cargaId:c.id,warning:c.ordemMotoristaEnviada||c.ordemEnviadaEm||c.fretePublicadaId?'Destino atualizado. Confira a ordem já enviada antes de prosseguir.':undefined};
  }else if(b.action==='WAREHOUSE_RECEIPT'){
   const c=load();if(!privileged(p)&&p.permissoes?.incorporarEstoque!==true&&p.permissoes?.estoque!==true&&p.permissoes?.['ESTOQUE']?.editar!==true)fail('Sem autorização para movimentar estoque.');
-  if(!c.destinacaoExclusiva||c.destinoTipo!=='GALPÃO'||!c.destinoEstoqueUnidadeId)fail('Recebimento exclusivo do Galpão de Caldas Novas.');
+  if(!c.destinacaoExclusiva||c.destinoTipo!=='GALPÃO'||!c.destinoEstoqueUnidadeId)fail('Recebimento exclusivo na unidade de destino da carga.');
   if(arr(s,'vendas').some(v=>(v.cargaId===c.id||(c.vendaIds||[]).includes(v.id))&&!/CANCELAD/.test(norm(v.status))))fail('Carga com clientes vinculados.');
   if(c.estoqueConsolidado||arr(s,'estoqueMov').some(m=>m.cargaId===c.id||m.referencia===c.codigo&&String(m.tipo).startsWith('ENTRADA')))fail('Entrada já registrada; confira o estoque.');
   if(typeof b.importar!=='boolean')fail('Informe sim ou não.');
@@ -482,7 +497,7 @@ export function applyWorkflow(original,b,p,{id,at}){
   if(b.importar){if(b.recebimentoIntegral!==true)fail('Confirme o recebimento físico integral.');
    const o=arr(s,'comprasFornecedor').find(x=>x.id===c.compraFornecedorId),nf=c.nfPreenchimento||o?.nfPreenchimento;
    if(!supplierInvoiceReady(arr(s,'documentos'),c,nf))fail('Importe e valide o PDF e o XML desta OS antes de incorporar estoque.');
-   const unit=byId(s,'unidades',c.destinoEstoqueUnidadeId,'Unidade do galpão');if(String(unit.cnpj||'').replace(/\D/g,'')!=='49832961000232')fail('Unidade do galpão inválida.');
+   const unit=byId(s,'unidades',c.destinoEstoqueUnidadeId,'Unidade do galpão');if(unit.ativo===false)fail('Unidade de destino inativa.');
    if(arr(s,'estoqueMov').some(m=>m.chaveNfe===nf.chave))fail('NF já incorporada ao estoque.');
    if(nf.itens.length!==c.itens.length||nf.itens.some(i=>!c.itens.some(x=>x.produtoId===i.produtoId&&Number(x.qtd)===Number(i.qtd))))fail('Concilie integralmente os produtos e quantidades antes da entrada.');
    s.estoqueMov=[...arr(s,'estoqueMov'),...nf.itens.map((i,index)=>({id:id+'-'+index,cargaId:c.id,chaveNfe:nf.chave,produtoId:i.produtoId,produto:i.produto,marca:i.marca,unidade:unit.nome,unidadeId:unit.id,tipo:'ENTRADA - COMPRA FORTE / CARGA',qtd:i.qtd,quantidade:i.qtd,custoUnitario:i.totalFiscalCentavos/100/i.qtd,data:at.slice(0,10),dataHora:at,criadoEm:at,usuario:p.nome,origem:'RECEBIMENTO INTEGRAL GALPÃO',referencia:c.codigo}))];c.estoqueConsolidado=true;c.estoqueImportadoEm=at;

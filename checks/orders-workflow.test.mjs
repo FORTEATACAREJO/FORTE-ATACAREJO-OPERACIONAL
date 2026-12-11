@@ -246,7 +246,7 @@ test('OS no rodapé e xPed permitem encontrar a compra ainda sem número oficial
 
 test('número manual na criação grava a compra e a mesma OS, preserva zeros e bloqueia duplicidade',()=>{const out=execute(base(),{...supplier,numeroPedidoFornecedor:' 000123 '});const s=out.state;assert.equal(s.comprasFornecedor.length,1);assert.equal(s.cargas.length,1);assert.equal(s.comprasFornecedor[0].numeroPedidoFornecedor,'000123');assert.equal(s.cargas[0].numeroPedidoFornecedor,'000123');assert.equal(s.cargas[0].id,out.result.cargaId);assert.equal(s.comprasFornecedor[0].status,'AGUARDANDO NOTAS FISCAIS');assert.throws(()=>execute(s,{...supplier,numeroPedidoFornecedor:'000123'}),/já utilizado/);assert.throws(()=>execute(s,{action:'SUPPLIER_SEND',id:out.result.id,canal:'EMAIL'}),/Confirme o reenvio/);});
 
-test('destinação exclusiva: galpão integral nunca se mistura a clientes e só recebe por confirmação',()=>{const seed=base();seed.unidades.push({id:'go',nome:'Filial Caldas Novas',cnpj:'49832961000232'});let s=execute(seed,{...supplier,destinacaoExclusiva:true,destino:'',destinoTipo:'A DEFINIR'}).state;const c=s.cargas[0].id;assert.equal(s.cargas[0].destinoTipo,'A DEFINIR');s=execute(s,{action:'LOAD_DESTINATION',cargaId:c,destinoTipo:'GALPÃO'}).state;assert.equal(s.cargas[0].qtdSemDestino,0);assert.equal(s.cargas[0].destinoEstoqueUnidadeId,'go');assert.throws(()=>execute(s,{...sale,osVendaId:c}),/galpão/i);s=execute(s,sale).state;assert.throws(()=>execute(s,{action:'SALE_LINK',cargaId:c,vendaId:s.vendas[0].grupoPedidoId}),/galpão/i);s=execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:false}).state;assert.equal((s.estoqueMov||[]).length,0);assert.throws(()=>execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}),/XML/);s.cargas[0].nfPreenchimento={chave:'1'.repeat(44),sourceId:'xml',itens:[{produtoId:'p',produto:'Cimento CSN',marca:'CSN',qtd:800,totalFiscalCentavos:1760000}]};s.documentos.push({id:'xml-doc',cargaId:c,categoria:'XML NF',gmailSourceId:'xml',validationStatus:'VALIDADO'});assert.throws(()=>execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}),/PDF/);s.documentos.push({id:'pdf-doc',cargaId:c,categoria:'PDF NF',validationStatus:'VALIDADO'});s=execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}).state;assert.equal(s.estoqueMov.length,1);assert.equal(s.estoqueMov[0].qtd,800);assert.equal(s.estoqueMov[0].unidadeId,'go');assert.throws(()=>execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}),/já registrada/);});
+test('destinação exclusiva: galpão integral nunca se mistura a clientes e só recebe por confirmação',()=>{const seed=base();seed.unidades.push({id:'go',nome:'Filial Caldas Novas',cnpj:'49832961000232'});let s=execute(seed,{...supplier,destinacaoExclusiva:true,destino:'',destinoTipo:'A DEFINIR'}).state;const c=s.cargas[0].id;assert.equal(s.cargas[0].destinoTipo,'A DEFINIR');s=execute(s,{action:'LOAD_DESTINATION',cargaId:c,destinoTipo:'GALPÃO'}).state;assert.equal(s.cargas[0].qtdSemDestino,0);assert.equal(s.cargas[0].destinoEstoqueUnidadeId,'u');assert.throws(()=>execute(s,{...sale,osVendaId:c}),/galpão/i);s=execute(s,sale).state;assert.throws(()=>execute(s,{action:'SALE_LINK',cargaId:c,vendaId:s.vendas[0].grupoPedidoId}),/galpão/i);s=execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:false}).state;assert.equal((s.estoqueMov||[]).length,0);assert.throws(()=>execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}),/XML/);s.cargas[0].nfPreenchimento={chave:'1'.repeat(44),sourceId:'xml',itens:[{produtoId:'p',produto:'Cimento CSN',marca:'CSN',qtd:800,totalFiscalCentavos:1760000}]};s.documentos.push({id:'xml-doc',cargaId:c,categoria:'XML NF',gmailSourceId:'xml',validationStatus:'VALIDADO'});assert.throws(()=>execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}),/PDF/);s.documentos.push({id:'pdf-doc',cargaId:c,categoria:'PDF NF',validationStatus:'VALIDADO'});s=execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}).state;assert.equal(s.estoqueMov.length,1);assert.equal(s.estoqueMov[0].qtd,800);assert.equal(s.estoqueMov[0].unidadeId,'u');assert.throws(()=>execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}),/já registrada/);});
 test('venda direta na própria OS abate saldo e impede escolher galpão',()=>{const seed=base();seed.unidades.push({id:'go',nome:'Filial Caldas Novas',cnpj:'49832961000232'});let s=execute(seed,{...supplier,destinacaoExclusiva:true,destino:'',destinoTipo:'A DEFINIR'}).state;const c=s.cargas[0].id;s=execute(s,{...sale,osVendaId:c}).state;assert.equal(s.cargas[0].destinoTipo,'VENDA DIRETA');assert.equal(s.cargas[0].qtdSemDestino,0);assert.throws(()=>execute(s,{action:'LOAD_DESTINATION',cargaId:c,destinoTipo:'GALPÃO'}),/Desvincule/);assert.throws(()=>execute(s,{action:'WAREHOUSE_RECEIPT',cargaId:c,importar:true,recebimentoIntegral:true}),/exclusivo/);});
 
 test('venda bloqueada aguarda MASTER, que grava limite e venda na mesma operação',()=>{
@@ -333,4 +333,26 @@ test('prazo válido pode ser negociado por pedido sem alterar o cadastro do forn
  assert.equal(out.state.comprasFornecedor[0].pagamento,'7/14/21 dias');
  assert.deepEqual(out.state.fornecedores,state.fornecedores);
  assert.throws(()=>execute(state,{...supplier,pagamento:'sem data'}),/prazo válido/);
+});
+
+
+test('destino nasce na unidade compradora, segue os clientes e aceita edição antes de fechar',()=>{
+ let s=base();
+ const buyer=s.unidades.find(u=>u.id===supplier.unidadeId);
+ s=execute(s,{...supplier,destinacaoExclusiva:true,destino:'',destinoTipo:'A DEFINIR'}).state;
+ const {id:cargaId}=s.cargas[0];
+ assert.equal(s.cargas[0].destino,buyer.nome);
+ assert.equal(s.cargas[0].destinoTipo,'A DEFINIR');
+ s=execute(s,{...sale,osVendaId:cargaId,destino:'Rua do cliente, 123'}).state;
+ assert.equal(s.cargas[0].destino,'Rua do cliente, 123');
+ assert.equal(s.comprasFornecedor[0].destino,'Rua do cliente, 123');
+ s.cargas[0].ordemMotoristaEnviada=true;
+ const update={action:'LOAD_DESTINATION',cargaId,destinoTipo:'VENDA DIRETA',destino:'Rua do cliente, 456'};
+ s=execute(s,update).state;
+ assert.equal(s.cargas[0].destino,update.destino);
+ assert.equal(s.comprasFornecedor[0].destino,update.destino);
+ assert.equal(s.cargas[0].ordemMotoristaEnviada,true);
+ assert.equal(s.cargas[0].historicoOperacao.at(-1).antes.destino,'Rua do cliente, 123');
+ s.cargas[0].finalizadaEm='2026-12-12';
+ assert.throws(()=>execute(s,update),/encerrado/);
 });
