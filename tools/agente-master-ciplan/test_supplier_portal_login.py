@@ -4,8 +4,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock
 
-from otp_login import LoginStatus
-from supplier_portal_login import LoginMode, PortalProfile, login_only
+from supplier_portal_login import LoginMode, LoginStatus, PortalProfile, login_only
 
 
 class SupplierPortalTest(unittest.TestCase):
