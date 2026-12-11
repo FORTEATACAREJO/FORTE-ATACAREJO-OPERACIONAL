@@ -474,10 +474,14 @@ export function applyWorkflow(original,b,p,{id,at}){
   if(b.destinoTipo!=='VENDA DIRETA'&&linked.length)fail('Desvincule as vendas antes de destinar a carga integralmente à unidade.');
   const buyer=arr(s,'unidades').find(u=>u.id===(c.unidadeId||o?.unidadeId)&&u.ativo!==false);
   if(!buyer)fail('Unidade compradora não localizada.');
+  // Older clients still present the fixed Caldas Novas option and omit the address.
+  const legacyWarehouse=b.destinoTipo==='GALPÃO'&&b.destino===undefined;
+  const warehouse=legacyWarehouse?arr(s,'unidades').find(u=>buyerCnpj(u)==='49832961000232'&&u.ativo!==false):buyer;
+  if(!warehouse)fail('Unidade de Caldas Novas não localizada.');
   const informed=String(b.destino??'').trim();
-  const recommended=(b.destinoTipo==='VENDA DIRETA'&&clientDestinations(linked))||buyer.nome;
+  const recommended=(b.destinoTipo==='VENDA DIRETA'&&clientDestinations(linked))||(legacyWarehouse?'GALPÃO DE CALDAS NOVAS':buyer.nome);
   const next={destinacaoExclusiva:true,destinoTipo:b.destinoTipo,destino:text(informed||recommended,'destino'),
-   destinoEnderecoEditado:!!informed&&informed!==recommended,destinoEstoqueUnidadeId:b.destinoTipo==='GALPÃO'?buyer.id:'',
+   destinoEnderecoEditado:!!informed&&informed!==recommended,destinoEstoqueUnidadeId:b.destinoTipo==='GALPÃO'?warehouse.id:'',
    qtdSemDestino:b.destinoTipo==='GALPÃO'?0:Number(c.qtd||0)-linked.reduce((a,v)=>a+Number(v.qtd),0)};
   const before={destino:c.destino,destinoTipo:c.destinoTipo};
   const notices=arr(s,'comunicacoes').filter(j=>j.cargaId===c.id&&j.audience==='MOTORISTA');
