@@ -49,7 +49,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByText('Placas do cadastro',{exact:true}).count(),1);
  const distribution=page.getByRole('combobox',{name:'Destino da carga',exact:true});
  assert(await distribution.isEnabled());
- assert.deepEqual(await distribution.locator('option').allTextContents(),['Selecione o destino','Galpão de Caldas Novas — 100%','Venda direta aos clientes']);
+ assert.deepEqual(await distribution.locator('option').allTextContents(),['Unidade compradora — destino inicial','Filial — carga integral','Clientes vinculados']);
  assert.equal(await page.getByText('Registrar envio feito fora do sistema / portal',{exact:true}).count(),0);
  await page.getByRole('button',{name:'Adicionar cliente',exact:true}).click();
  assert.equal(await page.getByRole('combobox',{name:'Marca 1',exact:true}).count(),0);
@@ -207,6 +207,8 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.deepEqual(await page.evaluate(()=>[window.fixtureState.cargas[0].numeroPedidoFornecedor,window.fixtureState.comprasFornecedor[0].numeroPedidoFornecedor]),['0006015647','0006015647']);
  await page.getByRole('button',{name:'Novo pedido ao fornecedor',exact:true}).click();
  await page.getByRole('combobox',{name:'Fornecedor',exact:true}).selectOption('g');
+ await page.getByRole('combobox',{name:'Unidade compradora',exact:true}).selectOption('u');
+ assert.equal(await page.getByRole('combobox',{name:'Destino',exact:true}).inputValue(),'warehouse:Filial');
  assert.equal(await page.getByLabel('Condição de paletes',{exact:true}).inputValue(),'Com pallets');
  assert.equal(await page.getByLabel('Frete conforme fornecedor',{exact:true}).inputValue(),'CIF');
  assert.equal(await page.getByRole('combobox',{name:'Expedição / origem',exact:true}).inputValue(),'Arcos');

@@ -196,6 +196,32 @@ function DriverChange({carga,options=[],onSave,onAdjustPallets,busy}){
  </div>}</div>;
 }
 
+function LoadDestination({load,buyerName,clients,disabled,onSave}){
+ const type=load.destinoTipo==='VENDA DIRETA'||clients.length?'VENDA DIRETA':
+  load.destinoTipo==='GALPÃO'&&load.destinacaoExclusiva?'GALPÃO':'A DEFINIR';
+ const address=load.destino&&load.destino!=='A DEFINIR'?load.destino:buyerName||'';
+ const [draft,setDraft]=useState(null);
+ const selected=draft?.type||type;
+ const recommended=selected==='VENDA DIRETA'?
+  [...new Set(clients.flatMap(client=>client.delivery.addresses.length?client.delivery.addresses:[client.nome]))].join(' / ')||buyerName:
+  buyerName;
+ return <div className="ft-client">
+  <Field label="Unidade compradora" value={buyerName||'A definir'}/>
+  <label>Destino da carga
+   <select value={selected} disabled={disabled} onChange={event=>setDraft({type:event.target.value,address:''})}>
+    <option value="A DEFINIR" disabled={clients.length>0}>Unidade compradora — destino inicial</option>
+    <option value="GALPÃO" disabled={clients.length>0}>{buyerName||'Unidade compradora'} — carga integral</option>
+    <option value="VENDA DIRETA">Clientes vinculados</option>
+   </select>
+  </label>
+  <label>Endereço de destino<input value={draft?.address??address} placeholder={recommended||''} disabled={disabled}
+   onChange={event=>setDraft({type:selected,address:event.target.value})}/></label>
+  {draft&&<button type="button" className="ft-outline" disabled={disabled} onClick={()=>{
+   onSave(selected,draft.address.trim()).then(()=>setDraft(null)).catch(()=>{});
+  }}>Salvar destino</button>}
+ </div>;
+}
+
 export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onCancelPurchase,onNotifySupplierCancellation,onPurgeTestOrder,onPurgeTestOrders,onPurchaseActions,onCustomerQuote,onReviewDriver,onReviewInternal,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>ordersForUnit(data.cargas,unitFilter).filter(x=>x?.id).reverse(),[data.cargas,unitFilter]);
  const [selection,setSelection]=useState(initialCargaId);
@@ -284,8 +310,9 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
   ...client.salesGroups.map(sale=>[sale.id,client.nome+' · '+sale.numero]),
   ...client.items.map(item=>[item.id,[client.nome,item.numeroVenda].filter(Boolean).join(' · ')]),
  ]));
- const destination=c.destinoTipo==='GALPÃO'&&c.destinacaoExclusiva?'GALPÃO':c.destinoTipo==='VENDA DIRETA'?'VENDA DIRETA':'';
- const destinationLocked=!!(c.finalizadaEm||c.estoqueConsolidado||c.ordemMotoristaEnviada||c.fretePublicadaId||c.status==='CANCELADA');
+ const buyerUnit=(data.unidades||[]).find(unit=>unit.id===c.unidadeId);
+ const buyerName=buyerUnit?.nome||c.unidade;
+ const destinationLocked=!!(c.finalizadaEm||c.estoqueConsolidado||c.status==='CANCELADA');
  const documentActionsLocked=busy||!!c.finalizadaEm||c.status==='CANCELADA';
  const customerDocs=documents.filter(doc=>doc.clienteId||doc.vendaId);
  const conciliada=r.status==='CONCILIADA';
@@ -353,18 +380,8 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
   </Panel>
 
   <Panel part title="3. Distribuição" showTitle={false} aside={(!c.destinacaoExclusiva||c.destinoTipo==="VENDA DIRETA")&&<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Adicionar cliente</button>}>
-   <label>Destino da carga
-    <select value={destination} disabled={busy||destinationLocked||!onSetDestination} onChange={event=>{
-     const next=event.target.value;
-     if(!next||next===destination||destinationLocked||busy||!onSetDestination)return;
-     if(next==='GALPÃO'&&(clients.length>0||!confirm('Destinar 100% desta carga ao Galpão de Caldas Novas, sem clientes?')))return;
-     onSetDestination(c.id,next).catch(()=>{});
-    }}>
-     <option value="" disabled>Selecione o destino</option>
-     <option value="GALPÃO" disabled={clients.length>0&&destination!=='GALPÃO'}>Galpão de Caldas Novas — 100%</option>
-     <option value="VENDA DIRETA">Venda direta aos clientes</option>
-    </select>
-   </label>
+   <LoadDestination key={c.id} load={c} buyerName={buyerName} clients={clients} disabled={busy||destinationLocked||!onSetDestination}
+    onSave={(type,address)=>onSetDestination(c.id,type,address)}/>
    {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!c.estoqueConsolidado&&<div className="ft-client">
     {invoiceMatchesLoad?<><Pill tone="warn">Entrada no estoque pendente</Pill>{onWarehouseReceipt&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>{if(confirm('Confirma recebimento físico integral de todos os produtos da NF conciliada no galpão?'))onWarehouseReceipt(c.id,true).catch(()=>{});}}>Confirmar entrada integral</button>}</>:
      <Pill tone="warn">{invoiceReady?'Concilie a quantidade integral da carga com a NF-e':'Aguardando PDF e XML da NF-e validados'}</Pill>}

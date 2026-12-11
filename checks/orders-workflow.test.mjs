@@ -334,3 +334,28 @@ test('prazo válido pode ser negociado por pedido sem alterar o cadastro do forn
  assert.deepEqual(out.state.fornecedores,state.fornecedores);
  assert.throws(()=>execute(state,{...supplier,pagamento:'sem data'}),/prazo válido/);
 });
+
+
+test('destino nasce na unidade compradora, segue os clientes e aceita edição antes de fechar',()=>{
+ let s=base();
+ const buyer=s.unidades.find(u=>u.id===supplier.unidadeId);
+ s=execute(s,{...supplier,destinacaoExclusiva:true,destino:'',destinoTipo:'A DEFINIR'}).state;
+ const {id:cargaId}=s.cargas[0];
+ assert.equal(s.cargas[0].destino,buyer.nome);
+ assert.equal(s.cargas[0].destinoTipo,'A DEFINIR');
+ s=execute(s,{action:'LOAD_DESTINATION',cargaId,destinoTipo:'GALPÃO',destino:''}).state;
+ assert.equal(s.cargas[0].destinoEstoqueUnidadeId,buyer.id);
+ s=execute(s,{action:'LOAD_DESTINATION',cargaId,destinoTipo:'A DEFINIR',destino:''}).state;
+ s=execute(s,{...sale,osVendaId:cargaId,destino:'Rua do cliente, 123'}).state;
+ assert.equal(s.cargas[0].destino,'Rua do cliente, 123');
+ assert.equal(s.comprasFornecedor[0].destino,'Rua do cliente, 123');
+ s.cargas[0].ordemMotoristaEnviada=true;
+ const update={action:'LOAD_DESTINATION',cargaId,destinoTipo:'VENDA DIRETA',destino:'Rua do cliente, 456'};
+ s=execute(s,update).state;
+ assert.equal(s.cargas[0].destino,update.destino);
+ assert.equal(s.comprasFornecedor[0].destino,update.destino);
+ assert.equal(s.cargas[0].ordemMotoristaEnviada,true);
+ assert.equal(s.cargas[0].historicoOperacao.at(-1).antes.destino,'Rua do cliente, 123');
+ s.cargas[0].finalizadaEm='2026-12-12';
+ assert.throws(()=>execute(s,update),/encerrado/);
+});
