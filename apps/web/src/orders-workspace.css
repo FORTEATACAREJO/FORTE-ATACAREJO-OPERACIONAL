@@ -51,3 +51,25 @@ button.ow-operational-save:focus-visible,button.ow-operational-cancel:focus-visi
 .ow .ow-standalone-navigation > button {
   min-height: 44px;
 }
+
+/* Forte Gestão: readable workspace, independent of the shell theme. */
+.ow.card { min-width:0; max-width:100%; box-sizing:border-box; }
+.ow.card > header { background:#103f73; color:#fff; padding:16px; border-radius:12px; }
+.ow.card > header h2 { color:#fff !important; margin:0; line-height:1.35; overflow-wrap:anywhere; }
+.ow .ow-tabs > button, .ow .ow-tabs > a {
+  display:flex; align-items:center; justify-content:center; gap:8px;
+  box-sizing:border-box; min-width:0; min-height:52px; padding:12px;
+  font-size:15px; line-height:1.35; font-weight:650; text-align:center;
+  white-space:normal; overflow-wrap:anywhere; border-radius:12px;
+  background:#475569 !important; color:#fff !important; border:1px solid transparent;
+}
+.ow .ow-tabs > a { background:#6941a5 !important; text-decoration:none; }
+.ow .ow-tabs > button.selected { background:#103f73 !important; color:#fff !important; border-color:#103f73; }
+.ow .ow-tabs > button:focus-visible, .ow .ow-tabs > a:focus-visible { outline:3px solid #2563eb; outline-offset:2px; }
+.ow .ow-tabs > button svg, .ow .ow-tabs > a svg { color:inherit; flex-shrink:0; }
+.ow input[type="file"] { min-width:0; max-width:100%; width:100%; box-sizing:border-box; }
+@media(max-width:700px) {
+  .ow.card { padding:12px !important; }
+  .ow .ow-tabs { grid-template-columns:minmax(0,1fr); gap:8px; margin:12px 0; }
+  .ow .ow-tabs > button, .ow .ow-tabs > a { grid-column:auto; width:100%; }
+}
