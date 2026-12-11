@@ -24,6 +24,7 @@ test('modelo aprovado: PDF A4 de uma página com OS, comprador, fornecedor, iten
  assert.equal(pdf.getNumberOfPages(),1);
  assert.match(raw,/PEDIDO DE COMPRA AO FORNECEDOR/);
  assert.match(raw,/OS-000001/);
+ assert.match(raw,/informe a nossa OS OS-000001 no campo Informa/);
  assert.match(raw,/CIPLAN CIMENTO PLANALTO/);
  assert.match(raw,/49\.832\.961\/0002-32/);
  assert.match(raw,/00\.057\.240\/0001-22/);

@@ -1,3 +1,4 @@
+import {invoiceOrderNote} from './supplier-order-template.mjs';
 // Envio de pedidos pelo e-mail corporativo existente na Hostinger.
 // Nunca expor o token no cliente nem repetir automaticamente envios com resultado incerto.
 export const HOSTINGER_ORDER_SENDER='pedidos@forteatacarejo.com.br';
@@ -29,12 +30,14 @@ export function supplierEmailPayload(job,pdf){
  if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to))throw Error('E-mail do fornecedor inválido.');
  if(!job?.id||!job?.reference)throw Error('Pedido sem identificação para envio.');
  const filename=String(job.reference).replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,70)||'pedido';
+ const invoiceNote=job.supplierPurpose==='CANCELAMENTO'?'':invoiceOrderNote(job.reference);
+ const paragraphs=[String(job.message||''),invoiceNote].filter(Boolean);
  return {
   displayName:'Forte Atacarejo',
   to:[to],
   subject:String(job.subject||'Pedido '+job.reference).replace(/[\r\n]/g,' ').slice(0,150),
-  text:String(job.message||'')+(job.confirmationUrl?'\n\nConfirmar número do pedido: '+job.confirmationUrl:''),
-  ...(job.confirmationUrl?{html:'<p>'+escapeHtml(job.message)+'</p><p><a style="display:inline-block;padding:12px 20px;background:#126043;color:#fff;text-decoration:none" href="'+escapeHtml(job.confirmationUrl)+'">Confirmar número do pedido</a></p>'}:{}),
+  text:paragraphs.join('\n\n')+(job.confirmationUrl?'\n\nConfirmar número do pedido: '+job.confirmationUrl:''),
+  ...(job.confirmationUrl?{html:paragraphs.map(value=>'<p>'+escapeHtml(value).replace(/\r?\n/g,'<br>')+'</p>').join('')+'<p><a style="display:inline-block;padding:12px 20px;background:#126043;color:#fff;text-decoration:none" href="'+escapeHtml(job.confirmationUrl)+'">Confirmar número do pedido</a></p>'}:{}),
   attachments:[{filename:filename+'.pdf',content:encodeBase64(pdf),contentType:'application/pdf'}]
  };
 }

@@ -1,6 +1,10 @@
 // Documento padrão do pedido ao fornecedor: modelo A4 aprovado em 23/11/2026.
 // Dados vêm do pedido gravado e dos snapshots do fornecedor; nunca são inventados.
 const safe=v=>String(v??'').trim();
+export function invoiceOrderNote(reference){
+ const os=safe(reference);
+ return os?'Por favor, informe a nossa OS '+os+' no campo Informações Complementares da nota fiscal (NF-e).':'';
+}
 const money=v=>Number(v).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const number=v=>Number(v||0).toLocaleString('pt-BR');
 const weight=v=>number(v)+' kg';
@@ -127,6 +131,7 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  const purchaseMode=safe(order.modalidadeCompra)&&order.modalidadeCompra!=='PADRAO'?order.modalidadeCompra:'';
  const fieldRows=3+(showTransport?3:purchaseMode?1:0);
  const confirmationY=16+10.8+fieldRows*10+3+10.8;
+ const invoiceNote=internal?'':invoiceOrderNote(order.numero);
  const lastContentY=confirmationY+(showWarning?25:8);
  if(y+lastContentY>278){doc.addPage();header();y=section('Resumo e condições do pedido',38);}
  rect(margin,y+2,186,11,[235,239,242],1.5);
@@ -161,6 +166,7 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  }else{
   doc.setDrawColor(...copy.line);doc.roundedRect(88,y-1,106,9,1.5,1.5,'S');
  }
+ if(invoiceNote)txt(invoiceNote,16,y+12,{size:8,bold:true,max:178});
  y+=14;
  if(showWarning){
   rect(margin,y,186,11,copy.amber,1.5);
