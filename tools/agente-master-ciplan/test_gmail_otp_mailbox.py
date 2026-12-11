@@ -22,6 +22,7 @@ class MailboxTest(unittest.TestCase):
         self.subject = "Código de acesso"
         self.calls = []
         self.codes_used = []
+        self.html_only = False
         self.gmail = GmailOtpMailbox(
             access_token=lambda: "token-simulado", recipient=self.account,
             sender=self.sender, subject=self.subject, transport=self.google,
@@ -45,7 +46,11 @@ class MailboxTest(unittest.TestCase):
             msg = EmailMessage()
             msg["From"], msg["To"], msg["Subject"] = self.sender, self.account, self.subject
             msg["Authentication-Results"] = self.auth
-            msg.set_content("O código de acesso é 005491.")
+            if self.html_only:
+                msg.set_content("<style>999999</style><p>O código de acesso é <b>005491</b>.</p>",
+                                subtype="html")
+            else:
+                msg.set_content("O código de acesso é 005491.")
             data = {
                 "labelIds": ["INBOX"], "id": "a202",
                 "internalDate": str(int(self.now.timestamp() * 1000)),
@@ -77,6 +82,14 @@ class MailboxTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "conta Google"):
             self.gmail.snapshot()
         self.assertEqual(self.calls, ["/gmail/v1/users/me/profile"])
+
+    def test_reads_visible_text_in_html_only_messages(self):
+        self.requested = True
+        self.html_only = True
+        entries = self.gmail.recent(self.now)
+        self.assertEqual(len(entries), 1)
+        self.assertIn("O código de acesso é 005491.", entries[0].text)
+        self.assertNotIn("999999", entries[0].text)
 
     def test_dmarc_must_pass_and_align_with_the_sender(self):
         self.requested = True
