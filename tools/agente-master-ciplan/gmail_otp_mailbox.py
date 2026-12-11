@@ -4,6 +4,7 @@ import base64
 from datetime import datetime, timezone
 from email import policy
 from email.parser import BytesParser
+from html.parser import HTMLParser
 import json
 import re
 from urllib.parse import urlencode
@@ -23,6 +24,31 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 read_google = build_opener(NoRedirect()).open
+
+
+class MailText(HTMLParser):
+    ignored = {"head", "script", "style", "template"}
+
+    def __init__(self):
+        super().__init__()
+        self.parts = []
+        self.skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.ignored:
+            self.skip += 1
+        elif tag in {"p", "br", "div", "td"} and not self.skip:
+            self.parts.append(" ")
+
+    def handle_endtag(self, tag):
+        if tag in self.ignored and self.skip:
+            self.skip -= 1
+        elif tag in {"p", "div", "td"} and not self.skip:
+            self.parts.append(" ")
+
+    def handle_data(self, data):
+        if not self.skip:
+            self.parts.append(data)
 
 
 class GmailOtpMailbox:
@@ -115,6 +141,23 @@ class GmailOtpMailbox:
             rf"\bdmarc=pass\b[^;]*\bheader\.from={domain}(?=\s|;|$)", auth, re.I,
         ):
             return None
-        plain = [part for part in message.walk() if part.get_content_type() == "text/plain"
-                 and part.get_content_disposition() != "attachment" and not part.get_filename()]
-        return plain[0].get_content() if len(plain) == 1 else None
+        def inline_parts(part):
+            if part.get_content_disposition() == "attachment" or part.get_filename():
+                return
+            if part.get_content_maintype() == "multipart":
+                for child in part.iter_parts():
+                    yield from inline_parts(child)
+            else:
+                yield part
+
+        parts = list(inline_parts(message))
+        plain = [part for part in parts if part.get_content_type() == "text/plain"]
+        if plain:
+            return plain[0].get_content() if len(plain) == 1 else None
+        html = [part for part in parts if part.get_content_type() == "text/html"]
+        if len(html) != 1:
+            return None
+        parser = MailText()
+        parser.feed(html[0].get_content())
+        parser.close()
+        return "".join(parser.parts)
