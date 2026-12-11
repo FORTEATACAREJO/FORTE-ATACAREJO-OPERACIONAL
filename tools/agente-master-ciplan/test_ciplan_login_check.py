@@ -1,8 +1,9 @@
 from types import SimpleNamespace
+import re
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
-from ciplan_login_check import CHALLENGE, LOGIN, ORIGIN, PortalLoginSession, login_only
+from ciplan_login_check import CHALLENGE, FISCAL_MAILBOX, LOGIN, ORIGIN, PortalLoginSession, check_with_gmail, login_only
 from otp_login import LoginStatus
 
 
@@ -54,3 +55,22 @@ class LoginCheckTest(unittest.TestCase):
         route_handler(route)
         route.abort.assert_called_once_with()
         context.close.assert_called_once_with()
+
+    @patch("ciplan_login_check.login_only", return_value=LoginStatus.AUTHENTICATED)
+    @patch("ciplan_login_check.GmailOtpMailbox")
+    def test_entry_point_binds_the_existing_fiscal_mailbox(self, mailbox, login):
+        browser, token = Mock(), Mock()
+        outcome = check_with_gmail(
+            browser, access_token=token, password=self.password,
+            sender="login@example.test", subject="Código",
+            code_pattern=re.compile(r"Código (?P<code>[0-9]{6})"),
+        )
+        self.assertEqual(outcome, LoginStatus.AUTHENTICATED)
+        mailbox.assert_called_once_with(
+            access_token=token, recipient=FISCAL_MAILBOX, sender="login@example.test", subject="Código",
+        )
+        active_browser, flow, password = login.call_args.args
+        self.assertIs(active_browser, browser)
+        self.assertEqual(flow.recipient, FISCAL_MAILBOX)
+        self.assertIs(password, self.password)
+        token.assert_not_called()
