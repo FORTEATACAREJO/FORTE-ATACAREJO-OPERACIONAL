@@ -27,7 +27,7 @@ import { PROFILE_CODES, PROFILE_LABELS, normalizeProfile, profileOptionsFor } fr
 import { useEffect, useMemo, useRef, useState } from "react";
 import PalletsPanel from "./PalletsPanel.jsx";
 import PaymentSettingsV47 from "./PaymentSettingsV47.jsx";
-import {GESTAO_NAME,LEGACY_PURCHASES_PATH} from "./gestao-brand.js";
+import {GESTAO_NAME} from "./gestao-brand.js";
 import HomeCompactV47 from "./HomeCompactV47.jsx";
 import EmployeesV654 from "./EmployeesV654.jsx";
 import PreConferenciaBoletos from "./PreConferenciaBoletos.jsx";
@@ -40,7 +40,9 @@ import FinanceiroHub from "./FinanceiroHub.jsx";
 import VendasDiretasPanel from "./VendasDiretasPanel.jsx";
 import { UnifiedSalesPanel, PurchasesDestinationPanel } from "./WorkflowPanels.jsx";
 import OrdersWorkspace from "./OrdersWorkspace.jsx";
+import PedidosFTApp from "./PedidosFTApp.jsx";
 import PatioConference from "./PatioConference.jsx";
+import {paymentKey} from "../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs";
 import {palletQuantity, PALLETS, isResaleProduct} from "../../../supabase/functions/orders-workflow/domain.mjs";
 import SefazAutoSync from "./SefazAutoSync.jsx";
 import CloudHealth from "./CloudHealth.jsx";
@@ -806,14 +808,13 @@ export default function App() {
       .catch(()=>{if(active)setFinanceGranted(false)});
     return()=>{active=false;};
   },[]);
-  const pedidosFtMode = window.location.pathname === LEGACY_PURCHASES_PATH;
   const financeMode=new URLSearchParams(window.location.search).get("app")==="financeiro",navigationRoot=financeMode?"group:financeiro":"home";
   const [data, setData] = useState(() => applyAuthUser(loadData(seed)));
   const cloudReady = useRef(false);
   const [cloudError,setCloudError]=useState("");
   useEffect(()=>{const listener=e=>setCloudError(e.detail||"");window.addEventListener("forte-cloud-status",listener);return()=>window.removeEventListener("forte-cloud-status",listener)},[]);
   const cloudTimer = useRef(null);
-  const [requestedTab, setRouteTab, tabHistory] = useForteNavigation(financeMode?"financeiro":pedidosFtMode?"pedidos-ft":"vendas",navigationRoot,pedidosFtMode?"comprasFornecedor":navigationRoot);
+  const [requestedTab, setRouteTab, tabHistory] = useForteNavigation(financeMode?"financeiro":"vendas",navigationRoot);
   const setTab=(screen,options)=>setRouteTab(financeMode&&screen==="home"?navigationRoot:screen,options);
   const [globalSearch, setGlobalSearch] = useState("");
   const [selectedSales, setSelectedSales] = useState([]);
@@ -844,7 +845,7 @@ export default function App() {
   const [reportEnd, setReportEnd] = useState(todayISO());
   const [mobileMenu, setMobileMenu] = useState(false);
   const workflowBusy = useRef(false);
-  const [workflowInitialTab,setWorkflowInitialTab]=useState(pedidosFtMode?"dossie":"fornecedor");
+  const [workflowInitialTab,setWorkflowInitialTab]=useState("dossie");
   const [counterInitialMode,setCounterInitialMode]=useState("VENDA");
   useEffect(() => {let active=true;if(!supabaseConfigured)return;loadCloudState().then(remote=>{if(!active)return;cloudReady.current=true;if(remote){const funcionarios=[...(remote.funcionarios||[])];for(const oficial of seed.funcionarios||[])if(!funcionarios.some(x=>x.id===oficial.id||String(x.cpf||"").replace(/\D/g,"")===oficial.cpf))funcionarios.push(oficial);setData(applyAuthUser({...remote,settings:{...seed.settings,...(remote.settings||{})},funcionarios,unidadesFiscaisHistoricas:remote.unidadesFiscaisHistoricas||seed.unidadesFiscaisHistoricas}))}else saveCloudState(data).catch(e=>console.error("FALHA AO ENVIAR BASE INICIAL AO SUPABASE",e))}).catch(e=>console.error("FALHA AO CARREGAR BASE SUPABASE",e));return()=>{active=false}},[]);
   useEffect(() => {saveData(data);if(!supabaseConfigured||!cloudReady.current||workflowBusy.current)return;clearTimeout(cloudTimer.current);cloudTimer.current=setTimeout(()=>saveCloudState(data).catch(e=>console.error("FALHA AO SALVAR BASE SUPABASE",e)),800);return()=>clearTimeout(cloudTimer.current)}, [data]);
@@ -877,6 +878,12 @@ export default function App() {
       const remote=await loadCloudState();
       if (!remote) throw new Error("Operação processada; atualize os dados para conferir o resultado.");
       setData(applyAuthUser(remote));
+      if(body.action==="SUPPLIER_TERM"&&!remote.fornecedores?.find(f=>f.id===body.fornecedorId)?.prazosPagamento?.some(term=>paymentKey(term)===paymentKey(body.pagamento))){
+        throw new Error("Condição não confirmada na releitura.");
+      }
+      if(body.action==="TEST_ORDER_PURGE"&&(remote.cargas||[]).some(c=>c.id===body.cargaId)){
+        throw new Error("Exclusão não confirmada: a OS continua no servidor.");
+      }
       tabHistory.markClean();
       return receipt;
     } finally {workflowBusy.current=false;}
@@ -933,8 +940,15 @@ export default function App() {
   const tab=requestedTab===navigationRoot||(requestedTab.startsWith("group:")?canAccessGroup(requestedTab.slice(6)):canAccessTab(requestedTab))?requestedTab:navigationRoot;
   useEffect(()=>tabHistory.setGuard(screen=>screen===navigationRoot||(screen.startsWith("group:")?canAccessGroup(screen.slice(6)):canAccessTab(screen))));
   const salesArea=salesAreaFor(tab);
+  const integratedPurchases=tab==="comprasFornecedor"&&isMaster&&workflowInitialTab!=="venda";
+  async function refreshPurchases(){
+    const remote=await loadCloudState();
+    if(!remote)throw new Error("Base do Forte Gestão indisponível. Tente novamente.");
+    setData(applyAuthUser(remote));
+    return remote;
+  }
   function navigateOperation(screen) {
-    if (screen === "comprasFornecedor") setWorkflowInitialTab("fornecedor");
+    if (screen === "comprasFornecedor") setWorkflowInitialTab("dossie");
     setTab(screen);
   }
   const navigation = workspaceNavigation(canAccessGroup,canAccessTab);
@@ -2310,7 +2324,7 @@ export default function App() {
           <b>DATA/HORA DO SISTEMA:</b> {stamp()}
         </div>
         <BottomNav active={salesBottomTab(tab)} items={[{id:"home",label:"Início",icon:"home"},...(canAccessGroup("vendas")?[{id:"painelUnicoVendas",label:"Vendas",icon:"file"},{id:"new-sale",label:"Vender",icon:"plus",primary:true}]:[]),...(canAccessTab("painelCargas")?[{id:"painelCargas",label:"Cargas",icon:"truck"}]:[])]} onSelect={id=>{if(id==="new-sale"){setWorkflowInitialTab("venda");setTab("comprasFornecedor");}else setTab(id);}} onMore={()=>drawer.setOpen(true)}/>
-        {tab !== "home" && !tab.startsWith("group:") && tab !== "clientes" && (
+        {tab !== "home" && !tab.startsWith("group:") && tab !== "clientes" && !integratedPurchases && (
           <ModuleAttachBar
             data={data}
             onChange={setData}
@@ -3045,7 +3059,15 @@ export default function App() {
           <VendasDiretasPanel data={data} onChange={setData} currentUser={currentUser} onDistribuir={loadId=>setModal({type:"distribute",loadId})} onNotas={()=>setTab("conferencia")} onEmails={c=>c?iaConferirEmails(c):alert("VINCULE A NOTA A UMA CARGA PARA BUSCAR OS DOCUMENTOS.")}/>
         )}
         {tab === "painelUnicoVendas" && <OperationSheet key="vendas" data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
-        {tab === "comprasFornecedor" && <OrdersWorkspace onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} initialTab={workflowInitialTab} data={data} onCommit={commitOrderWorkflow} currentUser={currentUser} onNavigate={setTab} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} />}
+        {tab==="comprasFornecedor"&&(integratedPurchases?
+          <PedidosFTApp key={workflowInitialTab} data={cloudReady.current?data:null} profile={getAuthContext()?.profile||currentUser}
+            initialTab={workflowInitialTab} onRefresh={refreshPurchases} onCommit={commitOrderWorkflow}
+            onStateChange={state=>setData(applyAuthUser(state))} onNavigate={setTab}
+            onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})}/>
+          :<OrdersWorkspace key={workflowInitialTab} data={data} currentUser={currentUser}
+            initialTab={workflowInitialTab==="venda"?"venda":"fornecedor"} onRefresh={refreshPurchases} onCommit={commitOrderWorkflow}
+            onOpenPurchases={isMaster?setWorkflowInitialTab:undefined} onNavigate={setTab}
+            onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})}/>)}
         {tab === "painelCompras" && <PurchasesDestinationPanel data={data} onNavigate={setTab} />}
         {tab === "painelCargas" && <OperationSheet key="cargas" loadsOnly onNewLoad={canAccessTab("planejamento", "editar")?()=>setTab("planejamento"):undefined} data={data} currentUser={currentUser} canEdit={canAccessTab("painelCargas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
         {tab === "ordensCarregamento" && <OrdersWorkspace onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} data={data} onCommit={commitOrderWorkflow} currentUser={currentUser} initialTab="ordem" onNavigate={setTab} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} />}

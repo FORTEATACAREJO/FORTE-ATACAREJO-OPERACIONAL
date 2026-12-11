@@ -78,7 +78,7 @@ test('Forte Gestão installs one canonical application with the approved icon',(
  }
  assert.deepEqual(manifest.icons.map(x=>x.src),['/icons/forte-gestao-192.png','/icons/forte-gestao-512.png']);
  const sw=read('public/sw.js');
- assert.match(sw,/forte-gestao-20261210-1/);
+ assert.match(sw,/forte-gestao-20261211-2/);
  assert.doesNotMatch(sw,/forte-op-icon|icons\/forte-op-/);
  assert.match(read('src/gestao-brand.js'),/GESTAO_ICON = '\/icons\/forte-gestao-192.png'/);
 });
