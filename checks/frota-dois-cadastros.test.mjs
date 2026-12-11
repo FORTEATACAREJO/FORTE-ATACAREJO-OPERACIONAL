@@ -42,12 +42,12 @@ test('central de Cadastros fica no menu inicial do Pedidos FT e usa seus callbac
  const pedidos=readFileSync(new URL('PedidosFT.jsx',root),'utf8');
  const workspace=readFileSync(new URL('OrdersWorkspace.jsx',root),'utf8');
  const registry=readFileSync(new URL('PedidosFTQuickRegistry.jsx',root),'utf8');
- const app=readFileSync(new URL('PedidosFTApp.jsx',root),'utf8');
+ const app=readFileSync(new URL('App.jsx',root),'utf8');
  const menu=pedidos.match(/\{onRegistry&&<details[\s\S]*?<\/details>\}/)?.[0]||'';
  assert.match(menu,/<summary>Cadastros<\/summary>/);
  for(const kind of ['fornecedores','motoristas','clientes'])assert.ok(menu.includes("onRegistry('"+kind+"')"));
  assert.match(menu,/onUsers&&<button.*select\(onUsers\)/);
  assert.match(workspace,/onRegistry=\{standalone&&onSaveRegistry\?kind=>setQuickRegistry\(\{kind,mode:'view',forForm:'dossie'\}\)/);
  assert.match(registry,/request\.forForm==='dossie'\?undefined:/);
- assert.match(app,/allowed=profile\.perfil==='MASTER'&&grants\.vendas\?\.allowed/);
+ assert.match(app,/integratedPurchases=tab==="comprasFornecedor"&&isMaster/);
 });

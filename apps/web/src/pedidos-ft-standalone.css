@@ -17,6 +17,12 @@
  padding: clamp(10px, 3vw, 30px);
 }
 
+.pedidos-ft-integrated {
+ min-height: auto;
+ padding: 0 0 1rem;
+ background: transparent;
+}
+
 .pedidos-ft-toolbar {
  display: flex;
  align-items: center;

@@ -1,28 +1,15 @@
-import {PURCHASES_TITLE} from './gestao-brand.js';
 import {registerSharedTerms,customerRegisteredTerms,supplierRegisteredTerms,supplierTermsConfirmed} from './supplier-terms-selection.mjs';
-import {paymentKey} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
 import {useCallback,useEffect,useState} from 'react';
 import OrdersWorkspace from './OrdersWorkspace.jsx';
 import RegistryCleanup from './RegistryCleanup.jsx';
 import {validSupplierCatalog} from '../../../supabase/functions/orders-workflow/supplier-catalog.mjs';
-import {applyAuthUser,loadCloudState,saveCloudState,supabase} from './supabase.js';
+import {loadCloudState,saveCloudState,supabase} from './supabase.js';
+import './pedidos-ft-standalone.css';
 
-export default function PedidosFTApp({profile,grants}){
- const allowed=profile.perfil==='MASTER'&&grants.vendas?.allowed;
- const [data,setData]=useState(null);
- const [notice,setNotice]=useState('');
+export default function PedidosFTApp({profile,data,initialTab,onRefresh,onCommit,onNavigate,onBilling,onStateChange}){
  const [registryCleanup,setRegistryCleanup]=useState(false);
  const [channels,setChannels]=useState(null);
  const [checkingChannels,setCheckingChannels]=useState(false);
- const refresh=useCallback(async()=>{
-  const state=await loadCloudState();
-  if(!state)throw Error('Base do Forte Gestão indisponível. Tente novamente.');
-  setData(applyAuthUser(state));
-  return state;
- },[]);
- useEffect(()=>{
-  if(allowed)refresh().catch(error=>setNotice(error.message));
- },[allowed,refresh]);
 
  const saveRegistry=useCallback(async(kind,item,original,prices=[])=>{
   if(!['produtos','fornecedores','clientes'].includes(kind))throw Error('Cadastro não permitido neste atalho.');
@@ -54,29 +41,16 @@ export default function PedidosFTApp({profile,grants}){
   const confirmedRecord=saved[kind]?.find(row=>row.id===item.id);
   if(!confirmedRecord)throw Error('Cadastro não localizado na releitura.');
   if(kind==='clientes'&&item.website!==undefined&&String(confirmedRecord.website||'')!==String(item.website||''))throw Error('Site da empresa não confirmado na releitura do cadastro.');
-  setData(applyAuthUser(saved));
+  onStateChange(saved);
   if(kind==='fornecedores'){
    const confirmed=saved.fornecedores?.find(f=>f.id===item.id);
    if(!supplierTermsConfirmed(item,confirmed))throw Error('Condições de pagamento não confirmadas na releitura do cadastro.');
    if(Array.isArray(item.expedicoes)&&(!Array.isArray(confirmed.expedicoes)||JSON.stringify([...confirmed.expedicoes].sort())!==JSON.stringify([...item.expedicoes].sort())||String(confirmed.localCarregamentoPadrao||'')!==String(item.localCarregamentoPadrao||'')))throw Error('Expedições não confirmadas na releitura do cadastro.');
   }
   return saved;
- },[]);
+ },[onStateChange]);
  function openUsers(){
-  const details=document.querySelector('.ft-admin-tools');
-  if(details)details.open=true;
-  const button=document.querySelector('.ft-admin-tools .fa-admin-button');
-  button?.click();
- }
- async function commit(body){
-  const {data:receipt,error}=await supabase.functions.invoke('orders-workflow',{body});
-  let message=receipt?.error;
-  if(!message&&error?.context){
-   try{message=(await error.context.json()).error;}catch{}
-  }
-  if(error||message)throw Error(message||error.message);
-  try{const state=await refresh();if(body.action==='SUPPLIER_TERM'&&!state.fornecedores?.find(f=>f.id===body.fornecedorId)?.prazosPagamento?.some(t=>paymentKey(t)===paymentKey(body.pagamento)))throw Error('Condição não confirmada na releitura.');if(body.action==='TEST_ORDER_PURGE'&&(state.cargas||[]).some(c=>c.id===body.cargaId))throw Error('Exclusão não confirmada: a OS continua no servidor.');}catch(e){setNotice('A operação foi recebida. Atualize as cargas para conferir.');if(['SUPPLIER_TERM','TEST_ORDER_PURGE','OPERATIONAL_RULES_SAVE'].includes(body.action))throw e;}
-  return receipt;
+  document.querySelector('.forte-access-admin .fa-admin-button')?.click();
  }
  async function checkChannels(){
   setCheckingChannels(true);setChannels(null);
@@ -90,11 +64,6 @@ export default function PedidosFTApp({profile,grants}){
    setChannels(out);
   }catch(e){setChannels({error:e.message||'Falha ao consultar os canais.'});}
   finally{setCheckingChannels(false);}
- }
- async function signOut(){
-  const {error}=await supabase.auth.signOut();
-  if(error)setNotice('Não foi possível sair. Tente novamente.');
-  else window.location.reload();
  }
  useEffect(()=>{
   const closeOutside=event=>{
@@ -111,31 +80,15 @@ export default function PedidosFTApp({profile,grants}){
    menu.querySelector('summary')?.focus();
   }
  }
- const homeLink=<a href="/">Voltar ao início do Forte Gestão</a>;
  const extraActions=<>
-  {allowed&&<button type="button" onClick={event=>{closeTools(event);setRegistryCleanup(true);}}>Saneamento de cadastros</button>}
-  <div data-forte-top-actions/>
-  {allowed&&<button type="button" disabled={checkingChannels} onClick={event=>{closeTools(event);checkChannels();}}>Conferir e-mail de pedidos</button>}
-  <button type="button" onClick={event=>{closeTools(event);signOut();}}>Sair</button>
+  <button type="button" onClick={event=>{closeTools(event);setRegistryCleanup(true);}}>Saneamento de cadastros</button>
+  <button type="button" disabled={checkingChannels} onClick={event=>{closeTools(event);checkChannels();}}>Conferir e-mail de pedidos</button>
  </>;
- return <main className="pedidos-ft-standalone">
-  {(!allowed||!data)&&<header className="pedidos-ft-toolbar">
-   {homeLink}
-   <details className="ft-admin-tools"><summary aria-label="Mais opções">⋮</summary><div className="ft-toolbar-menu">{extraActions}</div></details>
-  </header>}
-  {!allowed?<section className="ft-guard" role="alert"><h1>{PURCHASES_TITLE}</h1><p>Acesso exclusivo para usuários Master autorizados.</p></section>:
-   <>
-    {registryCleanup&&<RegistryCleanup onClose={()=>setRegistryCleanup(false)} onSaved={refresh}/>}
-    {notice&&<p role="alert" className="ft-warning">{notice}</p>}
-    {channels&&<section className="ft-channel-check" role="status"><header><h3>Verificação do e-mail de pedidos</h3><button type="button" onClick={()=>setChannels(null)}>Fechar</button></header>{channels.error?<p className="ft-warning">{channels.error}</p>:<><p><strong>E-mail Hostinger:</strong> {channels.email?.ready?'✓ Caixa autorizada':'⚠ Verificação pendente'} — {channels.email?.detail}</p><small>A conferência consulta a autorização da caixa corporativa.</small></>}</section>}
-    {data?<OrdersWorkspace standalone homeLink={registryCleanup?null:homeLink} extraActions={extraActions} initialTab="dossie" data={data}
-     currentUser={profile}
-     onRefresh={refresh} onCommit={commit} onSaveRegistry={saveRegistry} onManageUsers={openUsers}
-     onNavigate={()=>setNotice('Esta operação está disponível na área principal do Forte Gestão.')}
-     onBilling={()=>setNotice('As cobranças são emitidas na área principal do Forte Gestão.')}/>:<section className="ft-guard">
-     <h1>{PURCHASES_TITLE}</h1>
-     {notice?<button type="button" onClick={()=>{setNotice('');refresh().catch(error=>setNotice(error.message));}}>Tentar novamente</button>:<p role="status">Carregando as cargas…</p>}
-    </section>}
-   </>}
- </main>;
+ return <section className="pedidos-ft-page pedidos-ft-standalone pedidos-ft-integrated">
+  {registryCleanup&&<RegistryCleanup onClose={()=>setRegistryCleanup(false)} onSaved={onRefresh}/>}
+  {channels&&<section className="ft-channel-check" role="status"><header><h3>Verificação do e-mail de pedidos</h3><button type="button" onClick={()=>setChannels(null)}>Fechar</button></header>{channels.error?<p className="ft-warning">{channels.error}</p>:<><p><strong>E-mail Hostinger:</strong> {channels.email?.ready?'✓ Caixa autorizada':'⚠ Verificação pendente'} — {channels.email?.detail}</p><small>A conferência consulta a autorização da caixa corporativa.</small></>}</section>}
+  {data?<OrdersWorkspace standalone extraActions={extraActions} initialTab={initialTab} data={data}
+   currentUser={profile} onRefresh={onRefresh} onCommit={onCommit} onSaveRegistry={saveRegistry} onManageUsers={openUsers}
+   onNavigate={onNavigate} onBilling={onBilling}/>:<p role="status">Carregando as compras…</p>}
+ </section>;
 }
