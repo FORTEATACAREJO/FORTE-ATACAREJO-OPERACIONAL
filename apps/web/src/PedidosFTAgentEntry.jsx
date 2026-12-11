@@ -4,7 +4,7 @@ import {supplierProducts,supplierTerms,supplierExpeditions} from '../../../supab
 import {supplierBuyerCode} from '../../../supabase/functions/orders-workflow/supplier-buyer-codes.mjs';
 import {supplierFreightMode} from '../../../supabase/functions/orders-workflow/supplier-freight-mode.mjs';
 import {DEFAULT_SUPPLIER_PURCHASE_TERM,paymentBaseDate,paymentSchedule,paymentScheduleText} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
-import {activeVehicleForDriver} from './frota-vinculos.mjs';
+import {activeVehicleForDriver,linkedVehicleForRegistration} from './frota-vinculos.mjs';
 import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
 
 const fmt=n=>Number(n).toLocaleString('pt-BR');
@@ -58,7 +58,7 @@ export default function PedidosFTAgentEntry({data={},fleetLinks=[],fleetVehicles
  const query=searchKey(driverQuery);
  const matchingDrivers=drivers.filter(d=>{
   if(!query)return true;
-  const linked=activeVehicleForDriver({links:fleetLinks,vehicles:fleetVehicles,driverId:d.id})?.vehicle;
+  const linked=linkedVehicleForRegistration({links:fleetLinks,vehicles:fleetVehicles,driverId:d.id});
   return [d.nome,d.cpf,d.placa1,d.placa2,d.placa3,d.placa4,linked?.placa,...(linked?.placas_carretas||[])].some(value=>searchKey(value).includes(query));
  });
  const driverChoices=driver&&!matchingDrivers.includes(driver)?[driver,...matchingDrivers]:matchingDrivers;

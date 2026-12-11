@@ -68,3 +68,19 @@ test('sincronizar Forte Frete não remove aprovação manual do gestor',()=>{
  assert.equal(m.documentosConferidos,true);
  assert.equal(m.statusCadastro,'APROVADO');
 });
+
+
+test('ficha da frota entra nos pedidos como provisória sem ser habilitada para expedição',()=>{
+ const driver={id:'registered-1',nome:'Motorista Novo',cpf:'52998224725',whatsapp:'34999999999',status_ia:'PENDENTE_CONFERENCIA_DOCUMENTAL'};
+ const body={action:'DRIVER_PREPARE',motoristaId:driver.id,requestId:'prepare-1',internalRegisteredDriver:driver};
+ const out=perform(body);
+ const record=out.state.motoristas.find(m=>m.id===driver.id);
+ assert.equal(record.cadastroAdministrativoLiberado,true);
+ assert.equal(record.ativo,false);
+ assert.equal(record.documentosConferidos,false);
+ const replay=applyWorkflow(out.state,{...body,requestId:'prepare-2'},admin,{id:'event-2',at});
+ assert.equal(replay.state.motoristas.filter(m=>m.id===driver.id).length,1);
+ assert.throws(()=>validDriver(out.state,driver.id,1000,false),/aprova|confer|inativ/i);
+ assert.throws(()=>perform({...body,internalRegisteredDriver:{...driver,status_ia:'BLOQUEADO'}}),/bloqueado/);
+ assert.throws(()=>perform(body,{...admin,perfil:'VENDEDOR_INTERNO'}),/Master ou Administrador/);
+});
