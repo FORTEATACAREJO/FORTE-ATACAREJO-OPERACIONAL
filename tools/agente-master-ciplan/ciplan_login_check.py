@@ -4,6 +4,7 @@ from collections.abc import Callable
 import re
 from urllib.parse import urlsplit
 
+from gmail_otp_mailbox import GmailOtpMailbox
 from otp_login import CiplanOtpLogin, LoginStatus
 
 
@@ -11,6 +12,7 @@ ORIGIN = "https://crm.ciplan.com.br"
 LOGIN = "/users/login"
 CHALLENGE = "/users/send-login-o-t-p-message"
 GO_ACCOUNT = "242489"
+FISCAL_MAILBOX = "fiscalforteatacarejo@gmail.com"
 ACCOUNT = re.compile(r"FORTE ATACAREJO LTDA\s*\(242489\)", re.I)
 
 
@@ -79,3 +81,15 @@ def login_only(browser, otp_login: CiplanOtpLogin, password: Callable[[], str]) 
         return otp_login.authenticate(PortalLoginSession(page, password))
     finally:
         context.close()
+
+
+def check_with_gmail(browser, *, access_token: Callable[[], str], password: Callable[[], str],
+                     sender: str, subject: str, code_pattern: re.Pattern[str]) -> LoginStatus:
+    mailbox = GmailOtpMailbox(
+        access_token=access_token, recipient=FISCAL_MAILBOX, sender=sender, subject=subject,
+    )
+    otp_login = CiplanOtpLogin(
+        mailbox, recipient=FISCAL_MAILBOX, authenticated_sender=sender,
+        subject=subject, code_pattern=code_pattern,
+    )
+    return login_only(browser, otp_login, password)
