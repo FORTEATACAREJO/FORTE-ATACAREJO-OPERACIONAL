@@ -3,7 +3,8 @@ import re
 import unittest
 from unittest.mock import Mock, patch
 
-from ciplan_login_check import CHALLENGE, FISCAL_MAILBOX, LOGIN, ORIGIN, PortalLoginSession, check_with_gmail, login_only
+from ciplan_login_check import CHALLENGE, CIPLAN_GO, FISCAL_MAILBOX, LOGIN, ORIGIN, check_with_gmail
+from supplier_portal_login import PortalSession, login_only
 from otp_login import LoginStatus
 
 
@@ -14,7 +15,7 @@ class LoginCheckTest(unittest.TestCase):
         self.page.goto.return_value.ok = True
         self.page.locator.return_value.count.return_value = 0
         self.password = Mock(return_value="valor-simulado")
-        self.session = PortalLoginSession(self.page, self.password)
+        self.session = PortalSession(self.page, CIPLAN_GO, self.password)
 
     def test_request_requires_a_visible_challenge_on_the_same_origin(self):
         submit = self.page.get_by_role.return_value.click
@@ -48,7 +49,7 @@ class LoginCheckTest(unittest.TestCase):
         context = browser.new_context.return_value
         context.new_page.return_value = self.page
         otp_login.authenticate.return_value = LoginStatus.AUTHENTICATED
-        self.assertEqual(login_only(browser, otp_login, self.password), LoginStatus.AUTHENTICATED)
+        self.assertEqual(login_only(browser, CIPLAN_GO, self.password, otp_login=otp_login), LoginStatus.AUTHENTICATED)
         route_handler = context.route.call_args.args[1]
         route = Mock()
         route.request = SimpleNamespace(url=ORIGIN + "/orders/sale-order", method="POST")
@@ -69,8 +70,9 @@ class LoginCheckTest(unittest.TestCase):
         mailbox.assert_called_once_with(
             access_token=token, recipient=FISCAL_MAILBOX, sender="login@example.test", subject="Código",
         )
-        active_browser, flow, password = login.call_args.args
+        active_browser, profile, password = login.call_args.args
         self.assertIs(active_browser, browser)
-        self.assertEqual(flow.recipient, FISCAL_MAILBOX)
+        self.assertIs(profile, CIPLAN_GO)
+        self.assertEqual(login.call_args.kwargs["otp_login"].recipient, FISCAL_MAILBOX)
         self.assertIs(password, self.password)
         token.assert_not_called()
