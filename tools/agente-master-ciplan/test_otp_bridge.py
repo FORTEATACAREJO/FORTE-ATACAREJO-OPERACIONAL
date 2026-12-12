@@ -49,3 +49,24 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(self.bridge.authenticate(session), LoginStatus.MANUAL)
         self.assertEqual(len(self.requests), 2)
         session.verify_code.assert_called_once_with("001234")
+
+    def test_terminal_status_does_not_submit_or_retry(self):
+        for status in ("AMBIGUO", "TENTATIVA_ENCERRADA"):
+            with self.subTest(status=status):
+                self.requests.clear()
+                self.responses = [{"status": "CRIADA"}, {"status": status}]
+                session = Mock()
+                session.request_code.return_value = True
+                self.assertEqual(self.bridge.authenticate(session), LoginStatus.MANUAL)
+                self.assertEqual([entry["action"] for entry in self.requests], ["BEGIN", "READ"])
+                session.request_code.assert_called_once()
+                session.verify_code.assert_not_called()
+
+    def test_code_received_at_deadline_is_not_submitted(self):
+        self.bridge.clock = Mock(side_effect=[10, 10, 70])
+        self.responses = [{"status": "CRIADA"}, {"status": "CODIGO", "code": "001234"}]
+        session = Mock()
+        session.request_code.return_value = True
+        self.assertEqual(self.bridge.authenticate(session), LoginStatus.MANUAL)
+        self.assertEqual([entry["action"] for entry in self.requests], ["BEGIN", "READ"])
+        session.verify_code.assert_not_called()

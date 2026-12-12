@@ -22,3 +22,25 @@ Atenciosamente,
 Forte Atacarejo Ltda.
 
 [Contato oficial publicado pela CIPLAN](https://www.ciplan.com.br/contato/). Encaminhar a solicitação ao responsável indicado pela CIPLAN.
+
+## Revisão de 12/12/2026 — conta 242489
+
+### Simulação e revisão de código
+
+- O filtro da função confere o endereço exato do remetente, destinatário único, assunto, caixa de entrada e resultados de DKIM e DMARC do Gmail. O filtro temporal compara o `internalDate` com a abertura da tentativa registrada no banco, que ocorre antes de o navegador solicitar o desafio. Essa ordem deixa uma janela em que uma mensagem atrasada de outro desafio pode passar pelo filtro. O UUID restringe chamadas à ponte, mas não é vinculado à mensagem pelo portal. A correlação estrita com o desafio da sessão permanece pendente.
+- Testes fictícios cobrem descarte ao atingir 60 segundos de idade, múltiplas mensagens, múltiplos códigos no mesmo corpo, resultados paginados, divergência de remetente e encerramento sem nova submissão após ambiguidade, tentativa encerrada ou rejeição do código. A janela de 60 segundos é local. A validade oficial do código da CIPLAN não foi medida.
+- A revisão da migração confirma uma tentativa ativa por conta e atualização condicional de consumo. A concorrência no banco foi revisada no código, sem ensaio com dados reais.
+- Resultado desta revisão: 7 testes Node.js e 19 testes Python aprovados, além do autoteste do planejador com execução desabilitada. O teste visual do console não foi reexecutado com sucesso neste ambiente, pois os binários locais do Chromium estavam indisponíveis.
+
+### Evidência operacional sanitizada
+
+| Horário em São Paulo | Etapa | Registro |
+| --- | --- | --- |
+| 11/12/2026 22:21:14 | Portal, antes do desafio | `FALHA_PREFLIGHT` · `HTTP_403` · `compras_habilitadas: false` |
+| 11/12/2026 22:26:24 | Cofre | `CREDENCIAL_DISPONIVEL` · `SHARED_SESSION_POOLER` |
+| 11/12/2026 22:26:27 | Central Gmail | `GMAIL_CONECTADO` |
+| 11/12/2026 22:26:27 | Portal no deploy vigente | `AGUARDANDO_AUTORIZACAO_FORNECEDOR` · `compras_habilitadas: false` |
+
+Deploy `dep-dcea4jek1f9s739ifal0` no Render, commit `883129c557edfcea72b12a17055423d42b28b8c8`. A verificação do Gmail confirmou OAuth e identidade da caixa. O painel real da conta abriu anteriormente com digitação humana. A revisão não iniciou novo desafio, não acessou mensagens de autenticação e não transmitiu compra.
+
+A busca nas correspondências disponíveis não localizou autorização formal da CIPLAN para a execução automatizada no Render. Para retomar, é necessária autorização escrita para a conta e o ambiente, com o canal autorizado e os requisitos de rede e autenticação aplicáveis.

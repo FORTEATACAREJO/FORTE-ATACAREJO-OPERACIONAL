@@ -43,3 +43,44 @@ test('busca só a caixa de entrada e recusa mensagens ambíguas', async () => {
   };
   assert.deepEqual(await lookupOtp(client,start,()=>now),{status:'AMBIGUO'});
 });
+
+test('recusa mensagem ao atingir 60 segundos e mantém a busca em espera', async () => {
+  const mail = message();
+  const receivedAt = Number(mail.internalDate);
+  const client = async path => path.startsWith('/messages?')
+    ? {messages:[{id:mail.id}]} : mail;
+
+  assert.deepEqual(await lookupOtp(client, start, () => receivedAt + 59_999),
+    {status:'CODIGO', code:'001234'});
+  assert.deepEqual(await lookupOtp(client, start, () => receivedAt + 60_000),
+    {status:'AGUARDANDO'});
+});
+
+test('recusa dois códigos distintos em uma única mensagem', async () => {
+  const mail = message();
+  mail.payload.body.data = Buffer.from(
+    '001234 é o seu código de acesso único. 004321 é o seu código de acesso único.',
+  ).toString('base64url');
+  const client = async path => path.startsWith('/messages?')
+    ? {messages:[{id:mail.id}]} : mail;
+
+  assert.deepEqual(await lookupOtp(client, start, () => now), {status:'AMBIGUO'});
+});
+
+test('recusa resultado paginado sem baixar mensagens', async () => {
+  const client = async path => {
+    assert.ok(path.startsWith('/messages?'));
+    return {messages:[{id:'a0101'}], nextPageToken:'pagina-ficticia'};
+  };
+
+  assert.deepEqual(await lookupOtp(client, start, () => now), {status:'AMBIGUO'});
+});
+
+test('recusa remetente diferente no mesmo domínio e cabeçalhos duplicados', () => {
+  const masked = message();
+  masked.payload.headers[0].value = 'SUPPORT <automacao@ciplan.com.br>';
+  assert.equal(visibleCode(masked, start, now), null);
+  const duplicate = message();
+  duplicate.payload.headers.push({...duplicate.payload.headers[0]});
+  assert.equal(visibleCode(duplicate, start, now), null);
+});
