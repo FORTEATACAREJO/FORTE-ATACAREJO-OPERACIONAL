@@ -41,3 +41,38 @@ finally:
     server.shutdown()
     server.server_close()
 print("TESTES_ROTAS_HTTP_OK")
+
+
+# Verify that diagnostics report only fixed labels, never secrets or addresses.
+import json
+import os
+import socket
+from unittest.mock import patch
+from serve import vault_diagnostic, vault_error_category
+
+class DiagnosticFixture(Exception):
+    sqlstate = None
+
+for message, expected in (
+    ("certificate verify failed password=fixture-secret", "TLS_CA"),
+    ("server certificate does not match host name", "TLS_HOSTNAME"),
+    ("could not translate host name", "DNS_FALHOU"),
+    ("connection timed out", "TIMEOUT"),
+    ("Network is unreachable", "REDE_INACESSIVEL"),
+    ("Connection refused", "CONEXAO_RECUSADA"),
+    ("password authentication failed", "AUTENTICACAO"),
+    ("unknown failure fixture-secret", "OUTRO"),
+):
+    assert vault_error_category(DiagnosticFixture(message)) == expected
+
+with patch.dict(os.environ, {"CIPLAN_VAULT_HOST": "fixture-private.example"}):
+    with patch("serve.socket.getaddrinfo", return_value=[(socket.AF_INET6, 0, 0, "", ("2001:db8::1", 5432, 0, 0))]):
+        diagnostic = vault_diagnostic(DiagnosticFixture("timeout fixture-secret"))
+        assert diagnostic["dns"] == "IPV6_ONLY"
+        assert diagnostic["categoria"] == "TIMEOUT"
+        serialized = json.dumps(diagnostic)
+        for forbidden in ("fixture-secret", "fixture-private.example", "2001:db8"):
+            assert forbidden not in serialized
+    with patch("serve.socket.getaddrinfo", side_effect=socket.gaierror("fixture-secret")):
+        assert vault_diagnostic(DiagnosticFixture("timeout"))["dns"] == "DNS_FALHOU"
+print("TESTES_DIAGNOSTICO_COFRE_OK")

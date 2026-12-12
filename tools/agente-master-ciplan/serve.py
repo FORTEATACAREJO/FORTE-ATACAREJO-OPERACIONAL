@@ -1,6 +1,8 @@
 """Public demo and health only. No execution endpoint or credentials."""
 import json
 import os
+import re
+import socket
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -26,6 +28,51 @@ def vault_read(statement):
             cursor.execute(statement)
             return cursor.fetchone()[0]
 
+
+def vault_error_category(exc):
+    # Inspect the message locally only. Return a fixed label, never the message.
+    message = str(exc).lower()
+    state = exc.sqlstate or ''
+    if state in ('28P01', '28000') or 'password authentication failed' in message:
+        return 'AUTENTICACAO'
+    if 'does not match' in message or 'hostname mismatch' in message:
+        return 'TLS_HOSTNAME'
+    if any(term in message for term in ('certificate verify failed', 'root certificate', 'root.crt', 'certificate chain', 'unable to get local issuer')):
+        return 'TLS_CA'
+    if 'could not translate host name' in message or 'name or service not known' in message or 'temporary failure in name resolution' in message:
+        return 'DNS_FALHOU'
+    if 'timeout' in message or 'timed out' in message:
+        return 'TIMEOUT'
+    if 'network is unreachable' in message or 'no route to host' in message:
+        return 'REDE_INACESSIVEL'
+    if 'connection refused' in message:
+        return 'CONEXAO_RECUSADA'
+    if 'ssl' in message or 'tls' in message or 'certificate' in message:
+        return 'TLS_OUTRO'
+    return 'OUTRO'
+
+def vault_diagnostic(exc):
+    # No host, IP, username, password, token, SQL or raw exception in logs.
+    host = os.getenv('CIPLAN_VAULT_HOST', '')
+    dns = 'NAO_CONFIGURADO'
+    if host:
+        try:
+            families = {item[0] for item in socket.getaddrinfo(host, 5432, type=socket.SOCK_STREAM)}
+            ipv4, ipv6 = socket.AF_INET in families, socket.AF_INET6 in families
+            dns = 'IPV4_IPV6' if ipv4 and ipv6 else 'IPV4' if ipv4 else 'IPV6_ONLY' if ipv6 else 'SEM_ENDERECO_IP'
+        except (OSError, ValueError):
+            dns = 'DNS_FALHOU'
+    state = exc.sqlstate or ''
+    return {
+        'fornecedor': 'ciplan',
+        'etapa': 'cofre_diagnostico',
+        'categoria': vault_error_category(exc),
+        'sqlstate': state if re.fullmatch(r'[0-9A-Z]{5}', state) else None,
+        'dns': dns,
+        'ca_bundle_legivel': os.access('/etc/ssl/certs/ca-certificates.crt', os.R_OK),
+        'libpq_version': psycopg.pq.version(),
+    }
+
 def vault_status():
     if not os.getenv('CIPLAN_VAULT_PASSWORD'):
         return 'NAO_CONFIGURADO'
@@ -36,6 +83,7 @@ def vault_status():
         return 'FALHA_COFRE_CONFIGURACAO'
     except psycopg.Error as exc:
         # Never emit connection strings, exception messages or credentials.
+        print(json.dumps(vault_diagnostic(exc)), flush=True)
         state = exc.sqlstate or ''
         if state in ('28P01', '28000'):
             return 'FALHA_COFRE_AUTENTICACAO'
