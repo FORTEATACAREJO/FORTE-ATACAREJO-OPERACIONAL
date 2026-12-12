@@ -48,3 +48,9 @@ A busca nas correspondências disponíveis não localizou autorização formal d
 ## Nacional/Campeão
 
 O [roteiro de pedido FOB da Cimento Nacional](ROTEIRO-CIMENTO-NACIONAL.md) documenta a rota assistida entre a OS do Forte Gestão, o Portal Campeão Nacional e o agendamento no GFlow.
+
+## CIPLAN — navegação em sessão autenticada no celular
+
+Em 12/12/2026, o responsável abriu, no Chrome do celular, a conta **Forte Atacarejo Ltda (242489)** e chegou a **Página inicial → Ordens → Nova Ordem**. A tela confirmou a conta selecionada, mostrou **Grupo de Materiais** como obrigatório e apresentou **Venda normal** como tipo de ordem selecionado. Os links **Informação do cliente** e **Todas as ordens do cliente** aparecem no cabeçalho.
+
+A evidência confirma acesso ao formulário em uma sessão autenticada pelo responsável. A verificação terminou antes de selecionar materiais, salvar a ordem ou transmitir uma compra. A sessão do celular é independente daquela usada pelo navegador do ChatGPT e pelo Render. O teste não valida login autônomo, reaproveitamento da sessão no Agente MASTER nem envio de pedidos.
