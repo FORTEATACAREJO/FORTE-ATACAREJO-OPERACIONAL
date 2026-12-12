@@ -8,22 +8,11 @@ from pathlib import Path
 from urllib.parse import urlsplit
 import psycopg
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from playwright.sync_api import sync_playwright
-from ciplan_login_check import CIPLAN_GO
 from otp_bridge import OtpBridge
-from runner import probe, failure, PORTALS
-from supplier_portal_login import login_only
+from vault_tls import CA_PATH, PORT, VaultCAError, endpoint_kind, vault_connection_options
 
 def vault_read(statement):
-    with psycopg.connect(
-            host=os.environ['CIPLAN_VAULT_HOST'],
-            dbname='postgres',
-            user=os.environ['CIPLAN_VAULT_USER'],
-            password=os.environ['CIPLAN_VAULT_PASSWORD'],
-            sslmode='verify-full',
-            sslrootcert='system',
-            connect_timeout=8,
-    ) as connection:
+    with psycopg.connect(**vault_connection_options(os.environ)) as connection:
         with connection.cursor() as cursor:
             cursor.execute(statement)
             return cursor.fetchone()[0]
@@ -57,19 +46,21 @@ def vault_diagnostic(exc):
     dns = 'NAO_CONFIGURADO'
     if host:
         try:
-            families = {item[0] for item in socket.getaddrinfo(host, 5432, type=socket.SOCK_STREAM)}
+            families = {item[0] for item in socket.getaddrinfo(host, PORT, type=socket.SOCK_STREAM)}
             ipv4, ipv6 = socket.AF_INET in families, socket.AF_INET6 in families
             dns = 'IPV4_IPV6' if ipv4 and ipv6 else 'IPV4' if ipv4 else 'IPV6_ONLY' if ipv6 else 'SEM_ENDERECO_IP'
         except (OSError, ValueError):
             dns = 'DNS_FALHOU'
-    state = exc.sqlstate or ''
+    state = getattr(exc, 'sqlstate', None) or ''
     return {
         'fornecedor': 'ciplan',
         'etapa': 'cofre_diagnostico',
-        'categoria': vault_error_category(exc),
+        'categoria': 'TLS_CA_LOCAL' if isinstance(exc, VaultCAError) else vault_error_category(exc),
         'sqlstate': state if re.fullmatch(r'[0-9A-Z]{5}', state) else None,
         'dns': dns,
-        'ca_bundle_legivel': os.access('/etc/ssl/certs/ca-certificates.crt', os.R_OK),
+        'ca_bundle_legivel': os.access(CA_PATH, os.R_OK),
+        'conexao': endpoint_kind(host),
+        'porta': PORT,
         'libpq_version': psycopg.pq.version(),
     }
 
@@ -79,6 +70,9 @@ def vault_status():
     try:
         available = vault_read("select nullif(btrim(private.fc_agente_ciplan_credencial()), '') is not null")
         return 'CREDENCIAL_DISPONIVEL' if available else 'CREDENCIAL_INDISPONIVEL'
+    except VaultCAError as exc:
+        print(json.dumps(vault_diagnostic(exc)), flush=True)
+        return 'FALHA_COFRE_CA_LOCAL'
     except KeyError:
         return 'FALHA_COFRE_CONFIGURACAO'
     except psycopg.Error as exc:
@@ -129,38 +123,21 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 def run_preflight():
-    print(json.dumps({'fornecedor': 'ciplan', 'etapa': 'cofre', 'status': vault_status()}), flush=True)
+    status = vault_status()
+    print(json.dumps({'fornecedor': 'ciplan', 'etapa': 'cofre', 'status': status,
+                      'conexao': endpoint_kind(os.getenv('CIPLAN_VAULT_HOST', '')),
+                      'porta': PORT}), flush=True)
     bridge = OtpBridge(lambda: vault_read("select private.fc_ciplan_otp_bridge_key()"))
-    print(json.dumps({'fornecedor': 'ciplan', 'etapa': 'gmail', 'status':
-        'GMAIL_CONECTADO' if bridge.ready() else 'GMAIL_INDISPONIVEL'}), flush=True)
-    # Complete the compatibility comparison using official Google Chrome only.
-    # A refusal remains a refusal; do not use any successful probe to enable purchasing.
-    for supplier, login, engine in [('ciplan', False, 'chrome')]:
-        try:
-            result = probe(supplier=supplier, login=login, engine=engine)
-        except Exception as exc:
-            result = failure(exc)
-        print(json.dumps({'fornecedor': supplier, 'navegador': engine, 'etapa': 'login' if login else 'portal', **result}), flush=True)
+    ready = status == 'CREDENCIAL_DISPONIVEL' and bridge.ready()
+    print(json.dumps({'fornecedor': 'ciplan', 'etapa': 'gmail',
+                      'status': 'GMAIL_CONECTADO' if ready else 'GMAIL_INDISPONIVEL'}), flush=True)
+    print(json.dumps({'fornecedor': 'ciplan', 'etapa': 'portal',
+                      'status': 'AGUARDANDO_AUTORIZACAO_FORNECEDOR',
+                      'compras_habilitadas': False}), flush=True)
 
 
 def run_login_check():
-    bridge = OtpBridge(lambda: vault_read("select private.fc_ciplan_otp_bridge_key()"))
-    if not bridge.ready() or vault_status() != 'CREDENCIAL_DISPONIVEL':
-        return {'status': 'CONEXAO_INDISPONIVEL', 'compras_habilitadas': False}
-    try:
-        with sync_playwright() as playwright:
-            browser = playwright.chromium.launch(channel='chrome', headless=True)
-            try:
-                status = login_only(
-                    browser, CIPLAN_GO,
-                    lambda: vault_read("select private.fc_agente_ciplan_credencial()"),
-                    otp_login=bridge,
-                )
-            finally:
-                browser.close()
-        return {'status': status, 'compras_habilitadas': False}
-    except Exception:
-        return {'status': 'CONFERIR_LOGIN_MANUALMENTE', 'compras_habilitadas': False}
+    return {'status': 'AGUARDANDO_AUTORIZACAO_FORNECEDOR', 'compras_habilitadas': False}
 
 
 if __name__ == '__main__':
