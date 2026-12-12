@@ -1,3 +1,7 @@
 # Device ingestion has its own revocable token authentication; management validates Master JWT.
 [functions.connect-mirror]
 verify_jwt = false
+
+# Somente a ponte autenticada do Forte Fiscal usa esta função.
+[functions.central-clientes]
+verify_jwt = false

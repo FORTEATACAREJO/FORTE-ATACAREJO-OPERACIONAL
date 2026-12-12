@@ -1,3 +1,4 @@
+import {lookupCentralCustomer} from './central-customer.js';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
 import ConnectMirror from './ConnectMirror.jsx';
 import SupplierBuyerCodes from './SupplierBuyerCodes.jsx';
@@ -11010,6 +11011,15 @@ function CadModal({
     setBusy(true);
     setCnpjStatus('CONSULTANDO CNPJ NA BRASILAPI...');
     try {
+      const central = await lookupCentralCustomer(supabase, getAuthContext()?.profile?.empresa_id, n);
+      if (request !== cnpjRequest.current) return;
+      if (central) {
+        const {razaoSocial, nomeFantasia, ...details} = central.dados;
+        setF(x => String(x.documento || '').replace(/\D/g, '') !== n ? x :
+          mergeMissingCustomerDetails(x, {nome: nomeFantasia || razaoSocial, razaoSocial, nomeFantasia, ...details}));
+        setCnpjStatus('PRÉ-CADASTRO LOCALIZADO NA CENTRAL. CONFIRA OS DADOS ANTES DE SALVAR.');
+        return;
+      }
       const j = await consultarCnpj(n, {consent:true});
       if (request !== cnpjRequest.current) return;
       const ie = j.inscricao_estadual || j.inscricao_estadual_normalizada || j.ie ||

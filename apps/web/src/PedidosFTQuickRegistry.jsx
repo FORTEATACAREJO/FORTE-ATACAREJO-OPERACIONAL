@@ -1,3 +1,4 @@
+import {lookupCentralCustomer} from './central-customer.js';
 import {lazy,Suspense,useEffect,useState,useRef} from 'react';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
 import SupplierBuyerCodes from './SupplierBuyerCodes.jsx';
@@ -92,8 +93,11 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
   if(doc.length!==14){setLookupStatus('CPF: consulta somente aos cadastros internos; dados novos devem ser informados pelo titular.');return;}
   lookupLock.current=true;setLookupBusy(true);
   try{
-   const {supabase}=await import('./supabase.js');
-   const {data:result,error:failure}=await supabase.functions.invoke('orders-workflow',{body:{action:'CUSTOMER_DIRECTORY',documento:doc,refresh}});
+   const {supabase,getAuthContext}=await import('./supabase.js');
+   const central=refresh?null:await lookupCentralCustomer(supabase,getAuthContext()?.profile?.empresa_id,doc);
+   const {data:result,error:failure}=central?{data:central}:await supabase.functions.invoke('orders-workflow',{
+    body:{action:'CUSTOMER_DIRECTORY',documento:doc,refresh},
+   });
    if(failure||result?.error||result?.documento!==doc||!result?.dados?.razaoSocial){let detail=result?.error;try{if(!detail&&failure?.context?.json)detail=(await failure.context.json()).error;}catch{}throw Error(detail||'Consulta indisponível. Os dados digitados foram preservados.');}
    setDraft(old=>{
     if(digits(old.documento)!==doc)return old;
@@ -102,7 +106,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
     if(!String(old.nome||'').trim())next.nome=result.dados.nomeFantasia||result.dados.razaoSocial;
     return {...next,consultaCadastral:{documento:doc,source:result.source,consultadoEm:result.consultadoEm,dados:result.dados,iePendente:result.iePendente,inscricoesEstaduais:result.inscricoesEstaduais,simples:result.simples}};
    });
-   setLookupStatus((result.cache?'Dados recuperados da ficha salva.':'Dados recebidos da CNPJ.ws. Confira e salve a ficha.')+(result.iePendente?' IE não confirmada; confira antes de uso fiscal.':''));
+   setLookupStatus((result.source==='CENTRAL_CADASTROS'?'Pré-cadastro localizado na Central de Cadastros. Confira e salve a ficha.':result.cache?'Dados recuperados da ficha salva.':'Dados recebidos da CNPJ.ws. Confira e salve a ficha.')+(result.iePendente?' IE não confirmada; confira antes de uso fiscal.':''));
   }catch(e){setError(e.message);}finally{lookupLock.current=false;setLookupBusy(false);}
  }
  async function registerSupplierTerm(term){
