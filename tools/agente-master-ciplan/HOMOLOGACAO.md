@@ -44,3 +44,7 @@ Forte Atacarejo Ltda.
 Deploy `dep-dcea4jek1f9s739ifal0` no Render, commit `883129c557edfcea72b12a17055423d42b28b8c8`. A verificação do Gmail confirmou OAuth e identidade da caixa. O painel real da conta abriu anteriormente com digitação humana. A revisão não iniciou novo desafio, não acessou mensagens de autenticação e não transmitiu compra.
 
 A busca nas correspondências disponíveis não localizou autorização formal da CIPLAN para a execução automatizada no Render. Para retomar, é necessária autorização escrita para a conta e o ambiente, com o canal autorizado e os requisitos de rede e autenticação aplicáveis.
+
+## Nacional/Campeão
+
+O [roteiro de pedido FOB da Cimento Nacional](ROTEIRO-CIMENTO-NACIONAL.md) documenta a rota assistida entre a OS do Forte Gestão, o Portal Campeão Nacional e o agendamento no GFlow.
