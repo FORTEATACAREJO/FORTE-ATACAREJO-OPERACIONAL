@@ -1,4 +1,5 @@
 import {lookupCentralCustomer} from './central-customer.js';
+import CentralCustomers from './CentralCustomers.jsx';
 import {lazy,Suspense,useEffect,useState,useRef} from 'react';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
 import SupplierBuyerCodes from './SupplierBuyerCodes.jsx';
@@ -42,6 +43,8 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
  const saleProducts=(data.produtos||[]).filter(p=>p.ativo!==false&&(!request.productIds||request.productIds.includes(p.id)));
  const [error,setError]=useState('');
  const [recordQuery,setRecordQuery]=useState('');
+ const [centralAccess,setCentralAccess]=useState(null);
+ useEffect(()=>{if(kind!=='clientes'||editing)return;let alive=true;import('./supabase.js').then(({supabase,getAuthContext})=>{if(alive)setCentralAccess({client:supabase,empresaId:getAuthContext()?.profile?.empresa_id});}).catch(()=>{if(alive)setCentralAccess(null);});return()=>{alive=false;};},[kind,editing]);
  const [busy,setBusy]=useState(false);
  const [lookupBusy,setLookupBusy]=useState(false),[lookupStatus,setLookupStatus]=useState('');
  const lookupLock=useRef(false);
@@ -173,6 +176,12 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
   <section className="ft-quick-modal" role="dialog" aria-modal="true" aria-label={'Cadastro rápido de '+labels[kind]}>
    <header><div><h2>{editing?(recordId?'Corrigir cadastro':'Novo cadastro'):'Consultar cadastro'} — {labels[kind]}</h2><p>Os campos já preenchidos no pedido serão mantidos.</p></div><button type="button" onClick={onClose} disabled={busy}>← Voltar ao pedido</button></header>
    {!recordId&&mode!=='new'&&!editing&&<label>Buscar {labels[kind].toLowerCase()}<input autoFocus placeholder={kind==='clientes'?'Nome fantasia, razão social ou CPF/CNPJ':'Digite o nome ou documento'} value={recordQuery} onChange={e=>setRecordQuery(e.target.value)}/></label>}
+   {kind==='clientes'&&!recordId&&!editing&&centralAccess?.empresaId&&<CentralCustomers {...centralAccess} onSelect={row=>{
+     const existing=collection.find(c=>digits(c.documento)===row.documento);
+     if(existing){pick(existing);return;}
+     const {razao_social,nome_fantasia,site,...details}=row;
+     create();setDraft({...details,ativo:true,tipoPessoa:'JURIDICA',nome:nome_fantasia||razao_social,razaoSocial:razao_social,nomeFantasia:nome_fantasia,website:site||'',fonteCadastro:'Central de Cadastros'});
+   }}/>}
    {!recordId&&!editing&&<div className="ft-quick-list">{collection.filter(x=>(kind==='clientes'?customerMatches(x,recordQuery):[x.nome,x.razaoSocial,x.cnpj,x.documento,x.marca,x.codigoInterno,x.codigoFornecedor].some(value=>String(value||'').toLocaleLowerCase('pt-BR').includes(recordQuery.trim().toLocaleLowerCase('pt-BR'))))).map(x=><button className="ft-quick-record" key={x.id} type="button" onClick={()=>pick(x)}>{kind==='clientes'?customerDisplayName(x):x.nome||x.razaoSocial||'Sem nome'}</button>)}</div>}
    {recordId&&!editing&&<div className="ft-quick-summary"><strong>{kind==='clientes'?customerDisplayName(selected||{}):selected?.nome||'Cadastro selecionado'}</strong><p>{selected?.cnpj||selected?.documento||''} · {selected?.telefone||selected?.whatsapp||''}</p><div className="ft-quick-actions"><button type="button" onClick={edit}>Editar cadastro</button><button type="button" onClick={create}>+ Novo</button><button type="button" className="secondary" onClick={()=>setRecordId('')}>Buscar outro</button></div></div>}
    {editing&&<form onSubmit={save}>
