@@ -36,6 +36,14 @@
 - Registrar tentativas e respostas somente quando comprovadas pelo canal. Não marcar como enviado apenas por abrir um link ou preparar rascunho.
 - Mensagem inicial de apresentação: informar atuação em cimento e argamassas AC I, AC II e AC III, entrega CIF e condições comerciais mediante cotação; convidar a solicitar cotação. Não inventar preços, prazos ou condições. Identificar a empresa e oferecer opção de não receber novos contatos.
 
+## Atualização de contatos do setor de compras por e-mail
+- Solicitar nome do responsável pelas compras, WhatsApp atualizado com DDD e e-mail atualizado de compras.
+- Solicitar autorização expressa para encaminhar cotações e ofertas comerciais pelo WhatsApp informado. Receber o número não significa autorização.
+- Associar a resposta à ficha central pelo CNPJ ou identificação empresarial confirmada; preservar o contato anterior no histórico.
+- Registrar origem, data, canal, evidência de autorização e eventual recusa. Não substituir contatos verificados por dados ambíguos; encaminhar divergências para revisão.
+- O Agente MASTER deverá interpretar as respostas e preparar a atualização cadastral para validação, sem iniciar disparos automáticos.
+- E-mail inicial: apresentar CSN, Tocantins/Votorantim, CIPLAN, Campeão/Nacional, argamassas AC I/II/III, entrega CIF e condições comerciais; omitir LIZ; solicitar os três dados acima e autorização de WhatsApp.
+
 ## Critérios de aceite
 1. Operadores autorizados podem pesquisar e salvar listas; alteração de exclusões limitada a ADMIN/MASTER, com auditoria.
 2. Exclusão por CNPJ raiz afeta as filiais correspondentes; CNPJ exato afeta apenas a ficha selecionada.
