@@ -612,8 +612,8 @@ const MODULES = [
   [
     "cadastros",
     "8",
-    "CADASTROS GERAIS",
-    "Cadastros, usuários, perfis e integrações.",
+    "CENTRAL DE CADASTROS",
+    "Clientes, fornecedores, motoristas e demais bases.",
   ],
   [
     "contasPagar",
@@ -729,8 +729,8 @@ const MODULE_GROUPS = [
   },
   {
     id: "cadastros",
-    title: "CADASTROS E CONFIGURAÇÕES",
-    subtitle: "Bases mestres, usuários, permissões e integrações.",
+    title: "CENTRAL DE CADASTROS",
+    subtitle: "Cadastros operacionais e acesso às configurações.",
     modules: ["cadastros"],
   },
   {
@@ -920,7 +920,7 @@ export default function App() {
     if (["estoque", "paletes"].includes(screen)) return "patio";
     if (["gmail", "integracoes", "integracoesFinanceiras"].includes(screen)) return "integracoes";
     if (screen === "itau") return "cobrancas";
-    if(screen==="parametrosFinanceiros")return "cadastros";
+    if(screen==="parametrosFinanceiros" || screen==="configuracoesCadastros")return "cadastros";
     return MODULE_GROUPS.find((g) => g.modules.includes(screen))?.id || "";
   };
   const canAccessGroup = (groupId, action = "visualizar") => {
@@ -938,9 +938,17 @@ export default function App() {
     const rule = permissions[permissionKeyByGroup[groupId]] || {};
     return !!rule[action] || (action !== "visualizar" && !!rule.editar);
   };
-  const canAccessTab = (screen, action = "visualizar") => canAccessGroup(groupForTab(screen), action);
+  const canAccessTab = (screen, action = "visualizar") => screen === "configuracoesCadastros" ? (isAdmin || isMaster) && canAccessGroup("cadastros", action) : canAccessGroup(groupForTab(screen), action);
   const tab=requestedTab===navigationRoot||(requestedTab.startsWith("group:")?canAccessGroup(requestedTab.slice(6)):canAccessTab(requestedTab))?requestedTab:navigationRoot;
   useEffect(()=>tabHistory.setGuard(screen=>screen===navigationRoot||(screen.startsWith("group:")?canAccessGroup(screen.slice(6)):canAccessTab(screen))));
+  const [centralCustomerCount,setCentralCustomerCount]=useState(null);
+  const centralEmpresaId=getAuthContext()?.profile?.empresa_id;
+  useEffect(()=>{
+    if(!supabaseConfigured || !centralEmpresaId || !["cadastros","group:cadastros"].includes(tab))return;
+    let active=true;const controller=new AbortController();setCentralCustomerCount(null);
+    supabase.from("fc_clientes").select("id",{count:"exact",head:true}).eq("empresa_id",centralEmpresaId).abortSignal(controller.signal).then(({count,error})=>{if(active&&!error&&Number.isInteger(count))setCentralCustomerCount(count);},()=>{});
+    return()=>{active=false;controller.abort();};
+  },[tab,centralEmpresaId]);
   const salesArea=salesAreaFor(tab);
   const salesPanel=tab==="painelUnicoVendas";
   const integratedPurchases=tab==="comprasFornecedor"&&isMaster&&workflowInitialTab!=="venda";
@@ -2218,7 +2226,7 @@ export default function App() {
               {tab.startsWith("group:")
                 ? MODULE_GROUPS.find((g) => `group:${g.id}` === tab)?.title ||
                   "TÓPICO"
-                : salesArea?.title || MODULES.find((m) => m[0] === tab)?.[2] || "MÓDULO"}
+                : tab === "configuracoesCadastros" ? "CONFIGURAÇÕES" : salesArea?.title || MODULES.find((m) => m[0] === tab)?.[2] || "MÓDULO"}
             </b>
           </div>
         )}
@@ -2959,64 +2967,77 @@ export default function App() {
           <section className="card">
             <div className="sectionHead">
               <div>
-                <h2>CADASTROS</h2>
+                <h2>CENTRAL DE CADASTROS</h2>
+                <p>Base de clientes compartilhada com o Forte Fiscal.</p>
               </div>
             </div>
             <div className="cadGrid">
               {[
                 ["clientes", "CLIENTES"],
-                ["produtos", "PRODUTOS"],
                 ["fornecedores", "FORNECEDORES / MARCAS"],
                 ["motoristas", "MOTORISTAS E VEÍCULOS"],
-                ...(isAdmin
-                  ? [["funcionarios", "FUNCIONÁRIOS E PERMISSÕES"]]
-                  : []),
-                ...(isMaster
-                  ? [
-                      ["pagamentos", "FORMAS DE PAGAMENTO"],
-                      ["unidades", "UNIDADES / FILIAIS"],
-                      ["locais", "LOCAIS DE CARREGAMENTO"],
-                      ["rotas", "ROTAS / DESTINOS"],
-                      ["fretesVendaBalcao", "FRETES — VENDA BALCÃO"],
-                      ["caixasEmail", "CAIXAS DE E-MAIL DA IA"],
-                    ]
-                  : []),
+                ["produtos", "PRODUTOS"],
+                ...(isAdmin ? [["funcionarios", "FUNCIONÁRIOS"]] : []),
+                ...(isMaster ? [
+                  ["unidades", "UNIDADES / FILIAIS"],
+                  ["locais", "LOCAIS DE CARREGAMENTO"],
+                  ["rotas", "ROTAS / DESTINOS"],
+                  ["pagamentos", "FORMAS DE PAGAMENTO"],
+                ] : []),
               ].map(([k, t]) => (
-                <button
-                  key={k}
-                  onClick={() => {
-                    if (k === "funcionarios") {
-                      setModal({ type: "funcionarios" });
-                      return;
-                    }
-                    setCadType(k);
-                    setCadSearch("");
-                    setModal({ type: "cad" });
-                  }}
-                >
+                <button key={k} onClick={() => {
+                  if (k === "funcionarios") {
+                    setModal({ type: "funcionarios" });
+                    return;
+                  }
+                  setCadType(k);
+                  setCadSearch("");
+                  setModal({ type: "cad" });
+                }}>
                   <b>{t}</b>
-                  <small>NOVO • EDITAR • ATIVAR/DESATIVAR</small>
+                  {k === "clientes" && centralCustomerCount !== null && <small>{centralCustomerCount.toLocaleString("pt-BR")} CLIENTES NA BASE CENTRAL</small>}
+                  <small>CONSULTAR • NOVO • EDITAR • ATIVAR/DESATIVAR</small>
                 </button>
               ))}
-              {isMaster && (
-                <>
-                  <button onClick={() => setTab("parametrosFinanceiros")}>
-                    <b>REGRAS DAS FORMAS DE PAGAMENTO</b>
-                    <small>CONFIGURAÇÃO OPCIONAL • NÃO LIBERA NEM LIMITA O ACESSO</small>
-                  </button>
-                  <button onClick={() => setModal({ type: "cloudHealth" })}>
-                    <b>☁ SAÚDE DA NUVEM</b>
-                    <small>SUPABASE • GITHUB • RENDER • ALERTAS 70% / 85% / 95%</small>
-                  </button>
-
-                </>
-              )}
             </div>
-            {!isMaster && (
-              <div className="alert warn">
-                CONFIGURAÇÕES ESTRUTURAIS EXIGEM USUÁRIO MASTER.
-              </div>
-            )}
+            {(isAdmin || isMaster) && <div className="cadGrid" style={{marginTop:16}}>
+              <button onClick={() => setTab("configuracoesCadastros")}>
+                <b>CONFIGURAÇÕES</b>
+                <small>PERMISSÕES • REGRAS • INTEGRAÇÕES</small>
+              </button>
+            </div>}
+          </section>
+        )}
+        {tab === "configuracoesCadastros" && (isAdmin || isMaster) && (
+          <section className="card">
+            <div className="sectionHead">
+              <div><h2>CONFIGURAÇÕES</h2><p>Administração e integrações do Forte Gestão.</p></div>
+              <button className="ghost dark" onClick={() => setTab("cadastros")}>← CENTRAL DE CADASTROS</button>
+            </div>
+            <div className="cadGrid">
+              {isAdmin && <button onClick={() => setModal({ type: "funcionarios" })}>
+                <b>PERMISSÕES DE USUÁRIOS</b>
+                <small>PERFIS • ACESSOS • APROVAÇÕES</small>
+              </button>}
+              {isMaster && <>
+                {[["fretesVendaBalcao","FRETES — VENDA BALCÃO"],["caixasEmail","CAIXAS DE E-MAIL DA IA"]].map(([k,t]) => (
+                  <button key={k} onClick={() => {setCadType(k);setCadSearch("");setModal({type:"cad"});}}>
+                    <b>{t}</b><small>NOVO • EDITAR • ATIVAR/DESATIVAR</small>
+                  </button>
+                ))}
+                <button onClick={() => setTab("parametrosFinanceiros")}>
+                  <b>REGRAS DAS FORMAS DE PAGAMENTO</b>
+                  <small>CONFIGURAÇÃO OPCIONAL • NÃO LIBERA NEM LIMITA O ACESSO</small>
+                </button>
+                <button onClick={() => setModal({ type: "cloudHealth" })}>
+                  <b>SAÚDE DA NUVEM</b>
+                  <small>SUPABASE • GITHUB • RENDER • ALERTAS 70% / 85% / 95%</small>
+                </button>
+              </>}
+              {canAccessGroup("integracoes") && <button onClick={() => setTab("group:integracoes")}>
+                <b>INTEGRAÇÕES DOS SISTEMAS</b><small>CONEXÕES • IMPORTAÇÕES • STATUS</small>
+              </button>}
+            </div>
           </section>
         )}
         {tab === "parametrosFinanceiros" && (
@@ -3024,7 +3045,7 @@ export default function App() {
             data={data}
             onChange={setData}
             currentUser={currentUser}
-            onClose={() => setTab("cadastros")}
+            onClose={() => setTab("configuracoesCadastros")}
           />
         )}
         {tab === "paletes" && (
