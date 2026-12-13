@@ -180,7 +180,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
      const existing=collection.find(c=>digits(c.documento)===row.documento);
      if(existing){pick(existing);return;}
      const {razao_social,nome_fantasia,site,...details}=row;
-     create();setDraft({...details,ativo:true,tipoPessoa:'JURIDICA',nome:nome_fantasia||razao_social,razaoSocial:razao_social,nomeFantasia:nome_fantasia,website:site||'',fonteCadastro:'Central de Cadastros'});
+     create();setDraft({...details,ativo:true,tipoPessoa:row.documento.length===11?'FISICA':'JURIDICA',nome:nome_fantasia||razao_social,razaoSocial:razao_social,nomeFantasia:nome_fantasia,website:site||'',fonteCadastro:'Central de Cadastros'});
    }}/>}
    {!recordId&&!editing&&<div className="ft-quick-list">{collection.filter(x=>(kind==='clientes'?customerMatches(x,recordQuery):[x.nome,x.razaoSocial,x.cnpj,x.documento,x.marca,x.codigoInterno,x.codigoFornecedor].some(value=>String(value||'').toLocaleLowerCase('pt-BR').includes(recordQuery.trim().toLocaleLowerCase('pt-BR'))))).map(x=><button className="ft-quick-record" key={x.id} type="button" onClick={()=>pick(x)}>{kind==='clientes'?customerDisplayName(x):x.nome||x.razaoSocial||'Sem nome'}</button>)}</div>}
    {recordId&&!editing&&<div className="ft-quick-summary"><strong>{kind==='clientes'?customerDisplayName(selected||{}):selected?.nome||'Cadastro selecionado'}</strong><p>{selected?.cnpj||selected?.documento||''} · {selected?.telefone||selected?.whatsapp||''}</p><div className="ft-quick-actions"><button type="button" onClick={edit}>Editar cadastro</button><button type="button" onClick={create}>+ Novo</button><button type="button" className="secondary" onClick={()=>setRecordId('')}>Buscar outro</button></div></div>}
