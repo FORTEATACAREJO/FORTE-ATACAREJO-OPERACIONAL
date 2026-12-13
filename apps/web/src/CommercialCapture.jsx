@@ -16,7 +16,7 @@ export default function CommercialCapture({client,empresaId}){
   if(!client||!empresaId)return;
   const controller=new AbortController();
   const read=async()=>{
-   setFailure('');setRows([]);setHasMore(false);
+   setFailure('');setRows([]);setQuotes([]);setExclusions([]);setHasMore(false);
    try{
     const p=check(await client.from('fc_prospeccao_progresso').select('revisados,varredura_terminada,atualizado_em').eq('empresa_id',empresaId).maybeSingle().abortSignal(controller.signal));
     if(controller.signal.aborted)return;setProgress(p);
@@ -38,8 +38,8 @@ export default function CommercialCapture({client,empresaId}){
  },[client,empresaId,view,filter,page,revision]);
  const action=async(fn)=>{
   if(lock.current)return;lock.current=true;setBusy(true);setNotice('');setFailure('');
-  try{await fn();}catch(e){setFailure(e.message||'Operação não confirmada.');}
-  finally{lock.current=false;setBusy(false);setRevision(n=>n+1);}
+  try{await fn();setRevision(n=>n+1);}catch(e){setFailure(e.message||'Operação não confirmada.');}
+  finally{lock.current=false;setBusy(false);}
  };
  const run=()=>action(async()=>{
   const r=check(await client.rpc('fc_prospeccao_processar_lote',{p_empresa:empresaId}));
