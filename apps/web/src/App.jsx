@@ -10911,6 +10911,8 @@ function CadModal({
   const meta = META[type];
   const list = data[type] || [];
   const [edit, setEdit] = useState(null);
+  const [legacyPage,setLegacyPage]=useState(0);
+  useEffect(()=>setLegacyPage(0),[search,type]);
   const [f, setF] = useState({});
   const [busy, setBusy] = useState(false);
   const [cnpjStatus, setCnpjStatus] = useState('');
@@ -11389,14 +11391,14 @@ function CadModal({
     }));
   }
   return (
-    <Modal title={`CADASTRO — ${meta.title}`} onClose={onClose} wide>
+    <Modal title={type==="clientes"?"CENTRAL DE CADASTROS — CLIENTES":`CADASTRO — ${meta.title}`} onClose={onClose} wide>
       <div className="cadToolbar">
-        <input
+        {type !== "clientes" && <input
           className="uppercase"
           value={search}
           onChange={(e) => setSearch(upper(e.target.value))}
           placeholder="🔎 BUSCAR..."
-        />
+        />}
         <button
           type="button"
           onClick={() => {
@@ -11414,7 +11416,7 @@ function CadModal({
             const saved = list.find(client => String(client.documento || '').replace(/\D/g, '') === row.documento);
             if (saved) { begin(saved); return; }
             const {razao_social, nome_fantasia, ...details} = row;
-            begin({...details, ativo: true, tipoPessoa: 'JURIDICA', nome: nome_fantasia || razao_social,
+            begin({...details, ativo: true, tipoPessoa: row.documento.length===11?'FISICA':'JURIDICA', nome: nome_fantasia || razao_social,
               razaoSocial: razao_social, nomeFantasia: nome_fantasia, fonteCadastro: 'Central de Cadastros'});
           }} />
       )}
@@ -12112,7 +12114,7 @@ function CadModal({
           </div>
         </div>
       )}
-      <div className="cadList">
+      {!edit && (type === "clientes" ? <details className="registry-legacy-section"><summary>Cadastros operacionais existentes ({list.length})</summary><input className="uppercase" value={search} onChange={e=>setSearch(upper(e.target.value))} placeholder="Buscar nos cadastros operacionais" /><div className="registry-compact-list">{filtered.slice(legacyPage*12,legacyPage*12+12).map(x=><div key={x.id} className={`registry-compact-row ${x.ativo===false?"inactive":""}`}><div><b>{customerName(x)||x.nome}</b><small>{[x.cidade,x.uf,x.documento].filter(Boolean).join(" • ")||"Dados a completar"}</small><small>{x.ativo===false?"Inativo":"Ativo"}</small></div><button className="ghost dark" onClick={()=>begin(x)}>Editar</button><details className="registry-compact-actions"><summary aria-label="Mais ações">⋯</summary><div><button className="secondary" onClick={()=>toggle(x.id)}>{x.ativo===false?"Ativar":"Desativar"}</button>{isAdmin&&<button className="dangerBtn" onClick={()=>removeRecord(x)}>Excluir</button>}</div></details></div>)}</div><div className="central-customer-pages"><button className="ghost dark" disabled={legacyPage===0} onClick={()=>setLegacyPage(p=>p-1)}>Anterior</button><span>Página {legacyPage+1}</span><button className="ghost dark" disabled={(legacyPage+1)*12>=filtered.length} onClick={()=>setLegacyPage(p=>p+1)}>Próxima</button></div></details> : <div className="cadList">
         {filtered.map((x) => (
           <div
             className={`cadRow ${x.ativo === false ? "inactive" : ""}`}
@@ -12155,7 +12157,7 @@ function CadModal({
             </div>
           </div>
         ))}
-      </div>
+      </div>)}
     </Modal>
   );
 }
