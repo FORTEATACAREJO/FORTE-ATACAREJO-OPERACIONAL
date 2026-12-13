@@ -7,6 +7,7 @@
 - Nesta etapa não há disparo automático nem envio a destinatários reais.
 
 ## Fase 1 — elegibilidade e exclusões
+- Exclusões comerciais expressamente indicadas em 13/12/2026: Herói Distribuidora (Caldas Novas/GO) e Elo Materiais (Catalão/GO). Não incluir em listas, ofertas ou contatos. Confirmar CNPJ antes de gravar chaves definitivas; não ampliar automaticamente a empresas homônimas. Esta anotação é uma diretriz, não uma restrição já aplicada no banco.
 - Manter lista de exclusão comercial persistente e independente da existência do cadastro. Chaves normalizadas: CNPJ completo, raiz de CNPJ e regras regionais explicitamente aprovadas. Grupo empresarial somente com vínculo verificado.
 - Ações ADMIN/MASTER: Não prospectar, liberar prospecção mediante confirmação, excluir cadastro sem vínculos ou desativar preservando histórico.
 - Registrar responsável, data, motivo opcional, escopo e origem da exclusão. Não excluir dados fiscais nem impedir operações fiscais legítimas.
