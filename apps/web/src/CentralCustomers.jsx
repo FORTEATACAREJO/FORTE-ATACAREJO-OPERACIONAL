@@ -2,9 +2,9 @@ import {useEffect, useState} from 'react';
 import './central-customers.css';
 
 const pageSize = 20;
-const columns = 'documento,razao_social,nome_fantasia,telefone,email,cep,logradouro,numero,complemento,bairro,cidade,uf';
+const columns = 'documento,razao_social,nome_fantasia,telefone,email,cep,logradouro,numero,complemento,bairro,cidade,uf,site';
 
-export async function searchCentralCustomers(client, empresaId, term, page, signal) {
+export async function searchCentralCustomers(client, empresaId, term, page, signal, uf = '') {
   const search = term.trim();
   const number = search.replace(/[.\s/-]/g, '');
   const start = page * pageSize;
@@ -13,12 +13,13 @@ export async function searchCentralCustomers(client, empresaId, term, page, sign
     .eq('status_ia', 'PRE_CADASTRADO')
     .eq('tipo_pessoa', 'JURIDICA')
     .eq('ativo', true);
+  if (/^[A-Z]{2}$/.test(uf)) query = query.eq('uf', uf);
   if (/^\d{14}$/.test(number)) {
     query = query.eq('documento', number);
   } else if (search) {
     const name = search.replace(/[^\p{L}\p{N} '’-]/gu, ' ').trim();
     if (name.length < 3) return {data: [], count: 0};
-    query = query.or(`razao_social.ilike.%${name}%,nome_fantasia.ilike.%${name}%`);
+    query = query.or(`razao_social.ilike.%${name}%,nome_fantasia.ilike.%${name}%,cidade.ilike.%${name}%`);
   }
   return query.order('documento').range(start, start + pageSize - 1).abortSignal(signal);
 }
@@ -27,6 +28,7 @@ const formatNumber = (value) => value.toLocaleString('pt-BR');
 
 export default function CentralCustomers({client, empresaId, onSelect}) {
   const [term, setTerm] = useState('');
+  const [uf, setUf] = useState('');
   const [page, setPage] = useState(0);
   const [result, setResult] = useState(null);
   const [revision, setRevision] = useState(0);
@@ -35,14 +37,14 @@ export default function CentralCustomers({client, empresaId, onSelect}) {
     const controller = new AbortController();
     const timer = setTimeout(async () => {
       try {
-        const response = await searchCentralCustomers(client, empresaId, term, page, controller.signal);
+        const response = await searchCentralCustomers(client, empresaId, term, page, controller.signal, uf);
         if (!controller.signal.aborted) setResult(response);
       } catch (error) {
         if (!controller.signal.aborted) setResult({error});
       }
     }, term ? 300 : 0);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [client, empresaId, term, page, revision]);
+  }, [client, empresaId, term, page, revision, uf]);
 
   if (!client || !empresaId) return null;
   const total = result?.count || 0;
@@ -51,14 +53,18 @@ export default function CentralCustomers({client, empresaId, onSelect}) {
   return <section className="central-customer-panel" aria-labelledby="central-customer-title">
     <h3 id="central-customer-title">Central de Cadastros</h3>
     <label>Buscar pré-cadastro <input type="search" value={term} maxLength={100}
-      placeholder="Nome da empresa ou CNPJ completo"
+      placeholder="Razão social, fantasia, cidade ou CNPJ"
       onChange={event => { setResult(null); setTerm(event.target.value); setPage(0); }} /></label>
+    <label>Estado <select value={uf} onChange={event => { setResult(null); setUf(event.target.value); setPage(0); }}>
+      <option value="">Todos os estados</option>
+      {'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ').map(value => <option key={value} value={value}>{value}</option>)}
+    </select></label>
     <p role="status">{result?.error ? 'Falha ao consultar a Central.' : !result ? 'Consultando a Central…' :
       !total ? 'Nenhum pré-cadastro encontrado.' : `${formatNumber(total)} pré-cadastros encontrados`}</p>
     {result?.error && <button type="button" onClick={() => {setResult(null); setRevision(n => n + 1);}}>Tentar novamente</button>}
     {result?.data?.length > 0 && <div className="cadList">
       {result.data.map(row => <div className="cadRow" key={row.documento}>
-        <div><b>{row.nome_fantasia || row.razao_social}</b><small>{row.documento} · {row.cidade}/{row.uf}</small></div>
+        <div><b>{row.nome_fantasia || row.razao_social}</b><small>{row.documento} · {row.cidade}/{row.uf}</small>{row.site && <small>{row.site}</small>}</div>
         <button type="button" className="ghost dark" onClick={() => onSelect(row)}>Abrir ficha</button>
       </div>)}
     </div>}
