@@ -26,7 +26,16 @@ export async function searchCentralCustomers(client, empresaId, term, page, sign
 
 const formatNumber = (value) => value.toLocaleString('pt-BR');
 
-export default function CentralCustomers({client, empresaId, onSelect}) {
+export async function excludeCentralCustomer(client, documento) {
+  const doc=String(documento||'').replace(/\D/g,'');
+  if(!/^(?:\d{11}|\d{14})$/.test(doc))throw Error('Documento da ficha inválido.');
+  const {data,error}=await client.rpc('fc_excluir_cliente_central',{p_documento:doc});
+  if(error)throw Error(error.message||'Falha ao excluir o cadastro.');
+  if(data?.documento!==doc||!['EXCLUIDO','DESATIVADO'].includes(data?.acao))throw Error('Servidor não confirmou a exclusão.');
+  return data;
+}
+
+export default function CentralCustomers({client, empresaId, onSelect, canDelete=false, onRemoved}) {
   const [term, setTerm] = useState('');
   const [uf, setUf] = useState('');
   const [page, setPage] = useState(0);
@@ -35,6 +44,20 @@ export default function CentralCustomers({client, empresaId, onSelect}) {
   const [siteEdit, setSiteEdit] = useState(null);
   const [siteBusy, setSiteBusy] = useState(false);
   const [siteError, setSiteError] = useState('');
+  const [removing,setRemoving]=useState(false);
+  const [removeMessage,setRemoveMessage]=useState('');
+  const removeCustomer=async(row)=>{
+    if(!canDelete||removing||siteBusy)return;
+    if(!window.confirm('Excluir '+(row.nome_fantasia||row.razao_social)+' ('+row.documento+') da Central? Se houver histórico, a ficha será desativada para preservar os documentos.'))return;
+    setRemoving(true);setRemoveMessage('');
+    try{
+      const receipt=await excludeCentralCustomer(client,row.documento);
+      setRemoveMessage(receipt.acao==='EXCLUIDO'?'Cadastro excluído.':'Cadastro desativado; histórico preservado.');
+      setResult(null);setPage(0);setRevision(n=>n+1);
+      if(onRemoved)try{await onRemoved(receipt);}catch{setRemoveMessage('Retirada confirmada. Reabra a tela para atualizar os cadastros operacionais.');}
+    }catch(error){setRemoveMessage(error.message||'Não foi possível excluir.');}
+    finally{setRemoving(false);}
+  };
   const saveSite = async () => {
     if (!siteEdit || siteBusy) return;
     setSiteBusy(true); setSiteError('');
@@ -83,14 +106,15 @@ export default function CentralCustomers({client, empresaId, onSelect}) {
       {'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ').map(value => <option key={value} value={value}>{value}</option>)}
     </select></label></div>
     {siteEdit && <div className="cadRow"><div><label>Site da empresa ({siteEdit.documento}) <input type="text" value={siteEdit.value} disabled={siteBusy} onChange={e => setSiteEdit(old => ({...old, value: e.target.value}))} placeholder="https://empresa.com.br" /></label>{siteError && <p role="alert">{siteError}</p>}<button type="button" disabled={siteBusy} onClick={saveSite}>Salvar site na Central</button><button type="button" disabled={siteBusy} onClick={() => {setSiteEdit(null);setSiteError('');}}>Cancelar</button></div></div>}
+    {removeMessage&&<p role="status" className="central-customer-status">{removeMessage}</p>}
     <p role="status" className="central-customer-status">{result?.error ? `Falha ao consultar a Central${result.error.code ? ' ('+result.error.code+')' : ''}.` : !result ? 'Consultando a Central…' :
       !shown ? 'Nenhum cliente encontrado.' : `${formatNumber(first)}–${formatNumber(first+shown-1)} · página ${page+1}`}</p>
     {result?.error && <button type="button" onClick={() => {setResult(null); setRevision(n => n + 1);}}>Tentar novamente</button>}
     {result?.data?.length > 0 && <div className="central-customer-list">
       {result.data.map(row => <div className="central-customer-row" key={row.documento}>
         <div><b>{row.nome_fantasia || row.razao_social}</b><small>{row.documento} · {row.cidade}/{row.uf}</small>{row.site && <small>{row.site}</small>}</div>
-        <details className="central-customer-actions"><summary aria-label="Mais ações">⋯</summary><button type="button" className="ghost dark" disabled={siteBusy} onClick={() => {setSiteError('');setSiteEdit({documento:row.documento,value:row.site||''});}}>Editar site</button></details>
-        <button type="button" className="ghost dark" disabled={siteBusy} onClick={() => onSelect({...row, website: row.site || '', inscricaoEstadual: row.inscricao_estadual || '', situacaoCadastral: row.situacao_cadastral || '', regimeTributario: row.regime_tributario || ''})}>Abrir ficha</button>
+        <div className="central-customer-row-actions"><details className="central-customer-actions"><summary aria-label="Mais ações">⋯</summary><button type="button" className="ghost dark" disabled={siteBusy} onClick={() => {setSiteError('');setSiteEdit({documento:row.documento,value:row.site||''});}}>Editar site</button></details>
+        <button type="button" className="ghost dark" disabled={siteBusy||removing} onClick={() => onSelect({...row, website: row.site || '', inscricaoEstadual: row.inscricao_estadual || '', situacaoCadastral: row.situacao_cadastral || '', regimeTributario: row.regime_tributario || ''})}>Abrir ficha</button>{canDelete&&<button type="button" className="dangerBtn" disabled={siteBusy||removing} onClick={()=>removeCustomer(row)}>Excluir</button>}</div>
       </div>)}
     </div>}
     {(page > 0 || result?.hasMore) && <div className="central-customer-pages">
