@@ -14,6 +14,7 @@ export function workspaceNavigation(canGroup, canScreen) {
   if (canGroup('cadastros')) main.push(item('group:cadastros', 'Cadastros', 'users', ['fornecedores'], ['cadastros', 'fornecedores']));
   else if (canScreen('fornecedores')) more.push(item('fornecedores', 'Fornecedores', 'box'));
 
+  section(more, 'Inteligência comercial', 'file', ['prospeccao']);
   section(more, 'Conferência de documentos', 'check', ['conferencia']);
   if (canGroup('financeiro')) more.push(item('group:financeiro', 'Financeiro e cobranças', 'money', ['itau'], ['financeiro', 'cobrancas']));
   else section(more, 'Cobranças', 'money', ['itau']);
