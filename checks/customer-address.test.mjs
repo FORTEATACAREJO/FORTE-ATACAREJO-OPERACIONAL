@@ -46,3 +46,24 @@ test('campo de cidade usa componente definido no cadastro principal',()=>{
  const registry=source.slice(source.indexOf('function CadModal('));
  assert.match(registry,/k === "cidade" \? \(\s*<UpperInput\s+autoComplete="address-level2"\s+value=\{f\[k\] \?\? ""\}\s+onChange=\{\(v\) => setF/);
 });
+
+test('Central oferece excluir diretamente e dentro da ficha, somente a administradores',()=>{
+ const central=readFileSync(new URL('../apps/web/src/CentralCustomers.jsx',import.meta.url),'utf8');
+ const app=readFileSync(new URL('../apps/web/src/App.jsx',import.meta.url),'utf8');
+ assert.match(central,/canDelete&&<button[^>]*onClick=\{\(\)=>removeCustomer\(row\)\}/);
+ assert.match(app,/canDelete=\{isAdmin\} onRemoved=\{onCentralRemoved\}/);
+ assert.match(app,/centralSelectedDoc\|\|edit!=="new"/);
+});
+test('exclusão exige retorno válido do servidor, sem apagar nada em caso de falha',async()=>{
+ const source=readFileSync(new URL('../apps/web/src/CentralCustomers.jsx',import.meta.url),'utf8');
+ const helper=source.slice(source.indexOf('export async function excludeCentralCustomer'),source.indexOf('export default function CentralCustomers'));
+ const {excludeCentralCustomer}=await import('data:text/javascript;base64,'+Buffer.from(helper).toString('base64'));
+ const doc='03698525000130';
+ let calls=0;
+ const client={rpc:async(name,args)=>{calls++;assert.equal(name,'fc_excluir_cliente_central');assert.deepEqual(args,{p_documento:doc});return {data:{documento:doc,acao:'EXCLUIDO'}};}};
+ assert.equal((await excludeCentralCustomer(client,'03.698.525/0001-30')).acao,'EXCLUIDO');
+ await assert.rejects(excludeCentralCustomer(client,'123'));assert.equal(calls,1);
+ await assert.rejects(excludeCentralCustomer({rpc:async()=>({data:null,error:{message:'Sem acesso'}})},doc),/Sem acesso/);
+ await assert.rejects(excludeCentralCustomer({rpc:async()=>({data:{documento:'000',acao:'EXCLUIDO'}})},doc),/não confirmou/);
+ assert.equal((await excludeCentralCustomer({rpc:async()=>({data:{documento:doc,acao:'DESATIVADO'}})},doc)).acao,'DESATIVADO');
+});
