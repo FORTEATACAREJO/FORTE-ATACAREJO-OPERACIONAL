@@ -41,3 +41,16 @@ test('configuração mantém processamento independente da campanha semanal',()=
  assert.equal(config.campanha.whatsappSomenteAutorizado,true);
  assert.equal(config.campanha.envioAutomatico,false);
 });
+
+import {prepararSolicitacao,semanaComercial} from '../services/prospeccao/captacao.mjs';
+test('entrada comercial preserva quantidade, destino CIF e valida marcas sem disparar mensagens',()=>{
+ const pedido={documento:'12.345.678/0001-99',empresa:'Exemplo',cidade:'Catalão',uf:'GO',canal:'EMAIL',email:'compras@example.invalid',whatsapp:'64999999999',autorizacaoWhatsApp:true,itens:[{categoria:'CIMENTO',marca:'CSN',quantidade:800,unidade:'SACOS'}]};
+ const r=prepararSolicitacao(pedido);
+ assert.equal(r.itens[0].quantidade,800);assert.equal(r.modalidade,'CIF');assert.equal(r.envioAutomatico,false);assert.equal(r.contatoVerificado,false);assert.equal(r.autorizacaoWhatsAppPendente,true);
+ assert.throws(()=>prepararSolicitacao({...pedido,itens:[{...pedido.itens[0],marca:'LIZ'}]}),/Marca/);
+ assert.throws(()=>prepararSolicitacao({...pedido,itens:[{...pedido.itens[0],quantidade:0}]}),/Quantidade/);
+});
+test('semana comercial respeita segunda-feira e fuso de Brasília',()=>{
+ assert.equal(semanaComercial(new Date('2026-12-14T02:59:00Z')),'2026-12-07');
+ assert.equal(semanaComercial(new Date('2026-12-14T03:00:00Z')),'2026-12-14');
+});
