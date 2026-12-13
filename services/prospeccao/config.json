@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "triagem": {
+    "tamanhoLote": 200,
+    "maxLotesPorExecucao": 10,
+    "intervaloSegundos": 300,
+    "concorrencia": 1,
+    "retomarCheckpoint": true
+  },
+  "campanha": {
+    "frequencia": "SEMANAL",
+    "maxCampanhasPorSemana": 1,
+    "maxContatosPorCnpjPorSemana": 1,
+    "fusoHorario": "America/Sao_Paulo",
+    "diaSugerido": "SEGUNDA",
+    "horaSugerida": "09:00",
+    "diaHorarioConfirmados": false,
+    "canalPreferencial": "EMAIL",
+    "whatsappSomenteAutorizado": true,
+    "exclusoesObrigatorias": true,
+    "envioAutomatico": false
+  }
+}
