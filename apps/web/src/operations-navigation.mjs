@@ -1,5 +1,5 @@
 export const SALES_AREAS = [
-  { id: 'sales', title: 'Vendas', description: 'Pedidos, balcão e representantes.', screens: [['painelUnicoVendas', 'Vendas']], more: [['balcao', 'Balcão'], ['externas', 'Vendas externas'], ['clientes', 'Carga direta'], ['diretas', 'Entregas e notas']] },
+  { id: 'sales', title: 'Vendas', description: 'Pedidos, balcão e representantes.', screens: [['painelUnicoVendas', 'Vendas']], more: [['balcao', 'Balcão'], ['externas', 'Vendas externas'], ['clientes', 'Carga direta'], ['diretas', 'Entregas e notas'], ['prospeccao', 'Inteligência comercial']] },
   { id: 'purchases', title: 'Compras', description: 'Pedidos ao fornecedor e notas de entrada.', screens: [['comprasFornecedor', 'Pedidos ao fornecedor']], more: [['painelCompras', 'Notas de entrada'], ['compraForte', 'Reposição de estoque']] },
   { id: 'loads', title: 'Cargas', description: 'Ordens de serviço, carregamento e fretes.', screens: [['painelCargas', 'Cargas']], more: [['planejamento', 'Planejar carga'], ['ordensCarregamento', 'Ordem de carregamento'], ['freteSolicitacoes', 'Fretes'], ['motorista', 'Motoristas e veículos'], ['todasCargas', 'Consulta histórica']] },
   { id: 'pallets', title: 'Estoque e Pallets', description: 'Estoque físico e controle de pallets.', screens: [['estoque', 'Estoque']], more: [['paletes', 'Pallets']] }
