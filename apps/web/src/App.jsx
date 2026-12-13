@@ -1,4 +1,4 @@
-import CentralCustomers from './CentralCustomers.jsx';
+import CentralCustomers, {excludeCentralCustomer} from './CentralCustomers.jsx';
 import {lookupCentralCustomer} from './central-customer.js';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
 import ConnectMirror from './ConnectMirror.jsx';
@@ -3304,7 +3304,11 @@ export default function App() {
       {modal?.type === "cad" && (
         <CadModal
           type={cadType}
-          onDataRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}}
+          onDataRefresh={async()=>{const remote=await loadCloudState();if(!remote)throw Error("Não foi possível atualizar a base operacional.");setData(applyAuthUser(remote));}}
+          onCentralRemoved={async(receipt)=>{
+            if(receipt.acao==="EXCLUIDO")setCentralCustomerCount(old=>old===null?null:Math.max(0,old-1));
+            if(receipt.operacional_atualizado){const remote=await loadCloudState();if(!remote)throw Error("Não foi possível atualizar a base operacional.");setData(applyAuthUser(remote));}
+          }}
           data={data}
           search={cadSearch}
           setSearch={setCadSearch}
@@ -10903,6 +10907,7 @@ function CadModal({
   setSearch,
   onClose,
   onDataRefresh,
+  onCentralRemoved,
   onChange,
   isAdmin,
 }) {
@@ -10912,6 +10917,8 @@ function CadModal({
   const list = data[type] || [];
   const [edit, setEdit] = useState(null);
   const [legacyPage,setLegacyPage]=useState(0);
+  const [centralSelectedDoc,setCentralSelectedDoc]=useState("");
+  const [deletingCustomer,setDeletingCustomer]=useState(false);
   useEffect(()=>setLegacyPage(0),[search,type]);
   const [f, setF] = useState({});
   const [busy, setBusy] = useState(false);
@@ -10995,6 +11002,7 @@ function CadModal({
       )),
   );
   const begin = (x) => {
+    setCentralSelectedDoc("");
     cnpjRequest.current++;
     cnpjAttempt.current = x && !customerAddressError(x) ? String(x.documento || '').replace(/\D/g, '') : '';
     setEdit(x?.id || "new");
@@ -11362,8 +11370,22 @@ function CadModal({
       ),
     }));
   }
+  async function removeCentralFromFicha(doc,nome){
+    if(!isAdmin||deletingCustomer)return;
+    if(!confirm("EXCLUIR "+(nome||doc)+" DA CENTRAL? SE HOUVER HISTÓRICO, A FICHA SERÁ DESATIVADA PARA PRESERVÁ-LO."))return;
+    setDeletingCustomer(true);
+    try{
+      const receipt=await excludeCentralCustomer(supabase,doc);
+      setEdit(null);setCentralSelectedDoc("");
+      try{await onCentralRemoved?.(receipt);}catch{alert("RETIRADA CONFIRMADA. REABRA A TELA PARA ATUALIZAR A BASE OPERACIONAL.");return;}
+      alert(receipt.acao==="EXCLUIDO"?"CADASTRO EXCLUÍDO COM SUCESSO.":"CADASTRO DESATIVADO. HISTÓRICO PRESERVADO.");
+    }catch(e){alert(e.message||"NÃO FOI POSSÍVEL EXCLUIR O CADASTRO.");}
+    finally{setDeletingCustomer(false);}
+  }
   function removeRecord(x) {
     if (!isAdmin) return alert("SOMENTE ADMIN/MASTER PODE EXCLUIR CADASTROS.");
+    const doc=String(x.documento||"").replace(/\D/g,"");
+    if(type==="clientes"&&/^(?:\d{11}|\d{14})$/.test(doc))return removeCentralFromFicha(doc,x.nome);
     const refs = {
       produtos: ["itens","orcamentos","vendas","pedidos","cargas","precosClientes","estoques","estoqueMovimentos","estoqueReservas","notaItens","orcamentoItens","vendaItens","cargaItens","fornecedorCustos"],
       clientes: ["orcamentos","vendas","pedidos","cargas","receber","precosClientes","obras","contasReceber","recebimentos","documentos","palletMovimentos"],
@@ -11411,13 +11433,14 @@ function CadModal({
         </button>
       </div>
       {type === "clientes" && !edit && (
-        <CentralCustomers client={supabase} empresaId={getAuthContext()?.profile?.empresa_id}
+        <CentralCustomers client={supabase} empresaId={getAuthContext()?.profile?.empresa_id} canDelete={isAdmin} onRemoved={onCentralRemoved}
           onSelect={(row) => {
             const saved = list.find(client => String(client.documento || '').replace(/\D/g, '') === row.documento);
-            if (saved) { begin(saved); return; }
+            if (saved) { begin(saved); setCentralSelectedDoc(row.documento); return; }
             const {razao_social, nome_fantasia, ...details} = row;
             begin({...details, ativo: true, tipoPessoa: row.documento.length===11?'FISICA':'JURIDICA', nome: nome_fantasia || razao_social,
               razaoSocial: razao_social, nomeFantasia: nome_fantasia, fonteCadastro: 'Central de Cadastros'});
+            setCentralSelectedDoc(row.documento);
           }} />
       )}
       {type === "produtos" && <div className="cadToolbar"><select value={filtroFinalidade} onChange={(e)=>setFiltroFinalidade(e.target.value)}><option>TODOS</option><option>REVENDA</option><option>USO E CONSUMO</option><option>IMOBILIZADO</option></select><select value={filtroCategoria} onChange={(e)=>setFiltroCategoria(e.target.value)}><option>TODAS</option><option>CIMENTO</option><option>ARGAMASSA</option><option>CAL</option><option>REJUNTE</option><option>ADITIVOS</option><option>IMPERMEABILIZANTE</option><option>OUTROS</option></select></div>}
@@ -12106,10 +12129,11 @@ function CadModal({
             </>
           )}
           <div className="modalActions">
-            <button className="ghost dark" onClick={() => setEdit(null)}>
+            {type==="clientes"&&isAdmin&&(centralSelectedDoc||edit!=="new")&&<button className="dangerBtn" disabled={busy||deletingCustomer} onClick={()=>centralSelectedDoc?removeCentralFromFicha(centralSelectedDoc,f.nome):removeRecord(list.find(x=>x.id===edit)||f)}>EXCLUIR</button>}
+            <button className="ghost dark" disabled={deletingCustomer} onClick={() => setEdit(null)}>
               CANCELAR
             </button>
-            <button onClick={save} disabled={type === "clientes" && busy}>
+            <button onClick={save} disabled={type === "clientes" && (busy||deletingCustomer)}>
               {edit === "new" ? "SALVAR" : "SALVAR ALTERAÇÕES"}
             </button>
           </div>
