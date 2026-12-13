@@ -65,7 +65,7 @@ export default function CentralCustomers({client, empresaId, onSelect}) {
     {result?.data?.length > 0 && <div className="cadList">
       {result.data.map(row => <div className="cadRow" key={row.documento}>
         <div><b>{row.nome_fantasia || row.razao_social}</b><small>{row.documento} · {row.cidade}/{row.uf}</small>{row.site && <small>{row.site}</small>}</div>
-        <button type="button" className="ghost dark" onClick={() => onSelect(row)}>Abrir ficha</button>
+        <button type="button" className="ghost dark" onClick={() => onSelect({...row, website: row.site || ''})}>Abrir ficha</button>
       </div>)}
     </div>}
     {total > pageSize && <div className="central-customer-pages">
