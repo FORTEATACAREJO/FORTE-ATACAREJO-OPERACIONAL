@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {customerAddressError,normalizeCustomerAddress,companyAddressPatch,consultarCnpj,mergeMissingCustomerDetails} from '../apps/web/src/customer-address.js';
 const valid={documento:'03698525000130',cep:'38550026',uf:'MG'};
 test('cadastro rejeita documento inválido, CEP ausente/zerado e UF ausente/inexistente para CPF e CNPJ',()=>{
@@ -36,4 +37,12 @@ test('consulta de CNPJ completa somente campos vazios e preserva dados verificad
  assert.equal(next.consultadoEm,incoming.consultadoEm);
  assert.equal(prior.cep,'');
  assert.throws(()=>mergeMissingCustomerDetails(prior,{documento:'08777750000186',logradouro:'RUA ERRADA'}));
+});
+
+test('campo de cidade usa componente definido no cadastro principal',()=>{
+ const source=readFileSync(new URL('../apps/web/src/App.jsx',import.meta.url),'utf8');
+ assert.match(source,/function UpperInput\s*\(/);
+ assert.doesNotMatch(source,/<CityInput\b/);
+ const registry=source.slice(source.indexOf('function CadModal('));
+ assert.match(registry,/k === "cidade" \? \(\s*<UpperInput\s+autoComplete="address-level2"\s+value=\{f\[k\] \?\? ""\}\s+onChange=\{\(v\) => setF/);
 });
