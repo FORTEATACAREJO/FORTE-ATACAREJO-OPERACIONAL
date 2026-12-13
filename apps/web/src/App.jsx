@@ -1,4 +1,5 @@
 import CentralCustomers, {excludeCentralCustomer} from './CentralCustomers.jsx';
+import CommercialCapture from './CommercialCapture.jsx';
 import {lookupCentralCustomer} from './central-customer.js';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
 import ConnectMirror from './ConnectMirror.jsx';
@@ -576,6 +577,7 @@ const CARGOS = [
   "CONSULTA",
 ];
 const MODULES = [
+  ["prospeccao", "3A", "INTELIGÊNCIA COMERCIAL", "Captação, classificação, exclusões e cotações."],
   ["freteSolicitacoes", "4A", "FORTE-OP FRETE", "Rotas e histórico de solicitações de frete."],
   ["painelUnicoVendas", "0", "PAINEL DE PEDIDOS DE VENDA", "Entrada central de todas as vendas e roteamento autorizado para Balcão ou Carga Direta."],
   ["clientes", "1", "CARGA DIRETA", "Venda/carga direta com destino definido."],
@@ -687,6 +689,7 @@ const MODULE_GROUPS = [
       "diretas",
       "balcao",
       "externas",
+      "prospeccao",
       "compraForte",
       "comprasFornecedor",
       "painelCompras",
@@ -938,7 +941,7 @@ export default function App() {
     const rule = permissions[permissionKeyByGroup[groupId]] || {};
     return !!rule[action] || (action !== "visualizar" && !!rule.editar);
   };
-  const canAccessTab = (screen, action = "visualizar") => screen === "configuracoesCadastros" ? (isAdmin || isMaster) && canAccessGroup("cadastros", action) : canAccessGroup(groupForTab(screen), action);
+  const canAccessTab = (screen, action = "visualizar") => screen === "prospeccao" ? isAdmin && canAccessGroup("vendas", action) : screen === "configuracoesCadastros" ? (isAdmin || isMaster) && canAccessGroup("cadastros", action) : canAccessGroup(groupForTab(screen), action);
   const tab=requestedTab===navigationRoot||(requestedTab.startsWith("group:")?canAccessGroup(requestedTab.slice(6)):canAccessTab(requestedTab))?requestedTab:navigationRoot;
   useEffect(()=>tabHistory.setGuard(screen=>screen===navigationRoot||(screen.startsWith("group:")?canAccessGroup(screen.slice(6)):canAccessTab(screen))));
   const [centralCustomerCount,setCentralCustomerCount]=useState(null);
@@ -2316,6 +2319,7 @@ export default function App() {
             );
           })()}
         {!salesPanel&&<OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>}
+        {tab === "prospeccao" && isAdmin && <CommercialCapture client={supabase} empresaId={centralEmpresaId}/>}
         {tab === "home" && isMaster && <ConnectMirror client={supabase} mode="VENDAS"/>}
         {tab === "home" && (
           <HomeCompactV47
