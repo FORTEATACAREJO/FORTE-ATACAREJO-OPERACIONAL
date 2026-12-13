@@ -67,3 +67,14 @@
 
 ## Estado
 Especificação registrada. Consultas ao banco retornaram timeout em duas tentativas; esquema e integração ainda não homologados. Nenhum contato enviado.
+
+## Implementação inicial: triagem retomável
+- Código em `services/prospeccao/classificacao.mjs` e `services/prospeccao/triagem.mjs`; testes em `checks/prospeccao-triagem.test.mjs`.
+- Executar `npm run test:prospeccao` antes de qualquer uso operacional.
+- Executar `npm run prospeccao:triagem` somente em ambiente autorizado com FORTE_PROSPECCAO_EMPRESA_ID, FORTE_PROSPECCAO_SUPABASE_URL, FORTE_PROSPECCAO_API_KEY (publicável), FORTE_PROSPECCAO_ACCESS_TOKEN (identidade autorizada à leitura; não usar service_role) e FORTE_PROSPECCAO_CHECKPOINT (arquivo privado em armazenamento persistente). Nunca gravar credenciais no GitHub.
+- FORTE_PROSPECCAO_LOTE (padrão 200; máximo por lote 500), FORTE_PROSPECCAO_MAX_LOTES (padrão 10 por execução; não é limite global). Reexecutar com mesmo checkpoint para retomar. Uma execução por checkpoint; não rodar concorrentemente. Alterações nas regras exigem nova revisão.
+- FORTE_PROSPECCAO_EXCLUSOES: arquivo privado opcional JSON, com entradas {scope:"CNPJ"|"RAIZ",key:"...",active:true}; incluir somente chaves confirmadas. Ainda não é a lista persistente do banco.
+- Triagem percorre IDs em ordem, valida empresa e salva totais e cursor atomicamente após lote bem-sucedido. A classificação por nome é apenas indício, não prova de CNAE. Cadastro com WhatsApp informado não equivale a contato verificado ou autorizado.
+- A rotina não realiza pesquisa externa, não altera cadastros, não envia mensagens e não cria carteira comercial. Relatório contém totais, não lista nominal. Verificar cobertura integral com contagem independente e tratar alterações concorrentes antes de concluir.
+- Pendentes: identidade de execução de menor privilégio, armazenamento persistente e configuração do Render; lista de exclusões no banco, classificação individual persistente, enriquecimento a partir de fontes comerciais autorizadas, confirmação de contatos e painel. Não agendar execução antes da homologação.
+- Nesta sessão, até a consulta simples `select 1` ao Supabase retornou timeout. Nenhum lote real executado.
