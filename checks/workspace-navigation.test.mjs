@@ -5,8 +5,8 @@ import {workspaceNavigation,workspaceItemActive} from '../apps/web/src/workspace
 test('Forte Gestão groups tools without repeating them in the menu',()=>{
  const nav=workspaceNavigation(()=>true,()=>true);
  assert.deepEqual(nav.main.map(x=>x.id),['home','painelUnicoVendas','comprasFornecedor','painelCargas','estoque','group:cadastros']);
- assert.deepEqual(nav.more.map(x=>x.id),['conferencia','group:financeiro','relatorios','group:integracoes']);
- for(const [screen,group] of [['diretas','vendas'],['estoque','patio'],['paletes','patio'],['itau','cobrancas'],['painelCargas','vendas'],['freteSolicitacoes','logistica'],['fornecedores','fornecedores'],['group:financeiro','financeiro']]){
+ assert.deepEqual(nav.more.map(x=>x.id),['prospeccao','conferencia','group:financeiro','relatorios','group:integracoes']);
+ for(const [screen,group] of [['diretas','vendas'],['prospeccao','vendas'],['estoque','patio'],['paletes','patio'],['itau','cobrancas'],['painelCargas','vendas'],['freteSolicitacoes','logistica'],['fornecedores','fornecedores'],['group:financeiro','financeiro']]){
   assert.equal([...nav.main,...nav.more].filter(item=>workspaceItemActive(item,screen,group)).length,1,screen);
  }
 });
