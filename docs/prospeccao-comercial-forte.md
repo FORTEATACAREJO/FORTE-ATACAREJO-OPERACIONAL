@@ -15,6 +15,17 @@
 - Qualquer lista, preparação de contato e eventual envio deve consultar a exclusão novamente no servidor. Descadastro ou pedido de não contato deve valer imediatamente.
 - Não classificar telefone de cadastro como WhatsApp autorizado; manter evidência de autorização, canal, origem, data e revogação.
 
+## Pente-fino integral da Central (diretriz MASTER, 13/12/2026)
+- Conferir todos os 164.349 registros contabilizados na última consulta, sem limite comercial artificial. Processar em lotes paginados, com checkpoint, totais por lote e retomada sem duplicidades.
+- Excluir da prospecção fabricantes de cimento e distribuidoras especializadas em cimento, inclusive filiais verificadas de Votorantim/Tocantins, CIPLAN, CSN Cimentos, Campeão/Nacional, LIZ e demais concorrentes. Manter Herói Distribuidora de Caldas Novas e Elo Materiais de Catalão fora.
+- Cruzar CNPJ raiz, atividade econômica principal e secundária, nome empresarial e confirmação em fonte oficial. CNAE 2320-6/00 (fabricação de cimento) e 4674-5/00 (atacado de cimento) são sinais prioritários; conferir divergências e atividade efetiva. Não excluir fabricantes de artefatos, concreteiras independentes ou lojas de materiais apenas pela palavra cimento no nome. Não usar "distribuidora" isoladamente como evidência.
+- Classificar cada ficha como potencial, excluída comercialmente, fora da região, inativa, ou revisão necessária; não considerar toda a base apta a contato. MG permanece fora das campanhas. Preservar registros fiscais e de fornecedores; exclusão comercial persistente não equivale a apagar ficha.
+- Pesquisar contato corporativo público em site oficial, página de contato e links wa.me/api.whatsapp.com; confirmar correspondência de empresa e cidade. Registrar fonte, data, número normalizado, tipo do canal (geral/compras), nível de confiança. Não transformar telefone comum em WhatsApp por inferência; não coletar contatos pessoais não publicados como comerciais.
+- Pesquisa de site e CNAE deve usar fontes autorizadas e respeitar limites de acesso. Não contornar CAPTCHA, bloqueios ou restrições de plataformas. Sem contato externo nesta etapa; WhatsApp encontrado não constitui autorização de envio.
+- Indicadores: total revisado, elegíveis, excluídos confirmados, em revisão, site localizado, WhatsApp comercial confirmado, WhatsApp de compras confirmado, sem contato localizado, pendentes. Sem declarar concluído antes de conciliar o total revisado com o universo.
+- Fontes de classificação: IBGE CONCLA https://cnae.ibge.gov.br/?grupo=467&tipo=cnae&versao=9&view=grupo ; https://www.ciplan.com.br/a-ciplan/ ; https://www.votorantimcimentos.com.br/quem-somos/ ; https://www.csn.com.br/cimento/ ; https://conteudo.cimentonacional.com.br/cultura-cimento-nacional .
+- Nesta tentativa o total de 164.349 foi confirmado no banco. Consultas detalhadas de triagem e cruzamento falharam por timeout; não houve exclusão, importação ou confirmação de novos WhatsApps.
+
 ## Fase 2 — listas e acompanhamento
 - Listas salvas contendo referências ao documento da ficha central, sem cópia integral de dados cadastrais.
 - Filtros por UF, cidade, raio (distância geográfica somente com coordenadas confiáveis), segmento/CNAE confirmado, situação cadastral, disponibilidade de canal e situação comercial. Não inferir CNAE de nome como fato.
