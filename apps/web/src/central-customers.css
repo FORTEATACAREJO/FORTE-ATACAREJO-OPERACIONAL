@@ -21,3 +21,10 @@
 .registry-legacy-section{margin-top:12px;border:1px solid #dbe3ef;padding:8px;border-radius:8px}
 .registry-legacy-section>summary{cursor:pointer;font-weight:600;padding:5px}
 @media(max-width:420px){.central-customer-panel{padding:8px}.central-customer-filters{grid-template-columns:minmax(0,1fr)}.central-customer-row,.registry-compact-row{padding:6px;gap:4px}}
+
+/* Ações visíveis, sem comprimir o nome do cliente no celular. */
+.central-customer-row{grid-template-columns:minmax(0,1fr);gap:6px}
+.central-customer-row-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:6px;min-width:0}
+.central-customer-row-actions .dangerBtn{background:#b91c1c;color:#fff}
+.central-customer-row-actions .central-customer-actions{margin-right:auto}
+@media(min-width:680px){.central-customer-row{grid-template-columns:minmax(0,1fr) auto}}
