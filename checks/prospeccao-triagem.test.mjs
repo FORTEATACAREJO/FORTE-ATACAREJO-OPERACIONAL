@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {classifyCustomer,accumulate} from '../services/prospeccao/classificacao.mjs';
-import {runTriage} from '../services/prospeccao/triagem.mjs';
+import {runTriage,config} from '../services/prospeccao/triagem.mjs';
 const empresaId='00000000-0000-4000-8000-000000000001';
 const base={empresa_id:empresaId,documento:'12345678000199',tipo_pessoa:'JURIDICA',ativo:true,uf:'GO',cidade:'CALDAS NOVAS',razao_social:'MATERIAIS DE CONSTRUÇÃO EXEMPLO'};
 test('exclusões de MASTER e filiais são respeitadas sem exclusão de homônimos',()=>{
@@ -29,4 +29,15 @@ test('retoma após falha sem duplicação e rejeita lote de outra empresa',async
  await runTriage(opts);assert.equal(saved.summary.total,3);
  await assert.rejects(runTriage({...opts,loadCheckpoint:async()=>null,readPage:async()=>[{...rows[0],empresa_id:'outra'}]}),/escopo/);
  assert.equal(accumulate(null,rows).total,3);
+});
+
+test('configuração mantém processamento independente da campanha semanal',()=>{
+ assert.equal(config.triagem.tamanhoLote,200);
+ assert.equal(config.triagem.maxLotesPorExecucao,10);
+ assert.equal(config.triagem.concorrencia,1);
+ assert.equal(config.triagem.intervaloSegundos,300);
+ assert.equal(config.campanha.maxCampanhasPorSemana,1);
+ assert.equal(config.campanha.maxContatosPorCnpjPorSemana,1);
+ assert.equal(config.campanha.whatsappSomenteAutorizado,true);
+ assert.equal(config.campanha.envioAutomatico,false);
 });
