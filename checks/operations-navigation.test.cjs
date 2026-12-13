@@ -13,7 +13,7 @@ test('work panels navigate without duplicate direct-load panel and open tools in
  const entries=[...w.document.querySelectorAll('.operations-menu>button')];assert.deepEqual(entries.map(e=>e.querySelector('strong').textContent),['Vendas','Compras','Cargas','Estoque e Pallets']);
  entries[2].click();await wait(()=>w.document.querySelector('.operations-context'));assert.equal(w.destinations[0],'painelCargas');const details=w.document.querySelector('.operations-context');
  const order=[...details.querySelectorAll('button')].find(b=>b.textContent==='Ordem de carregamento');order.click();await wait(()=>w.destinations.at(-1)==='ordensCarregamento');
- entries[0].click();await wait(()=>w.destinations.at(-1)==='painelUnicoVendas');assert.equal(w.document.querySelectorAll('.operations-sales-tabs button').length,5);
+ entries[0].click();await wait(()=>w.destinations.at(-1)==='painelUnicoVendas');assert.equal(w.document.querySelectorAll('.operations-sales-tabs button').length,6);
  const tools=w.document.querySelector('.operations-context');assert(tools.textContent.includes('Vendas externas'));assert(![...entries].some(b=>b.textContent.includes('CARGA DIRETA')));
  }finally{w.close();}
 });
