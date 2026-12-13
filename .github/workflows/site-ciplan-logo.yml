@@ -1,0 +1,65 @@
+name: Incorporar logomarca CIPLAN ao site
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/site-ciplan-logo.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  asset:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - run: python -m pip install --quiet pillow
+      - name: Obter imagem e validar
+        shell: python
+        run: |
+          import io, pathlib, urllib.request
+          from PIL import Image, ImageChops
+          sources = [
+              "https://www.fabricadeideiasdigital.com.br/img/ciplan-cimento-logo-png_seeklogo-503295.png",
+              "https://guiafornecedoresic.com.br/wp-content/uploads/elementor/thumbs/ciplanlogo-qqp5qp00jtzklzzesd704qdxmpmme4e63q7sz7v3wo.jpg",
+          ]
+          root = pathlib.Path("site-institucional")
+          html = root / "index.html"
+          old = sources[0]
+          new = "./ciplan-logo.png"
+          page = html.read_text(encoding="utf-8")
+          if new in page and (root / "ciplan-logo.png").is_file():
+              raise SystemExit(0)
+          assert page.count(old) == 1, "Referencia original nao identificada de forma unica"
+          for url in sources:
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                  with urllib.request.urlopen(req, timeout=15) as response:
+                      raw = response.read(2000001)
+                  assert len(raw) <= 2000000
+                  im = Image.open(io.BytesIO(raw))
+                  im.load()
+                  assert im.width >= 100 and im.height >= 40
+                  im = im.convert("RGBA")
+                  white = Image.new("RGBA", im.size, "white")
+                  white.alpha_composite(im)
+                  rgb = white.convert("RGB")
+                  assert ImageChops.difference(rgb, Image.new("RGB", rgb.size, "white")).getbbox()
+                  rgb.thumbnail((800, 800))
+                  rgb.save(root / "ciplan-logo.png", optimize=True)
+                  html.write_text(page.replace(old, new), encoding="utf-8")
+                  print("Imagem validada:", url, rgb.size)
+                  break
+              except Exception as exc:
+                  print("Fonte indisponivel:", url, type(exc).__name__)
+          else:
+              raise RuntimeError("Nenhuma fonte retornou imagem valida")
+      - name: Publicar somente os dois arquivos institucionais
+        run: |
+          git add site-institucional/index.html site-institucional/ciplan-logo.png
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "site: incorporar logomarca CIPLAN local"
+          git push origin HEAD:main
