@@ -78,3 +78,11 @@ Especificação registrada. Consultas ao banco retornaram timeout em duas tentat
 - A rotina não realiza pesquisa externa, não altera cadastros, não envia mensagens e não cria carteira comercial. Relatório contém totais, não lista nominal. Verificar cobertura integral com contagem independente e tratar alterações concorrentes antes de concluir.
 - Pendentes: identidade de execução de menor privilégio, armazenamento persistente e configuração do Render; lista de exclusões no banco, classificação individual persistente, enriquecimento a partir de fontes comerciais autorizadas, confirmação de contatos e painel. Não agendar execução antes da homologação.
 - Nesta sessão, até a consulta simples `select 1` ao Supabase retornou timeout. Nenhum lote real executado.
+
+## Frequência operacional aprovada pelo MASTER
+- Pesquisa e classificação em lotes de 200, até 10 lotes por execução (2.000 registros); intervalo padrão de 300 segundos entre ciclos no modo contínuo, que exige FORTE_PROSPECCAO_CONTINUO=true. A retomada usa checkpoint persistente e um único processo.
+- A campanha comercial será única por semana, independentemente do número de ciclos de pesquisa. Limite de uma abordagem proativa por CNPJ por semana, preferencialmente por e-mail; WhatsApp somente com autorização registrada, sem duplicar a abordagem em ambos os canais.
+- Sugestão de horário: segunda-feira às 09h, America/Sao_Paulo, ainda não confirmado. Respostas a solicitações do cliente e cotações solicitadas não são campanhas.
+- Antes de ativar, implementar reserva transacional única por empresa e semana, unicidade por CNPJ e semana, reconferência de exclusões e autorização no momento de envio, idempotência do provedor e registro de retorno. Não repetir disparos por falha sem conciliação.
+- Configuração em services/prospeccao/config.json. A triagem lê essa configuração. A política semanal está registrada e testada como configuração; ainda não existe motor de envio ou trava transacional de campanha. Envio automático permanece false.
+- O Render ainda não possui executor comercial configurado e autorizado com credenciais de leitura e checkpoint persistente. Nenhum novo serviço pago foi criado. Nenhum disparo foi agendado ou executado.
