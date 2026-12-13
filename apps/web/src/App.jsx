@@ -11718,7 +11718,8 @@ function CadModal({
                     }
                   />
                 ) : k === "cidade" ? (
-                  <CityInput
+                  <UpperInput
+                    autoComplete="address-level2"
                     value={f[k] ?? ""}
                     onChange={(v) => setF((x) => ({ ...x, [k]: v }))}
                   />
