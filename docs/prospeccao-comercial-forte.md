@@ -23,6 +23,12 @@
 - Funil: potencial, selecionado, contato autorizado, contato realizado, em negociação, proposta enviada, conquistado, não prospectar.
 - Empresas que já compram devem ser distinguidas de potenciais clientes. Não contabilizar pré-cadastros como clientes conquistados.
 
+## Fabricantes e marcas na comunicação comercial
+- CSN Cimentos; Tocantins — Votorantim Cimentos; CIPLAN; Campeão / Nacional.
+- LIZ: temporariamente desativada para prospecção, apresentações e novas ofertas comerciais, até autorização expressa do MASTER para reativação.
+- Aplicar essa seleção aos modelos de e-mail, WhatsApp e demais materiais comerciais do módulo. Não apagar histórico de compras, cadastros ou documentos fiscais de fabricantes desativados.
+- Não confundir esta regra comercial com uma alteração já realizada no cadastro operacional de fornecedores.
+
 ## Fase 3 — canais
 - E-mail comercial: sugerir contato@forteatacarejo.com.br, sujeito à confirmação de titularidade e conexão. Não usar caixa fiscal nem caixa de pedidos a fornecedores. Revisar endereço e finalidade comercial, base legal aplicável aos dados pessoais e mecanismo de descadastro antes de qualquer envio. Identificar a Forte e respeitar recusas.
 - WhatsApp: utilizar conta empresarial oficial da Forte, após confirmar conexão e autorização para mensagens pelo destinatário, respeitando regras da plataforma. Não importar todos os telefones como contatos habilitados.
