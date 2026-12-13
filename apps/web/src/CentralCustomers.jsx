@@ -2,7 +2,7 @@ import {useEffect, useState} from 'react';
 import './central-customers.css';
 
 const pageSize = 20;
-const columns = 'documento,razao_social,nome_fantasia,telefone,email,cep,logradouro,numero,complemento,bairro,cidade,uf,site';
+const columns = 'documento,razao_social,nome_fantasia,telefone,email,cep,logradouro,numero,complemento,bairro,cidade,uf,site,inscricao_estadual,situacao_cadastral,regime_tributario';
 
 export async function searchCentralCustomers(client, empresaId, term, page, signal, uf = '') {
   const search = term.trim();
@@ -10,7 +10,6 @@ export async function searchCentralCustomers(client, empresaId, term, page, sign
   const start = page * pageSize;
   let query = client.from('fc_clientes').select(columns, {count: 'exact'})
     .eq('empresa_id', empresaId)
-    .eq('status_ia', 'PRE_CADASTRADO')
     .eq('tipo_pessoa', 'JURIDICA')
     .eq('ativo', true);
   if (/^[A-Z]{2}$/.test(uf)) query = query.eq('uf', uf);
@@ -52,7 +51,7 @@ export default function CentralCustomers({client, empresaId, onSelect}) {
   const changePage = (next) => { setResult(null); setPage(next); };
   return <section className="central-customer-panel" aria-labelledby="central-customer-title">
     <h3 id="central-customer-title">Central de Cadastros</h3>
-    <label>Buscar pré-cadastro <input type="search" value={term} maxLength={100}
+    <label>Buscar cliente <input type="search" value={term} maxLength={100}
       placeholder="Razão social, fantasia, cidade ou CNPJ"
       onChange={event => { setResult(null); setTerm(event.target.value); setPage(0); }} /></label>
     <label>Estado <select value={uf} onChange={event => { setResult(null); setUf(event.target.value); setPage(0); }}>
@@ -60,12 +59,12 @@ export default function CentralCustomers({client, empresaId, onSelect}) {
       {'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ').map(value => <option key={value} value={value}>{value}</option>)}
     </select></label>
     <p role="status">{result?.error ? 'Falha ao consultar a Central.' : !result ? 'Consultando a Central…' :
-      !total ? 'Nenhum pré-cadastro encontrado.' : `${formatNumber(total)} pré-cadastros encontrados`}</p>
+      !total ? 'Nenhum cliente encontrado.' : `${formatNumber(total)} clientes encontrados`}</p>
     {result?.error && <button type="button" onClick={() => {setResult(null); setRevision(n => n + 1);}}>Tentar novamente</button>}
     {result?.data?.length > 0 && <div className="cadList">
       {result.data.map(row => <div className="cadRow" key={row.documento}>
         <div><b>{row.nome_fantasia || row.razao_social}</b><small>{row.documento} · {row.cidade}/{row.uf}</small>{row.site && <small>{row.site}</small>}</div>
-        <button type="button" className="ghost dark" onClick={() => onSelect({...row, website: row.site || ''})}>Abrir ficha</button>
+        <button type="button" className="ghost dark" onClick={() => onSelect({...row, website: row.site || '', inscricaoEstadual: row.inscricao_estadual || '', situacaoCadastral: row.situacao_cadastral || '', regimeTributario: row.regime_tributario || ''})}>Abrir ficha</button>
       </div>)}
     </div>}
     {total > pageSize && <div className="central-customer-pages">
