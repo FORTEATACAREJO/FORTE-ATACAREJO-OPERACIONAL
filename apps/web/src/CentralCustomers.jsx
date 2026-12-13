@@ -31,6 +31,28 @@ export default function CentralCustomers({client, empresaId, onSelect}) {
   const [page, setPage] = useState(0);
   const [result, setResult] = useState(null);
   const [revision, setRevision] = useState(0);
+  const [siteEdit, setSiteEdit] = useState(null);
+  const [siteBusy, setSiteBusy] = useState(false);
+  const [siteError, setSiteError] = useState('');
+  const saveSite = async () => {
+    if (!siteEdit || siteBusy) return;
+    setSiteBusy(true); setSiteError('');
+    try {
+      const raw = siteEdit.value.trim();
+      let site = null;
+      if (raw) {
+        const url = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw);
+        if (!['https:', 'http:'].includes(url.protocol) || !url.hostname.includes('.') || url.username || url.password) throw new Error('Informe um site HTTP ou HTTPS válido.');
+        site = url.href;
+      }
+      const {data, error} = await client.from('fc_clientes').update({site})
+        .eq('empresa_id', empresaId).eq('documento', siteEdit.documento)
+        .select('documento,site').maybeSingle();
+      if (error || data?.documento !== siteEdit.documento || data?.site !== site) throw new Error('A Central não confirmou a gravação do site. Confira as permissões e os dados.');
+      setSiteEdit(null); setResult(null); setRevision(n => n + 1);
+    } catch (error) { setSiteError(error.message || 'Não foi possível gravar o site.'); }
+    finally { setSiteBusy(false); }
+  };
   useEffect(() => {
     if (!client || !empresaId) return;
     const controller = new AbortController();
@@ -58,13 +80,15 @@ export default function CentralCustomers({client, empresaId, onSelect}) {
       <option value="">Todos os estados</option>
       {'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ').map(value => <option key={value} value={value}>{value}</option>)}
     </select></label>
+    {siteEdit && <div className="cadRow"><div><label>Site da empresa ({siteEdit.documento}) <input type="text" value={siteEdit.value} disabled={siteBusy} onChange={e => setSiteEdit(old => ({...old, value: e.target.value}))} placeholder="https://empresa.com.br" /></label>{siteError && <p role="alert">{siteError}</p>}<button type="button" disabled={siteBusy} onClick={saveSite}>Salvar site na Central</button><button type="button" disabled={siteBusy} onClick={() => {setSiteEdit(null);setSiteError('');}}>Cancelar</button></div></div>}
     <p role="status">{result?.error ? 'Falha ao consultar a Central.' : !result ? 'Consultando a Central…' :
       !total ? 'Nenhum cliente encontrado.' : `${formatNumber(total)} clientes encontrados`}</p>
     {result?.error && <button type="button" onClick={() => {setResult(null); setRevision(n => n + 1);}}>Tentar novamente</button>}
     {result?.data?.length > 0 && <div className="cadList">
       {result.data.map(row => <div className="cadRow" key={row.documento}>
         <div><b>{row.nome_fantasia || row.razao_social}</b><small>{row.documento} · {row.cidade}/{row.uf}</small>{row.site && <small>{row.site}</small>}</div>
-        <button type="button" className="ghost dark" onClick={() => onSelect({...row, website: row.site || '', inscricaoEstadual: row.inscricao_estadual || '', situacaoCadastral: row.situacao_cadastral || '', regimeTributario: row.regime_tributario || ''})}>Abrir ficha</button>
+        <button type="button" className="ghost dark" disabled={siteBusy} onClick={() => {setSiteError('');setSiteEdit({documento:row.documento,value:row.site||''});}}>Editar site</button>
+        <button type="button" className="ghost dark" disabled={siteBusy} onClick={() => onSelect({...row, website: row.site || '', inscricaoEstadual: row.inscricao_estadual || '', situacaoCadastral: row.situacao_cadastral || '', regimeTributario: row.regime_tributario || ''})}>Abrir ficha</button>
       </div>)}
     </div>}
     {total > pageSize && <div className="central-customer-pages">
