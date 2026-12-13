@@ -1,3 +1,4 @@
+import CentralCustomers from './CentralCustomers.jsx';
 import {lookupCentralCustomer} from './central-customer.js';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
 import ConnectMirror from './ConnectMirror.jsx';
@@ -11386,6 +11387,16 @@ function CadModal({
           + NOVO
         </button>
       </div>
+      {type === "clientes" && !edit && (
+        <CentralCustomers client={supabase} empresaId={getAuthContext()?.profile?.empresa_id}
+          onSelect={(row) => {
+            const saved = list.find(client => String(client.documento || '').replace(/\D/g, '') === row.documento);
+            if (saved) { begin(saved); return; }
+            const {razao_social, nome_fantasia, ...details} = row;
+            begin({...details, ativo: true, tipoPessoa: 'JURIDICA', nome: nome_fantasia || razao_social,
+              razaoSocial: razao_social, nomeFantasia: nome_fantasia, fonteCadastro: 'Central de Cadastros'});
+          }} />
+      )}
       {type === "produtos" && <div className="cadToolbar"><select value={filtroFinalidade} onChange={(e)=>setFiltroFinalidade(e.target.value)}><option>TODOS</option><option>REVENDA</option><option>USO E CONSUMO</option><option>IMOBILIZADO</option></select><select value={filtroCategoria} onChange={(e)=>setFiltroCategoria(e.target.value)}><option>TODAS</option><option>CIMENTO</option><option>ARGAMASSA</option><option>CAL</option><option>REJUNTE</option><option>ADITIVOS</option><option>IMPERMEABILIZANTE</option><option>OUTROS</option></select></div>}
       {edit && (
         <div className="editBox">
