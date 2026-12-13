@@ -1,26 +1,27 @@
 import {useEffect, useState} from 'react';
 import './central-customers.css';
 
-const pageSize = 20;
+const pageSize = 15;
 const columns = 'documento,razao_social,nome_fantasia,telefone,email,cep,logradouro,numero,complemento,bairro,cidade,uf,site,inscricao_estadual,situacao_cadastral,regime_tributario';
 
 export async function searchCentralCustomers(client, empresaId, term, page, signal, uf = '') {
   const search = term.trim();
   const number = search.replace(/[.\s/-]/g, '');
   const start = page * pageSize;
-  let query = client.from('fc_clientes').select(columns, {count: 'exact'})
+  let query = client.from('fc_clientes').select(columns)
     .eq('empresa_id', empresaId)
-    .eq('tipo_pessoa', 'JURIDICA')
     .eq('ativo', true);
   if (/^[A-Z]{2}$/.test(uf)) query = query.eq('uf', uf);
-  if (/^\d{14}$/.test(number)) {
+  if (/^(?:\d{11}|\d{14})$/.test(number)) {
     query = query.eq('documento', number);
   } else if (search) {
     const name = search.replace(/[^\p{L}\p{N} '’-]/gu, ' ').trim();
-    if (name.length < 3) return {data: [], count: 0};
+    if (name.length < 3) return {data: [], hasMore: false};
     query = query.or(`razao_social.ilike.%${name}%,nome_fantasia.ilike.%${name}%,cidade.ilike.%${name}%`);
   }
-  return query.order('documento').range(start, start + pageSize - 1).abortSignal(signal);
+  const response = await query.order('documento').range(start, start + pageSize).abortSignal(signal);
+  if (response.error) return response;
+  return {...response, data: (response.data || []).slice(0, pageSize), hasMore: (response.data || []).length > pageSize};
 }
 
 const formatNumber = (value) => value.toLocaleString('pt-BR');
@@ -68,33 +69,34 @@ export default function CentralCustomers({client, empresaId, onSelect}) {
   }, [client, empresaId, term, page, revision, uf]);
 
   if (!client || !empresaId) return null;
-  const total = result?.count || 0;
+  const shown = result?.data?.length || 0;
   const first = page * pageSize + 1;
   const changePage = (next) => { setResult(null); setPage(next); };
   return <section className="central-customer-panel" aria-labelledby="central-customer-title">
-    <h3 id="central-customer-title">Central de Cadastros</h3>
+    <h3 id="central-customer-title">Base central de clientes</h3>
+    <div className="central-customer-filters">
     <label>Buscar cliente <input type="search" value={term} maxLength={100}
-      placeholder="Razão social, fantasia, cidade ou CNPJ"
+      placeholder="Nome, cidade, CPF ou CNPJ"
       onChange={event => { setResult(null); setTerm(event.target.value); setPage(0); }} /></label>
     <label>Estado <select value={uf} onChange={event => { setResult(null); setUf(event.target.value); setPage(0); }}>
       <option value="">Todos os estados</option>
       {'AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO'.split(' ').map(value => <option key={value} value={value}>{value}</option>)}
-    </select></label>
+    </select></label></div>
     {siteEdit && <div className="cadRow"><div><label>Site da empresa ({siteEdit.documento}) <input type="text" value={siteEdit.value} disabled={siteBusy} onChange={e => setSiteEdit(old => ({...old, value: e.target.value}))} placeholder="https://empresa.com.br" /></label>{siteError && <p role="alert">{siteError}</p>}<button type="button" disabled={siteBusy} onClick={saveSite}>Salvar site na Central</button><button type="button" disabled={siteBusy} onClick={() => {setSiteEdit(null);setSiteError('');}}>Cancelar</button></div></div>}
-    <p role="status">{result?.error ? 'Falha ao consultar a Central.' : !result ? 'Consultando a Central…' :
-      !total ? 'Nenhum cliente encontrado.' : `${formatNumber(total)} clientes encontrados`}</p>
+    <p role="status" className="central-customer-status">{result?.error ? `Falha ao consultar a Central${result.error.code ? ' ('+result.error.code+')' : ''}.` : !result ? 'Consultando a Central…' :
+      !shown ? 'Nenhum cliente encontrado.' : `${formatNumber(first)}–${formatNumber(first+shown-1)} · página ${page+1}`}</p>
     {result?.error && <button type="button" onClick={() => {setResult(null); setRevision(n => n + 1);}}>Tentar novamente</button>}
-    {result?.data?.length > 0 && <div className="cadList">
-      {result.data.map(row => <div className="cadRow" key={row.documento}>
+    {result?.data?.length > 0 && <div className="central-customer-list">
+      {result.data.map(row => <div className="central-customer-row" key={row.documento}>
         <div><b>{row.nome_fantasia || row.razao_social}</b><small>{row.documento} · {row.cidade}/{row.uf}</small>{row.site && <small>{row.site}</small>}</div>
-        <button type="button" className="ghost dark" disabled={siteBusy} onClick={() => {setSiteError('');setSiteEdit({documento:row.documento,value:row.site||''});}}>Editar site</button>
+        <details className="central-customer-actions"><summary aria-label="Mais ações">⋯</summary><button type="button" className="ghost dark" disabled={siteBusy} onClick={() => {setSiteError('');setSiteEdit({documento:row.documento,value:row.site||''});}}>Editar site</button></details>
         <button type="button" className="ghost dark" disabled={siteBusy} onClick={() => onSelect({...row, website: row.site || '', inscricaoEstadual: row.inscricao_estadual || '', situacaoCadastral: row.situacao_cadastral || '', regimeTributario: row.regime_tributario || ''})}>Abrir ficha</button>
       </div>)}
     </div>}
-    {total > pageSize && <div className="central-customer-pages">
+    {(page > 0 || result?.hasMore) && <div className="central-customer-pages">
       <button type="button" className="ghost dark" disabled={page === 0} onClick={() => changePage(page - 1)}>Anterior</button>
-      <span>{formatNumber(first)}–{formatNumber(Math.min(total, first + pageSize - 1))}</span>
-      <button type="button" className="ghost dark" disabled={first + pageSize > total} onClick={() => changePage(page + 1)}>Próxima</button>
+      <span>Página {page+1}</span>
+      <button type="button" className="ghost dark" disabled={!result?.hasMore} onClick={() => changePage(page + 1)}>Próxima</button>
     </div>}
   </section>;
 }
