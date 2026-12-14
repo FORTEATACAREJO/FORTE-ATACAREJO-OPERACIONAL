@@ -113,12 +113,20 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
   assert.equal(document.querySelector('a[href*="crm.ciplan.com.br"]'),null);
   assert.equal(window.location.href,location);
   assert.equal(document.querySelector('main > nav').textContent,'Início · Compras · Cargas');
-  await (await button('Gravar pedido')).click();
+  await (await button('Gerar pedido')).click();
   await waitFor(()=>window.purchaseState?.cargas?.length===1);
   assert.equal(window.purchaseState.comprasFornecedor[0].numero,'OS-000001');
   assert.equal(window.purchaseState.comprasFornecedor[0].itens[0].qtd,40);
   assert.equal(window.purchaseState.comunicacoes?.length||0,0);
-  await waitFor(()=>document.querySelector('.ft-app'));
+  const generated=await waitFor(()=>document.querySelector('[aria-label="Pedido gerado"]'));
+  assert.match(generated.querySelector('h3').textContent,/OS-000001/);
+  assert.deepEqual([...generated.querySelectorAll('button')].map(button=>button.textContent.trim()),
+   ['Ordem ao fornecedor','Ordem ao motorista','Envio ao Pedro e Juliana']);
+  await (await button('Ordem ao fornecedor')).click();
+  await button('Prévia do pedido ao fornecedor');
+  await (await button('Ordem ao motorista')).click();
+  await (await button('Preparar ordem ao motorista')).click();
+  await waitFor(()=>document.querySelector('[aria-label="1. Número oficial do pedido do fornecedor"]'));
   assert.equal(window.location.href,location);
  } finally {
   dom.window.close();
