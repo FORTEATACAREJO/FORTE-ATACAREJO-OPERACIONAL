@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {applyWorkflow} from '../supabase/functions/orders-workflow/domain.mjs';
-import {linkedReturn,deliveryReply} from '../supabase/functions/orders-workflow/communications.mjs';
+import {linkedReturn,deliveryReply,supplierWhatsappCandidates} from '../supabase/functions/orders-workflow/communications.mjs';
 import {validSignature,templatePayload,applyStatuses} from '../supabase/functions/order-communications/provider.mjs';
 const profile={user_id:'actor',empresa_id:'tenant',ativo:true,perfil:'MASTER',status_aprovacao:'APROVADO',nome:'Administrador'};
 const base=()=>({settings:{},motoristas:[{id:'m',nome:'Motorista',cpf:'52998224725',telefone:'34999999999',placa1:'TESTE01',capacidadeMaximaKg:40000}],clientes:[{id:'client',nome:'Cliente',whatsapp:'64999999999',whatsappAutorizado:true}],usuarios:[{id:'seller',nome:'Vendedor'}],produtos:[{id:'cement',fornecedorId:'supplier',nome:'Cimento CP2 Ciplan',marca:'CIPLAN',pesoKg:50,precoTabela:34,precoNegociado:22}],fornecedores:[{id:'supplier',nome:'CIPLAN',modalidadeFrete:'FOB',codigosPorCnpj:{'11111111000191':'COD-TESTE'},whatsapp:'64988888888',emailPedidos:'pedido@example.com',condicaoPagamento:'PIX'}],unidades:[{id:'unit',nome:'Forte',cnpj:'11111111000191'}],cargas:[],vendas:[]});
@@ -42,4 +42,15 @@ test('retorno WhatsApp por OS explícita, número isolado em resposta e canal ca
  s=fixture();s.fornecedores[0].canalConfirmacao='EMAIL';linkedReturn(s,{...args,text:'Pedido 41561380',contextId:'out'});assert(!s.cargas[0].numeroPedidoFornecedor);
  s=fixture();s.cargas[1].numeroPedidoFornecedor='41561380';linkedReturn(s,{...args,text:'OS-000002 pedido 41561380'});assert(!s.cargas[0].numeroPedidoFornecedor);
  s=fixture();linkedReturn(s,{...args,text:'OS-000002 pedido 41561380',from:'5534999999999'});assert(!s.cargas[0].numeroPedidoFornecedor);
+});
+
+
+test('busca WhatsApp Business exige telefone cadastrado, OS explícita e número único',()=>{
+ const order={fornecedorId:'f',numero:'OS-000001',criadaEm:'2026-10-08T00:00:00Z'};
+ const state={fornecedores:[{id:'f',whatsapp:'64999999999'}]};
+ const message={id:'m',direction:'IN',threadId:'t',text:'OS-000001: pedido oficial nº 00012345',at:'2026-10-09T00:00:00Z'};
+ const inbox={whatsappInboxThreads:[{id:'t',phone:'5564999999999'}],
+  whatsappInboxMessages:[message,{...message,id:'wrong-os',text:'OS-000002 pedido 333333'},
+   {...message,id:'out',direction:'OUT'},{...message,id:'other',threadId:'another'}]};
+ assert.deepEqual(supplierWhatsappCandidates(state,inbox,order).map(match=>[match.messageId,match.numero]),[['m','00012345']]);
 });

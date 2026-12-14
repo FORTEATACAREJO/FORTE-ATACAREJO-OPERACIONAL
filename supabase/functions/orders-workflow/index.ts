@@ -1,9 +1,10 @@
+import { supplierWhatsappCandidates } from './communications.mjs';
 import {registryPreview,nextDocument,cachedLookup,fetchRegistryDocument,applyRegistryBatch,reverseRegistryBatch} from './registry-cleanup.mjs';
 import {lookupCustomerDirectory} from './customer-directory.mjs';
 import {freightReceipt} from './freight-receipts.mjs';
 import {findFreightRate,resolveFreightRate} from './freight-rates.mjs';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
-import { applyWorkflow, matchingSupplierInvoices, supplierProducts } from './domain.mjs';
+import { applyWorkflow, matchingSupplierInvoices, matchingPalletInvoices, supplierProducts } from './domain.mjs';
 import {previewSupplierInvoice,loadSupplierInvoiceSources} from '../gmail-central/supplier-invoice-preview.mjs';
 import { palletReleaseNeeded,mayReadDriverPayment } from './complements.mjs';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type','Content-Type':'application/json'};
@@ -96,6 +97,15 @@ Deno.serve(async(req)=>{
    if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))return Response.json({error:'Consulta cadastral restrita à administração.'},{status:403,headers:cors});
    return Response.json(await lookupCustomerDirectory(row.estado,b.documento,{refresh:b.refresh===true}),{headers:cors});
   }
+  if(b.action==='SUPPLIER_WHATSAPP_SEARCH'){
+   if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))return Response.json({error:'Consulta de retorno restrita à administração.'},{status:403,headers:cors});
+   const order=(row.estado.comprasFornecedor||[]).find(o=>o.id===b.id&&o.status!=='CANCELADO');
+   const load=(row.estado.cargas||[]).find(c=>c.id===order?.cargaId&&!c.finalizadaEm&&c.status!=='CANCELADA');
+   if(!order||!load)throw Error('OS indisponível para consulta.');
+   const {data:inbox,error}=await stateClient.from('whatsapp_inbox_state').select('estado').eq('empresa_id',p.empresa_id).maybeSingle();
+   if(error)throw Error('A Central do WhatsApp Business está indisponível.');
+   return Response.json({candidates:supplierWhatsappCandidates(row.estado,inbox?.estado||{},order)},{headers:cors});
+  }
   if(b.action==='SUPPLIER_DOCS_SYNC'){
    if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))return Response.json({error:'Conferência de documentos restrita à administração.'},{status:403,headers:cors});
    const c=(row.estado.cargas||[]).find(x=>x.id===b.cargaId&&x.status!=='CANCELADA');
@@ -119,7 +129,8 @@ Deno.serve(async(req)=>{
    const sapMatch=verified?{...verified,metadata:{...verified.metadata,order_references:[number],supplier_order_references:[number]}}:null;
    const candidates=[...new Map([...xmlSources,...(sapMatch?[sapMatch]:[])].map(x=>[x.id,x])).values()];
    const invoices=matchingSupplierInvoices(row.estado,c.id,candidates);
-   const ids=[...new Set(invoices.map(x=>x.dossier_id))];
+   const pallets=matchingPalletInvoices(row.estado,c.id,candidates);
+   const ids=[...new Set([...invoices,...pallets].map(x=>x.dossier_id))];
    if(!ids.length){
     const config=await stateClient.from('gmail_hub_config').select('status,error,refresh_secret_id').eq('empresa_id',p.empresa_id).maybeSingle();
     if(config.error)throw Error('Central Gmail indisponível.');
@@ -130,10 +141,12 @@ Deno.serve(async(req)=>{
    if(attached.error)throw Error(attached.error.message);
    const docs=row.estado.documentos||[],added=[];
    for(const source of attached.data){
-    const inv=invoices.find(x=>x.dossier_id===source.dossier_id);if(!inv)continue;
+    const pallet=pallets.find(x=>x.dossier_id===source.dossier_id);
+    const inv=invoices.find(x=>x.dossier_id===source.dossier_id)||pallet;
+    if(!inv||pallet&&source.kind==='BOLETO')continue;
     if(source.kind==='XML_NFE'&&source.id!==inv.id||source.kind==='DANFE'&&source.metadata?.key!==inv.metadata?.key)continue;
     if(source.kind==='BOLETO'&&(source.metadata?.valid!==true||String(source.metadata?.payer_cnpj)!==String(inv.metadata?.recipient_cnpj)||!inv.metadata?.installments?.some(x=>x.due===source.metadata?.due&&x.amount_cents===source.metadata?.amount_cents)))continue;
-    const cat={XML_NFE:'XML NF',DANFE:'PDF NF',BOLETO:'BOLETO FORNECEDOR'}[source.kind];
+    const cat=pallet?'NF PALLETS':{XML_NFE:'XML NF',DANFE:'PDF NF',BOLETO:'BOLETO FORNECEDOR'}[source.kind];
     const file=await stateClient.from('gmail_hub_files').select('hash,storage_path').eq('empresa_id',p.empresa_id).eq('id',source.file_id).maybeSingle();
     if(file.error)throw Error(file.error.message);
     if(!file.data?.storage_path||!file.data.hash||docs.concat(added).some(x=>x.gmailSourceId===source.id||x.hash===file.data.hash))continue;
@@ -213,7 +226,7 @@ Deno.serve(async(req)=>{
   }
   const sendingSupplier=b.action==='SUPPLIER_SEND';
   const supplierOrder=sendingSupplier?(row.estado.comprasFornecedor||[]).find(o=>o.id===b.id):null;
-  const driverId=String(sendingSupplier?(supplierOrder?.modalidadeFrete==='CIF'?'':supplierOrder?.motoristaId||''):b.motoristaId||'').trim();
+  const driverId=String(sendingSupplier?(supplierOrder?.modalidadeFrete==='CIF'||b.semMotorista===true?'':supplierOrder?.motoristaId||''):b.motoristaId||'').trim();
   const activeActions=new Set(['SUPPLIER_CREATE','SUPPLIER_EDIT','SUPPLIER_SAVE','LOAD_ASSIGN','LOADING_SAVE','LOAD_SHIPMENT']);
   if(driverId&&(sendingSupplier||activeActions.has(b.action))&&!(row.estado.workflowEvents||[]).some((e:any)=>e.requestId===b.requestId)){
    const {data:association,error:linkError}=await stateClient.from('fc_frota_vinculos')

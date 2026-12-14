@@ -1,7 +1,7 @@
 import {capacityCheck,supplierDispatchCapacity} from '../supabase/functions/orders-workflow/capacity.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyWorkflow,validDriver,matchingSupplierInvoices,supplierProducts,documentStatus,isResaleProduct,supplierCost,supplierExpeditions} from '../supabase/functions/orders-workflow/domain.mjs';
+import {applyWorkflow,validDriver,matchingSupplierInvoices,matchingPalletInvoices,supplierProducts,documentStatus,isResaleProduct,supplierCost,supplierExpeditions} from '../supabase/functions/orders-workflow/domain.mjs';
 const p={user_id:'actor',empresa_id:'e',nome:'Admin',perfil:'MASTER',ativo:true,status_aprovacao:'APROVADO'};
 const base=()=>({settings:{},unidades:[{id:'u',nome:'Filial',cnpj:'11111111000191'}],fornecedores:[{id:'f',nome:'CSN',modalidadeFrete:'FOB',codigosPorCnpj:{'11111111000191':'COD-TESTE'},condicaoPagamento:'14 DIAS'},{id:'g',nome:'CIPLAN',modalidadeFrete:'CIF',codigosPorCnpj:{'11111111000191':'COD-TESTE'},condicaoPagamento:'14 DIAS'}],produtos:[{id:'p',nome:'Cimento CSN',marca:'CSN',pesoKg:50,precoNegociado:22,palletQtd:50,precoTabela:34},{id:'q',nome:'Ciplan',marca:'CIPLAN',pesoKg:50,precoNegociado:22,palletQtd:50,precoTabela:34}],locais:[{id:'l',nome:'Arcos',ativo:true}],custosFornecedor:[{fornecedorId:'f',produtoId:'p',condicaoPagamento:'14 DIAS',custoUnitario:22}],motoristas:[{id:'m',nome:'Motorista',cpf:'52998224725',telefone:'34999999999',placa1:'ABC1D23',capacidadeMaximaKg:40000}],usuarios:[{id:'v',nome:'Vendedor'}],clientes:[{id:'c',nome:'Cliente',limiteCredito:100000}],cargas:[],vendas:[],documentos:[]});
 const supplier={action:'SUPPLIER_CREATE',fornecedorId:'f',unidadeId:'u',pagamento:'14 DIAS',motoristaId:'m',itens:[{produtoId:'p',qtd:800}],regraPallets:'Sem pallets',palletQuantidade:0,origem:'Arcos',destino:'Galpão',destinoTipo:'GALPÃO',modalidadeFrete:'FOB'};
@@ -358,4 +358,42 @@ test('destino nasce na unidade compradora, segue os clientes e aceita edição a
  assert.equal(s.cargas[0].historicoOperacao.at(-1).antes.destino,'Rua do cliente, 123');
  s.cargas[0].finalizadaEm='2026-12-12';
  assert.throws(()=>execute(s,update),/encerrado/);
+});
+
+
+test('compra FOB envia versão sem motorista, mantém a OS e permite vincular motorista após o retorno',()=>{
+ const start=base();
+ start.fornecedores[0].emailPedidos='compras@example.test';
+ start.motoristas.push({...start.motoristas[0],id:'m2',nome:'Motorista substituto',placa1:'DEF2E45'});
+ let state=execute(start,{...supplier,motoristaId:''}).state;
+ const order=state.comprasFornecedor[0],load=state.cargas[0];
+ state=execute(state,{action:'SUPPLIER_PREVIEW',id:order.id,semMotorista:true}).state;
+ assert.throws(()=>execute(state,{action:'SUPPLIER_SEND',id:order.id,canal:'EMAIL'}),/espelho/);
+ state=execute(state,{action:'SUPPLIER_SEND',id:order.id,canal:'EMAIL',semMotorista:true}).state;
+ const job=state.comunicacoes[0];
+ assert.equal(job.semMotorista,true);
+ assert(!job.order.motoristaSnapshot);
+ assert.deepEqual(job.order.placas,[]);
+ assert.equal(supplierDispatchCapacity(state,job),null);
+ state=execute(state,{action:'OFFICIAL_CONFIRM',id:order.id,numeroPedidoFornecedor:'00012345',evidencia:'Retorno do fornecedor'}).state;
+ state=execute(state,{action:'LOAD_ASSIGN',cargaId:load.id,revisarMotorista:true,motoristaId:'m2'}).state;
+ assert.equal(state.cargas[0].motoristaId,'m2');
+ assert.equal(state.cargas[0].numeroPedidoFornecedor,'00012345');
+ assert.equal(state.cargas[0].id,load.id);
+ assert.equal(state.comprasFornecedor[0].numero,order.numero);
+ assert(!state.cargas[0].ordemRevisadaEm);
+});
+
+test('NF de paletes usa referência, emitente e comprador, sem confundir a nota da mercadoria',()=>{
+ const start=base();
+ start.fornecedores[0].cnpj='11222333000181';
+ const state=execute(start,{...supplier,regraPallets:'Com pallets'}).state;
+ const [load]=state.cargas;
+ const source={kind:'XML_NFE',allowed:true,dossier_id:'pallets',metadata:{key:'1'.repeat(44),
+  issuer_cnpj:start.fornecedores[0].cnpj,recipient_cnpj:start.unidades[0].cnpj,protocol:{status:'100'},
+  order_references:[load.numeroOS],items:[{description:'Palete de madeira'}]}};
+ assert.deepEqual(matchingPalletInvoices(state,load.id,[source]),[source]);
+ for(const metadata of [{order_references:['OS-999999']},{recipient_cnpj:'99999999000199'},{items:[{description:'Cimento'}]}]){
+  assert.equal(matchingPalletInvoices(state,load.id,[{...source,metadata:{...source.metadata,...metadata}}]).length,0);
+ }
 });

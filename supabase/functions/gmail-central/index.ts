@@ -1,3 +1,4 @@
+import { supplierNumberInReturn } from '../orders-workflow/communications.mjs';
 import {classifyPalletDocument} from './pallets.mjs';
 import {createClient} from 'npm:@supabase/supabase-js@2.57.4';
 import {createRemoteJWKSet,jwtVerify} from 'npm:jose@5.9.6';
@@ -146,10 +147,15 @@ Deno.serve(async req=>{
   const order=(row.estado.comprasFornecedor||[]).find((o:any)=>o.id===body.orderId);
   const load=(row.estado.cargas||[]).find((l:any)=>l.id===order?.cargaId||l.compraFornecedorId===order?.id);
   if(!order||!load||order.numeroPedidoFornecedor||load.numeroPedidoFornecedor||load.finalizadaEm||/CANCELAD|EXCLUID|FINALIZAD/i.test(String(order.status))||load.status==='CANCELADA')throw Error('OS indisponível ou já confirmada. Atualize a tela.');
-  if(order.fornecedorId!=='f-ciplan')throw Error('O formato de confirmação deste fornecedor ainda não está homologado. Utilize o registro manual.');
+  const ciplan=order.fornecedorId==='f-ciplan';
+  if(!ciplan&&body.action==='LINK_ORDER_CONFIRMATION')throw Error('Confira o número e grave o retorno no formulário da OS.');
+  const supplier=(row.estado.fornecedores||[]).find((f:any)=>f.id===order.fornecedorId);
+  const registeredEmail=String(supplier?.emailPedidos||supplier?.email||'').trim().toLowerCase();
+  if(!ciplan&&!/^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/.test(registeredEmail))throw Error('Cadastre o e-mail do fornecedor para pesquisar seus retornos.');
   const created=Date.parse(order.criadaEm);if(!Number.isFinite(created))throw Error('A OS não possui data de criação válida.');
   const t=await token(c),profile=await api(t,'/profile');if(String(profile.emailAddress).toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
-  const q=new URLSearchParams({q:'from:BR_Svc_RelaySAP@ciplan.com.br subject:"Ciplan - Pedido de Venda" after:'+Math.floor(created/1000)+' -in:spam -in:trash -in:sent',maxResults:'50'});
+  const senderQuery=ciplan?'from:BR_Svc_RelaySAP@ciplan.com.br subject:"Ciplan - Pedido de Venda"':'from:'+registeredEmail+' "'+order.numero+'"';
+  const q=new URLSearchParams({q:senderQuery+' after:'+Math.floor(created/1000)+' -in:spam -in:trash -in:sent',maxResults:'50'});
   const list=await api(t,'/messages?'+q);
   if(list.nextPageToken)throw Error('Muitas confirmações no período. Revise a OS manualmente para evitar vínculo incorreto.');
   const candidates=[];
@@ -162,11 +168,19 @@ Deno.serve(async req=>{
     const receivedAt=new Date(Number(full.internalDate)).toISOString(),parts:any[]=[];
     function collect(part:any){if(!part)return;if(!part.filename&&['text/plain','text/html'].includes(part.mimeType)&&part.body?.data&&part.body.data.length<=500000)parts.push(part);for(const child of part.parts||[])collect(child);}
     collect(full.payload);parts.sort((a,b)=>Number(b.mimeType==='text/plain')-Number(a.mimeType==='text/plain'));
+    if(!ciplan){
+     const from=String(h.from||'').match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i)?.[0]?.toLowerCase();
+     if(from!==registeredEmail||Number(full.internalDate)<created)return null;
+     const plain=parts.filter(part=>part.mimeType==='text/plain');
+     const message=[h.subject,...(plain.length?plain:parts).map(part=>new TextDecoder().decode(decodeBytes(part.body.data)).replace(/<[^>]+>/g,' '))].join('\n').slice(0,12000);
+     const numero=supplierNumberInReturn(message,order.numero);
+     return numero?{numero,messageId:full.id,receivedAt,excerpt:message.slice(0,700),requiresReview:true}:null;
+    }
     for(const part of parts){const parsed=parseCiplan({subject:h.subject,from:h.from,body:new TextDecoder().decode(decodeBytes(part.body.data)),receivedAt,messageId:full.id});if(parsed)return parsed;}
     return null;
    }));candidates.push(...batch);
   }
-  const matches=safeCandidates(row.estado,order,candidates);
+  const matches=ciplan?safeCandidates(row.estado,order,candidates):candidates.filter(Boolean);
   if(body.action==='SEARCH_ORDER_CONFIRMATION')return reply({candidates:matches,unverified:['Preço','Expedição','Destino/CNPJ de entrega'],mailbox:CENTRAL_EMAIL});
   // Reconsulta o Gmail e a OS no servidor antes da gravação; jamais aceita o número digitado como evidência automática.
   if(matches.length!==1||matches[0].messageId!==body.messageId)throw Error('Confirmação ambígua, alterada ou não localizada. Pesquise novamente; nada foi vinculado.');
