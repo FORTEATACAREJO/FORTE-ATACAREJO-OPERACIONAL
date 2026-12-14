@@ -92,7 +92,7 @@ export function CustomerQuote({sales,reference,initiallyOpen=false}){
  </>;
 }
 
-export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend,busy,autoPreview=false,externalReview=false,blocked='',edit,shareFilename}){
+export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend,busy,autoPreview=false,externalReview=false,blocked='',edit,shareFilename,shareUrl}){
  const [opened,setOpened]=useState(false),[reviewed,setReviewed]=useState(false);
  const [url,setURL]=useState(''),[working,setWorking]=useState(false),[status,setStatus]=useState('');
  const lock=useRef(false), previewAt=useRef(null),reviewToken=useRef(null),started=useRef(false),pdfBlob=useRef(null);
@@ -138,7 +138,11 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
  },[autoPreview,busy]);
  return <div className="ow-review-send">
   {(!autoPreview||(!url&&status)||/a prévia mudou/i.test(status))&&<button type="button" className="secondary ft-action ft-action-preview ow-large-preview" disabled={busy||working} onClick={preview}><FtActionIcon kind="preview"/>{autoPreview?'Tentar abrir o PDF novamente':previewLabel}</button>}
-  {(!autoPreview||url)&&<button className="ft-action ft-action-send ow-large-send" type="button" disabled={!url||busy||working||!!blocked||(externalReview&&!reviewed)} onClick={()=>perform(async()=>{if(shareFilename){await sharePDF();return;}if(!externalReview)await onConfirm?.();setStatus(await onSend(previewAt.current,reviewToken.current));})}><FtActionIcon kind="send"/>{sendLabel}</button>}
+  {shareUrl&&url&&!busy&&!working&&!blocked&&<div className="ow-actions">
+   <a className="ft-action ft-action-send" href={shareUrl} target="_blank" rel="noopener noreferrer">{sendLabel}</a>
+   <p className="ow-hint">Baixe o PDF e anexe-o à conversa com o faturamento.</p>
+  </div>}
+  {!shareUrl&&(!autoPreview||url)&&<button className="ft-action ft-action-send ow-large-send" type="button" disabled={!url||busy||working||!!blocked||(externalReview&&!reviewed)} onClick={()=>perform(async()=>{if(shareFilename){await sharePDF();return;}if(!externalReview)await onConfirm?.();setStatus(await onSend(previewAt.current,reviewToken.current));})}><FtActionIcon kind="send"/>{sendLabel}</button>}
   {autoPreview&&!url&&working&&<p role="status">Preparando PDF…</p>}
   {url&&<div className="ow-preview" role="region" aria-label={previewLabel}>
    {!externalReview&&<object className="ow-pdf-embed" title={previewLabel} data={url} type="application/pdf" width="100%" height="480"><p>Abra o PDF para conferir o documento.</p></object>}

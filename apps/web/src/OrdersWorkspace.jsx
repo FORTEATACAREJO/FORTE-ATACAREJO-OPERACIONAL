@@ -358,13 +358,18 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    blocked={!c.ordemRevisadaEm||!c.numeroPedidoFornecedor?'Prepare e grave a ordem antes de enviar.':''}
    edit={!c.ordemRevisadaEm&&edit} onSend={()=>sendBusiness(c,true)}/>;
  }
- function reviewedInternal(c,manual=false){
-  return <ReviewedPDFSend key={c.id} autoPreview previewLabel="Prévia para Pedro e Juliana" sendLabel="Enviar PDF a Pedro e Juliana"
-   shareFilename={manual?(c.numeroOS||c.codigo)+'-PREVIA-PEDRO-E-JULIANA.pdf':undefined}
+ function reviewedInternal(c,billing=false){
+  const reference=c.numeroOS||c.codigo;
+  const billingMessage=encodeURIComponent('Olá! Segue a '+reference+' para faturamento.');
+  return <ReviewedPDFSend key={c.id} autoPreview
+   previewLabel={billing?'Prévia para faturamento':'Prévia para Pedro e Juliana'}
+   sendLabel={billing?'Abrir WhatsApp do faturamento':'Enviar PDF a Pedro e Juliana'}
+   shareFilename={billing?reference+'-FATURAMENTO.pdf':undefined}
+   shareUrl={billing?'https://wa.me/5564999862600?text='+billingMessage:undefined}
    makePDF={async generatedAt=>{
     const {data:preview,error}=await supabase.functions.invoke('order-communications',{body:{action:'INTERNAL_LOAD_PREVIEW',cargaId:c.id}});
     if(error||!preview?.reviewToken)throw Error(preview?.error||error?.message||'Prévia interna indisponível.');
-    return {pdf:sharedLoadPreviewReport(preview.sections,generatedAt),reviewToken:preview.reviewToken};
+    return {pdf:sharedLoadPreviewReport(preview.sections,generatedAt,billing?'Faturamento':undefined),reviewToken:preview.reviewToken};
    }} busy={busy}
    onSend={async (generatedAt,reviewToken)=>{
     const results=[];
@@ -499,7 +504,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
       onClick={()=>setGeneratedSend(generatedSend==='driver'?'':'driver')}>Ordem ao motorista</button>
      <button type="button" className="secondary" aria-expanded={generatedSend==='internal'}
       disabled={!isCreditMaster||!supabase||!generatedLoad||generatedLoad.status==='CANCELADA'}
-      onClick={()=>setGeneratedSend(generatedSend==='internal'?'':'internal')}>Envio ao Pedro e Juliana</button>
+      onClick={()=>setGeneratedSend(generatedSend==='internal'?'':'internal')}>Faturamento</button>
     </div>
     {generatedSend==='supplier'&&reviewedSupplier(generatedOrder)}
     {generatedSend==='driver'&&generatedLoad&&generatedLoad.status!=='CANCELADA'&&!generatedLoad.finalizadaEm&&

@@ -63,4 +63,4 @@ export function customerQuoteReport(rows, now=new Date()){
  ],{generatedAt:now.toISOString()});
 }
 
-export const sharedLoadPreviewReport=(sections,generatedAt)=>internalLoadPreviewDocument(jsPDF,sections,generatedAt);
+export const sharedLoadPreviewReport=(sections,generatedAt,recipient)=>internalLoadPreviewDocument(jsPDF,sections,generatedAt,recipient);

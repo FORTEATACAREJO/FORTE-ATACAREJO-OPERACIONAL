@@ -234,14 +234,20 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await generated.getByRole('heading',{name:'Pedido gerado · OS-000002',exact:true}).waitFor();
  assert(await generated.getByRole('button',{name:'Ordem ao fornecedor',exact:true}).isEnabled());
  assert(await generated.getByRole('button',{name:'Ordem ao motorista',exact:true}).isEnabled());
- assert(await generated.getByRole('button',{name:'Envio ao Pedro e Juliana',exact:true}).isEnabled());
+ assert(await generated.getByRole('button',{name:'Faturamento',exact:true}).isEnabled());
  await page.evaluate(()=>{
   Object.defineProperty(navigator,'canShare',{configurable:true,value:()=>true});
   Object.defineProperty(navigator,'share',{configurable:true,value:async ({files})=>{window.sharedFile=files[0].name;}});
  });
- await generated.getByRole('button',{name:'Envio ao Pedro e Juliana',exact:true}).click();
- await generated.getByRole('button',{name:'Enviar PDF a Pedro e Juliana',exact:true}).click();
- assert.equal(await page.evaluate(()=>window.sharedFile),'OS-000002-PREVIA-PEDRO-E-JULIANA.pdf');
+ await generated.getByRole('button',{name:'Faturamento',exact:true}).click();
+ const billingLink=generated.getByRole('link',{name:'Abrir WhatsApp do faturamento',exact:true});
+ await billingLink.waitFor();
+ const billingUrl=new URL(await billingLink.getAttribute('href'));
+ assert.equal(billingUrl.origin+billingUrl.pathname,'https://wa.me/5564999862600');
+ assert.equal(billingUrl.searchParams.get('text'),'Olá! Segue a OS-000002 para faturamento.');
+ const billingDownload=page.waitForEvent('download');
+ await generated.getByRole('button',{name:'Baixar PDF',exact:true}).click();
+ assert.equal((await billingDownload).suggestedFilename(),'OS-000002-FATURAMENTO.pdf');
 
  assert.equal(await page.evaluate(()=>window.fixtureState.comunicacoes?.length||0),0);
  await generated.getByRole('button',{name:'Ordem ao motorista',exact:true}).click();

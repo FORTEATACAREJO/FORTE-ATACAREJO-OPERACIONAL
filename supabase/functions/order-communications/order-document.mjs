@@ -73,7 +73,7 @@ export function internalLoadPreviewData({c,order,sales,docs=[],os},fleet={}){
   {title:'Documentos vinculados',rows:docs.length?docs.map(doc=>(doc.categoria||'Documento')+' • '+(doc.filename||'Arquivo sem nome')+' • '+(doc.validationStatus||'Situação pendente')):['Nenhum documento vinculado.']}
  ];
 }
-export function internalLoadPreviewDocument(jsPDF,sections,generatedAt){
+export function internalLoadPreviewDocument(jsPDF,sections,generatedAt,recipient="Pedro e Juliana"){
  const pdf=new jsPDF({format:'a4',unit:'mm'});
  const navy=[20,45,60],muted=[66,83,93],pale=[239,245,246],line=[218,227,230];
  let y=0;
@@ -90,7 +90,7 @@ export function internalLoadPreviewDocument(jsPDF,sections,generatedAt){
   fill(12,5,1.2,16,[174,18,54]);
   print('FORTE ATACAREJO',17,8,{size:8.6,bold:true,color:[223,234,236]});
   print('Prévia interna da carga',17,16,{size:18,bold:true,color:[255,255,255]});
-  print('Pedro e Juliana  •  '+date(generatedAt),17,22,{size:8.6,color:[223,234,236]});
+  print(recipient+'  •  '+date(generatedAt),17,22,{size:8.6,color:[223,234,236]});
   y=32;
  }
  function room(height){if(y+height>280)page();}

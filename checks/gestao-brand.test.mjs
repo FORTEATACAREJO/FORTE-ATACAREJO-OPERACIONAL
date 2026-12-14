@@ -121,7 +121,7 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
   const generated=await waitFor(()=>document.querySelector('[aria-label="Pedido gerado"]'));
   assert.match(generated.querySelector('h3').textContent,/OS-000001/);
   assert.deepEqual([...generated.querySelectorAll('button')].map(button=>button.textContent.trim()),
-   ['Ordem ao fornecedor','Ordem ao motorista','Envio ao Pedro e Juliana']);
+   ['Ordem ao fornecedor','Ordem ao motorista','Faturamento']);
   await (await button('Ordem ao fornecedor')).click();
   await button('Prévia do pedido ao fornecedor');
   await (await button('Ordem ao motorista')).click();
