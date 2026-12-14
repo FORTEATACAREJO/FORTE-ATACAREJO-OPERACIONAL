@@ -13,7 +13,7 @@ test('exclusões de MASTER e filiais são respeitadas sem exclusão de homônimo
 test('fabricantes e atacadistas ficam retidos; artefatos e lojas não são excluídos por nome',()=>{
  for(const name of ['Votorantim Cimentos','CIPLAN','Distribuidora de Cimentos','CSN Cimentos','Cimento LIZ'])assert.equal(classifyCustomer({...base,razao_social:name}).status,'REVISAO_CONCORRENTE');
  assert.equal(classifyCustomer({...base,cnae_principal:'2320-6/00'}).status,'REVISAO_CONCORRENTE');
- assert.equal(classifyCustomer({...base,razao_social:'ARTEFATOS DE CIMENTO EXEMPLO'}).priority,'A');
+ assert.equal(classifyCustomer({...base,razao_social:'FABRICACAO E COMERCIO DE ARTEFATOS DE CIMENTO EXEMPLO'}).priority,'A');
  assert.equal(classifyCustomer(base).priority,'B');
  assert.equal(classifyCustomer({...base,uf:'MG'}).status,'FORA_REGIAO');
  assert.equal(classifyCustomer({...base,ativo:false}).status,'INATIVO');
@@ -33,12 +33,13 @@ test('retoma após falha sem duplicação e rejeita lote de outra empresa',async
 
 test('configuração mantém processamento independente da campanha semanal',()=>{
  assert.equal(config.triagem.tamanhoLote,200);
- assert.equal(config.triagem.maxLotesPorExecucao,10);
+ assert.equal(config.triagem.maxLotesPorExecucao,100);
  assert.equal(config.triagem.concorrencia,1);
  assert.equal(config.triagem.intervaloSegundos,300);
  assert.equal(config.campanha.maxCampanhasPorSemana,1);
  assert.equal(config.campanha.maxContatosPorCnpjPorSemana,1);
  assert.equal(config.campanha.whatsappSomenteAutorizado,true);
+ assert.equal(config.campanha.diaHorarioConfirmados,true);
  assert.equal(config.campanha.envioAutomatico,false);
 });
 

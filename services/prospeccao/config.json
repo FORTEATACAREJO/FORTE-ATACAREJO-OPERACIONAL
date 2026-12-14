@@ -2,7 +2,7 @@
   "version": 1,
   "triagem": {
     "tamanhoLote": 200,
-    "maxLotesPorExecucao": 10,
+    "maxLotesPorExecucao": 100,
     "intervaloSegundos": 300,
     "concorrencia": 1,
     "retomarCheckpoint": true
@@ -14,7 +14,7 @@
     "fusoHorario": "America/Sao_Paulo",
     "diaSugerido": "SEGUNDA",
     "horaSugerida": "09:00",
-    "diaHorarioConfirmados": false,
+    "diaHorarioConfirmados": true,
     "canalPreferencial": "EMAIL",
     "whatsappSomenteAutorizado": true,
     "exclusoesObrigatorias": true,
