@@ -1,3 +1,4 @@
+import {BILLING_WHATSAPP,INTERNAL_OS_CANCELLED} from '../../../supabase/functions/orders-workflow/internal-os-cancellation.mjs';
 import {canEditPurchase} from '../../../supabase/functions/orders-workflow/complements.mjs';
 import {ordersForUnit} from './orders-unit-scope.mjs';
 import {GESTAO_ICON,PURCHASES_TITLE} from './gestao-brand.js';
@@ -57,12 +58,56 @@ function FtOptions({onSelect,extraActions,canConfigure,onRegistry,onUsers}){
  </details>;
 }
 function InternalRecipientsSettings({invoke,onBack}){
- const [config,setConfig]=useState(null),[faturamento,setFaturamento]=useState(''),[fechamento,setFechamento]=useState(''),[busy,setBusy]=useState(true),[status,setStatus]=useState('');
+ const [config,setConfig]=useState(null),[faturamento,setFaturamento]=useState(''),[fechamento,setFechamento]=useState('');
+ const [faturamentoEmail,setFaturamentoEmail]=useState(''),[fechamentoEmail,setFechamentoEmail]=useState('');
+ const [busy,setBusy]=useState(true),[status,setStatus]=useState('');
  const lock=useRef(false);
- const fill=c=>{setConfig(c||{revision:0});setFaturamento(c?.faturamento_whatsapp||'');setFechamento(c?.fechamento_whatsapp||'');};
+ const fill=c=>{
+  setConfig(c||{revision:0});
+  setFaturamento(c?.faturamento_whatsapp||BILLING_WHATSAPP);
+  setFechamento(c?.fechamento_whatsapp||'');
+  setFaturamentoEmail(c?.faturamento_email||'');
+  setFechamentoEmail(c?.fechamento_email||'');
+ };
  useEffect(()=>{let active=true;invoke({action:'INTERNAL_RECIPIENTS_GET'}).then(c=>{if(active)fill(c);}).catch(e=>{if(active)setStatus(e.message);}).finally(()=>{if(active)setBusy(false);});return()=>{active=false;};},[]);
- async function save(e){e.preventDefault();if(lock.current||!config)return;lock.current=true;setBusy(true);setStatus('');try{const c=await invoke({action:'INTERNAL_RECIPIENTS_SAVE',revision:config.revision,faturamento,fechamento});fill(c);setStatus('Destinatários gravados com sucesso.');}catch(e){setStatus(e.message);}finally{lock.current=false;setBusy(false);}}
- return <section className="ft-app"><header className="ft-top"><FtTitle subtitle="Configuração exclusiva MASTER"/></header><Panel title="Destinatários internos"><form onSubmit={save}><label>WhatsApp do faturamento<input type="tel" value={faturamento} onChange={e=>setFaturamento(e.target.value)} required disabled={busy||!config}/></label><label>WhatsApp do fechamento<input type="tel" value={fechamento} onChange={e=>setFechamento(e.target.value)} required disabled={busy||!config}/></label><p className="ft-hint">Confira os números: os próximos dossiês serão enviados aos contatos gravados. Alterar telefone não concede acesso ao sistema. O histórico é preservado.</p><button type="submit" className="ft-primary ft-action ft-action-save" disabled={busy||!config}><FtActionIcon kind="save"/>{busy?'Processando…':'Salvar destinatários'}</button>{status&&<p role="status">{status}</p>}</form><button type="button" className="ft-outline ft-action ft-action-back" onClick={onBack} disabled={busy}><FtActionIcon kind="back"/>Voltar</button></Panel></section>;
+ async function save(e){
+  e.preventDefault();if(lock.current||!config)return;
+  lock.current=true;setBusy(true);setStatus('');
+  try{
+   const c=await invoke({action:'INTERNAL_RECIPIENTS_SAVE',revision:config.revision,faturamento,fechamento,faturamentoEmail,fechamentoEmail});
+   fill(c);setStatus('Destinatários gravados com sucesso.');
+  }catch(error){setStatus(error.message);}finally{lock.current=false;setBusy(false);}
+ }
+ return <section className="ft-app"><header className="ft-top"><FtTitle subtitle="Configuração exclusiva MASTER"/></header><Panel title="Destinatários internos">
+  <form onSubmit={save}>
+   <label>WhatsApp do faturamento<input type="tel" value={faturamento} onChange={e=>setFaturamento(e.target.value)} required disabled={busy||!config}/></label>
+   <label>E-mail do faturamento<input type="email" value={faturamentoEmail} onChange={e=>setFaturamentoEmail(e.target.value)} disabled={busy||!config}/></label>
+   <label>WhatsApp da conferência<input type="tel" value={fechamento} onChange={e=>setFechamento(e.target.value)} disabled={busy||!config}/></label>
+   <label>E-mail da conferência<input type="email" value={fechamentoEmail} onChange={e=>setFechamentoEmail(e.target.value)} disabled={busy||!config}/></label>
+   <p className="ft-hint">Os avisos de OS anulada usam estes contatos internos. Se as equipes usam a mesma caixa, informe o mesmo e-mail nos dois campos.</p>
+   <button type="submit" className="ft-primary ft-action ft-action-save" disabled={busy||!config}><FtActionIcon kind="save"/>{busy?'Processando…':'Salvar destinatários'}</button>
+   {status&&<p role="status">{status}</p>}
+  </form>
+  <button type="button" className="ft-outline ft-action ft-action-back" onClick={onBack} disabled={busy}><FtActionIcon kind="back"/>Voltar</button>
+ </Panel></section>;
+}
+function CancellationNotices({load,jobs,onRetry,busy}){
+ const [working,setWorking]=useState(false),[message,setMessage]=useState('');
+ const labels={QUEUED:'Na fila',BLOCKED:'Pendente de configuração',SENDING:'Enviando',SENT:'Aceito pelo provedor',
+  DELIVERED:'Entregue',READ:'Lido',UNCERTAIN:'Resultado incerto',FAILED:'Falha',CANCELLED:'Dispensado'};
+ const needsRetry=jobs.some(job=>['QUEUED','BLOCKED','FAILED'].includes(job.state));
+ async function retry(){
+  setWorking(true);setMessage('');
+  try{await onRetry(load.cancelamento.id);setMessage('Situação dos avisos atualizada.');}
+  catch(error){setMessage(error.message);}
+  finally{setWorking(false);}
+ }
+ return <div className="ft-subsection">
+  <h4>Avisos internos da anulação</h4>
+  <ul>{jobs.map(job=><li key={job.id}>{job.recipientRole==='FATURAMENTO'?'Faturamento':'Conferência'} · {job.canal==='EMAIL'?'E-mail':'WhatsApp'} · {labels[job.state]||job.state}{job.reason&&' — '+job.reason}</li>)}</ul>
+  {onRetry&&needsRetry&&<button type="button" className="ft-outline" disabled={busy||working} onClick={retry}>Processar avisos pendentes</button>}
+  {message&&<p role="status">{message}</p>}
+ </div>;
 }
 function Panel({title,children,aside,part=false,id,showTitle=true}){return <section id={id||(/^\d\./.test(title)?'ft-campo-'+title.split('.')[0]:undefined)} className={part?'ft-subsection':'ft-card'}>{(showTitle||aside)&&<div className="ft-card-heading">{showTitle&&<h3>{title}</h3>}{aside}</div>}{children}</section>;}
 function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onSearchWhatsapp,onLink,onUnlink,supplier,order,onRefreshConfirmation}){
@@ -239,7 +284,7 @@ function LoadDestination({load,buyerName,clients,disabled,onSave}){
  </div>;
 }
 
-export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onCancelPurchase,onNotifySupplierCancellation,onPurgeTestOrder,onPurgeTestOrders,onPurchaseActions,onBillingActions,onCustomerQuote,onReviewDriver,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onCancelPurchase,onNotifySupplierCancellation,onRetryCancellationNotices,onPurgeTestOrder,onPurgeTestOrders,onPurchaseActions,onBillingActions,onCustomerQuote,onReviewDriver,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>ordersForUnit(data.cargas,unitFilter).filter(x=>x?.id).reverse(),[data.cargas,unitFilter]);
  const [selection,setSelection]=useState(initialCargaId);
  const [actionPanel,setActionPanel]=useState(null);
@@ -349,6 +394,9 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
     {c.cancelamento&&<p>OS anulada · {c.cancelamento.motivo}</p>}{order?.status==='CANCELADO'&&onNotifySupplierCancellation&&<button type="button" disabled={busy} onClick={()=>onNotifySupplierCancellation(order)}>Avisar cancelamento por e-mail</button>}{onCancelPurchase&&order&&order.status!=='CANCELADO'&&c.status!=='CANCELADA'&&<button type="button" className="ft-outline ft-action-cancel" disabled={busy} onClick={()=>onCancelPurchase(order)}>Excluir pedido</button>}
     {onPurgeTestOrder&&<button type="button" className="ft-outline ft-action-delete" disabled={busy} aria-expanded={actionPanel==='excluir'} onClick={()=>setActionPanel(v=>v==='excluir'?null:'excluir')}>Excluir OS de teste</button>}
    </div>
+   {c.cancelamento&&(data.comunicacoes||[]).some(j=>j.kind===INTERNAL_OS_CANCELLED&&j.cargaId===c.id&&j.cancellationId===c.cancelamento.id)&&
+    <CancellationNotices key={c.cancelamento.id} load={c} busy={busy} onRetry={onRetryCancellationNotices}
+     jobs={(data.comunicacoes||[]).filter(j=>j.kind===INTERNAL_OS_CANCELLED&&j.cargaId===c.id&&j.cancellationId===c.cancelamento.id)}/>}
    {actionPanel==='excluir'&&<TestOrderPurge key={c.id} load={c} os={order?.numero||c.numeroOS||'OS não vinculada'} onPurge={onPurgeTestOrder} busy={busy} initiallyOpen/>}
    <p className="ft-hint">Salve as alterações no formulário de edição. O envio exige conferência prévia. Exclusões permanecem sujeitas à validação do servidor.</p>
    {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<section className="ft-subsection" aria-label="Pedido ao fornecedor" key={'supplier-send-'+c.id}><h3>Pedido ao fornecedor</h3>{onPurchaseActions(order)}</section>}

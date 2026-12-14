@@ -272,6 +272,13 @@ Deno.serve(async(req)=>{
     const load=(out.state.cargas||[]).find(c=>c.id===b.cargaId);
     if(doc?.categoria==='COMPROVANTE FRETE'){try{warning=(await distributeReceipt(b.cargaId,doc.id)).warning;}catch(e){warning='Documento validado e vinculado internamente. A distribuição continua pendente: '+e.message;}}
   }
+  if(out.result.notificationId&&typeof EdgeRuntime!=='undefined'){
+   const dispatch=fetch(Deno.env.get('SUPABASE_URL')+'/functions/v1/order-communications',{
+    method:'POST',headers:{Authorization:auth,apikey:Deno.env.get('SUPABASE_ANON_KEY')!,'Content-Type':'application/json'},
+    body:JSON.stringify({action:'DISPATCH',cancellationId:out.result.notificationId}),signal:AbortSignal.timeout(55000)
+   }).catch(()=>{});
+   EdgeRuntime.waitUntil(dispatch);
+  }
   if(!b.deferDispatch&&!out.replayed&&['SUPPLIER_SEND','SALE_CREATE','EXTERNAL_ACCEPT','SALE_EDIT','SALE_ADJUST','LOADING_SAVE','SALE_LINK','LOAD_FINALIZE'].includes(b.action)&&typeof EdgeRuntime!=='undefined'){
     EdgeRuntime.waitUntil(fetch(Deno.env.get('SUPABASE_URL')+'/functions/v1/order-communications',{method:'POST',headers:{Authorization:auth,apikey:Deno.env.get('SUPABASE_ANON_KEY')!,'Content-Type':'application/json'},body:JSON.stringify({action:'DISPATCH'}),signal:AbortSignal.timeout(55000)}).catch(()=>{}));
   }

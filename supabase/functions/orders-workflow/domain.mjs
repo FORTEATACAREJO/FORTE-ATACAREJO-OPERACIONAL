@@ -1,3 +1,4 @@
+import {queueInternalCancellation} from './internal-os-cancellation.mjs';
 import {saveOperationalRules} from './operational-rules.mjs';
 import {assertSupplierTransport} from './capacity.mjs';
 import {purgeTestOrder} from './purge-test-order.mjs';
@@ -312,7 +313,8 @@ export function applyWorkflow(original,b,p,{id,at}){
    Object.assign(job,{state:'CANCELLED',reason:'OPERAÇÃO CANCELADA'});
   }
   const reviews=[revisarTransporte&&'transporte',revisarFiscal&&'documentos fiscais e estoque',revisarContatos&&'destinatários já contatados'].filter(Boolean);
-  result={id:linkedOrder?.id,cargaId:cargo?.id,warning:reviews.length
+  const notificationId=cargo?queueInternalCancellation(s,cargo,linkedOrder):null;
+  result={id:linkedOrder?.id,cargaId:cargo?.id,notificationId,warning:reviews.length
    ?'OS anulada internamente. Confira '+reviews.join(', ')+'.'
    :'OS anulada. O histórico foi preservado.'};
  }else if(b.action==='PALLETS_RELEASE'){

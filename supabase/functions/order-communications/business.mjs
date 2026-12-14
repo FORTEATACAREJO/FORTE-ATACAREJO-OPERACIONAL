@@ -17,3 +17,22 @@ export async function requireDocumentTemplate(config,kind,env,fetcher=fetch){
  if(!r.ok)throw Error('Não foi possível verificar o modelo de PDF na Meta (HTTP '+r.status+').');
  const t=out.data?.find(t=>t.name===name&&t.language==='pt_BR');if(!compatibleDocumentTemplate(t))throw Error('Modelo de PDF '+name+' ainda não está aprovado ou compatível na Meta. O modelo de convite é separado; mantenha as credenciais existentes.');return name;
 }
+
+export async function requireInternalCancellationTemplate(config,env,fetcher=fetch){
+ const name=env('WHATSAPP_TEMPLATE_INTERNAL_OS_CANCELLED')||'forte_os_cancelada_interna';
+ if(!config.token||!config.phone||!config.waba)throw Error('WhatsApp Business ainda não configurado.');
+ const fields='name,status,language,components,parameter_format';
+ const url=`https://graph.facebook.com/${config.version}/${config.waba}/message_templates?name=${encodeURIComponent(name)}&fields=${fields}`;
+ const response=await fetcher(url,{headers:{Authorization:'Bearer '+config.token},signal:AbortSignal.timeout(15000)});
+ if(!response.ok)throw Error('Não foi possível conferir o modelo de aviso de OS cancelada.');
+ const result=await response.json();
+ const template=(result.data||[]).find(item=>item.name===name&&item.status==='APPROVED'&&item.language==='pt_BR');
+ const components=template?.components||[];
+ const body=components.find(component=>component.type==='BODY');
+ const parameters=[...String(body?.text||'').matchAll(/\{\{([^}]+)\}\}/g)].map(match=>match[1]);
+ if(!template||template.parameter_format==='NAMED'||JSON.stringify([...new Set(parameters)].sort())!=='["1","2"]'||
+  components.some(component=>!['BODY','FOOTER'].includes(component.type))){
+  throw Error('Modelo de aviso de OS cancelada ainda não aprovado ou incompatível no WhatsApp Business.');
+ }
+ return name;
+}

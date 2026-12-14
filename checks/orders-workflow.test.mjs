@@ -322,7 +322,9 @@ test('cancelamento interno após carregamento preserva vendas, documentos e envi
  assert.equal(out.state.cargas[0].cancelamento.revisarContatos,true);
  assert.deepEqual(out.state.vendas,state.vendas);
  assert.deepEqual(out.state.documentos,state.documentos);
- assert.deepEqual(out.state.comunicacoes.map(job=>job.state),['SENT','CANCELLED','QUEUED']);
+ assert.deepEqual(out.state.comunicacoes.slice(0,3).map(job=>job.state),['SENT','CANCELLED','QUEUED']);
+ assert.equal(out.state.comunicacoes.slice(3).length,4);
+ assert(out.state.comunicacoes.slice(3).every(job=>job.kind==='INTERNAL_OS_CANCELLED'&&job.audience==='INTERNO'&&job.state==='QUEUED'));
  state.comunicacoes[0].state='SENDING';
  assert.throws(()=>execute(state,action),/envio em andamento/);
 });
