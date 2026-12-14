@@ -397,3 +397,36 @@ test('NF de paletes usa referência, emitente e comprador, sem confundir a nota 
   assert.equal(matchingPalletInvoices(state,load.id,[{...source,metadata:{...source.metadata,...metadata}}]).length,0);
  }
 });
+
+
+test('revisões sucessivas preservam a OS e somente MASTER pode anulá-la',()=>{
+ let state=confirmed();
+ const [order]=state.comprasFornecedor,[load]=state.cargas;
+ const previousDate='2026-10-09T02:00:00Z';
+ Object.assign(load,{ordemRevisadaEm:previousDate,ordemEnviadaEm:previousDate,ordemMotoristaEnviada:true,ordemDocumentoId:'recibo'});
+ state.documentos=[{id:'recibo',cargaId:load.id,categoria:'COMPROVANTE ENVIO MOTORISTA'}];
+ state.comunicacoes=[{id:'envio-anterior',cargaId:load.id,audience:'MOTORISTA',state:'SENT'},{id:'pendente',cargaId:load.id,audience:'MOTORISTA',state:'QUEUED'}];
+ for(let i=0;i<3;i++){
+  state=execute(state,{...supplier,action:'SUPPLIER_EDIT',id:order.id,motivo:'Revisão '+i}).state;
+  assert.equal(state.comprasFornecedor[0].numero,order.numero);
+  assert.equal(state.cargas[0].id,load.id);
+  assert.equal(state.cargas[0].numeroPedidoFornecedor,'123');
+  assert.equal(state.comprasFornecedor[0].revisao,i+1);
+ }
+ assert.equal(state.cargas[0].ordemEnviadaEm,undefined);
+ assert.equal(state.cargas[0].ordemRevisadaEm,null);
+ assert.equal(state.documentos[0].ordemAnterior,true);
+ assert.deepEqual(state.comunicacoes.map(job=>job.state),['SENT','CANCELLED']);
+ const actions=[{action:'SUPPLIER_CANCEL',id:order.id},{action:'LOAD_CANCEL',cargaId:load.id}];
+ for(const action of actions){
+  for(const perfil of ['ADMINISTRADOR','OPERADOR_GERAL','VENDEDOR_INTERNO'])assert.throws(()=>execute(state,{...action,motivo:'Solicitação de teste'},{...p,perfil}),/MASTER/);
+ }
+ state=execute(state,{...actions[0],motivo:'Pedido duplicado'}).state;
+ assert.equal(state.comprasFornecedor[0].status,'CANCELADO');
+ assert.equal(state.cargas[0].status,'CANCELADA');
+ assert.equal(state.cargas[0].cancelamento.motivo,'Pedido duplicado');
+ assert.equal(state.documentos[0].id,'recibo');
+ assert.throws(()=>execute(state,{...supplier,action:'SUPPLIER_EDIT',id:order.id}),/Pedido não localizado/);
+ const next=execute(state,supplier);
+ assert.notEqual(next.result.numero,order.numero);
+});

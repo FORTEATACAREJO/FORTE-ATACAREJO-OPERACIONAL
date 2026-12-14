@@ -78,6 +78,7 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
   window.TextDecoder=TextDecoder;
   window.structuredClone=structuredClone;
   window.confirm=()=>true;
+  window.prompt=()=>'Pedido duplicado no teste';
   window.matchMedia=()=>({matches:false,addEventListener(){},removeEventListener(){}});
   window.open=()=>{throw Error('Compras não deve abrir outra janela');};
   window.eval(bundle.outputFiles.find(file=>file.path.endsWith('.js')).text);
@@ -121,13 +122,18 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
   const generated=await waitFor(()=>document.querySelector('[aria-label="Pedido gerado"]'));
   assert.match(generated.querySelector('h3').textContent,/OS-000001/);
   assert.deepEqual([...generated.querySelectorAll('button')].map(button=>button.textContent.trim()),
-   ['Editar pedido','Ordem ao fornecedor','Ordem ao motorista','Faturamento']);
+   ['Editar pedido','Excluir pedido','Ordem ao fornecedor','Ordem ao motorista','Faturamento']);
   await (await button('Ordem ao fornecedor')).click();
   await button('Prévia do pedido ao fornecedor');
   await (await button('Ordem ao motorista')).click();
   await (await button('Preparar ordem ao motorista')).click();
   await waitFor(()=>document.querySelector('[aria-label="1. Número oficial do pedido do fornecedor"]'));
   assert.equal(window.location.href,location);
+  await (await button('Voltar a Compras')).click();
+  await (await button('Excluir pedido')).click();
+  await waitFor(()=>window.purchaseState?.cargas?.[0].status==='CANCELADA');
+  assert.equal(window.purchaseState.comprasFornecedor[0].status,'CANCELADO');
+  assert.equal(window.purchaseState.comprasFornecedor[0].numero,'OS-000001');
  } finally {
   dom.window.close();
  }
