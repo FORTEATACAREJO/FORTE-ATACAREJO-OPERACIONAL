@@ -36,6 +36,7 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
     import {createRoot} from 'react-dom/client';
     import {useState} from 'react';
     import Purchases from './apps/web/src/PedidosFTApp.jsx';
+    import {OperationContextNav} from './apps/web/src/OperationsNavigation.jsx';
     import {applyWorkflow} from './supabase/functions/orders-workflow/domain.mjs';
     const profile={user_id:'master-test',empresa_id:'test',perfil:'MASTER',nome:'Teste',ativo:true,status_aprovacao:'APROVADO'};
     const initial={
@@ -49,7 +50,8 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
     function App(){
      const [data,setData]=useState(initial);
      return <main><nav aria-label="Forte Gestão">Início · Compras · Cargas</nav><Purchases
-       profile={profile} data={data} initialTab="dossie" onCommit={async body=>{
+       profile={profile} data={data} initialTab="fornecedor"
+       dossierNavigation={<OperationContextNav screen="comprasFornecedor" canAccess={()=>true} onNavigate={()=>{}}/>} onCommit={async body=>{
         const out=applyWorkflow(data,body,profile,{id:crypto.randomUUID(),at:'2026-12-11T20:00:00Z'});
         setData(out.state);window.purchaseState=out.state;return out.result;
        }}/></main>;
@@ -99,7 +101,14 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
    control.dispatchEvent(new window.Event('change',{bubbles:true}));
    await new Promise(resolve=>setTimeout(resolve,5));
   }
+  const purchaseNav=()=>document.querySelector('nav[aria-label="Compras"]');
+  await waitFor(()=>[...document.querySelectorAll('h3')].some(el=>el.textContent==='Novo pedido'));
+  assert.equal(purchaseNav(),null);
+  assert.ok(document.querySelector('select[aria-label="Fornecedor"]'));
+  await (await button('Voltar a Compras')).click();
   await waitFor(()=>document.querySelector('.pedidos-ft-page > .pedidos-ft-standalone .ft-app'));
+  assert.deepEqual([...purchaseNav().querySelectorAll('button')].map(el=>el.textContent),
+   ['Pedidos','Notas de entrada','Reposição de estoque']);
   await (await button('Pedido com Agente Master')).click();
   await select('Fornecedor','ciplan');
   await select('Empresa / CNPJ','go');
@@ -110,7 +119,8 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
   assert.equal(window.purchaseState,undefined);
   await (await button('Continuar para gravar a OS')).click();
   await waitFor(()=>document.querySelector('[aria-label="Custo unitário 1"]')?.value==='27');
-  assert.match(document.querySelector('main').textContent,/Novo pedido ao fornecedor/);
+  assert.ok([...document.querySelectorAll('h3')].some(el=>el.textContent==='Novo pedido'));
+  assert.equal(purchaseNav(),null);
   assert.equal(document.querySelector('a[href*="crm.ciplan.com.br"]'),null);
   assert.equal(window.location.href,location);
   assert.equal(document.querySelector('main > nav').textContent,'Início · Compras · Cargas');

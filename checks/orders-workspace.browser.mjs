@@ -168,7 +168,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await operationTabs.getByRole('button',{name:'Pendentes',exact:true}).click();
  await page.getByRole('button',{name:'Abrir carga OS-000001',exact:true}).waitFor();
  await page.getByRole('button',{name:'Voltar',exact:true}).click();
- await page.getByRole('button',{name:'Novo pedido ao fornecedor',exact:true}).click();
+ await page.getByRole('button',{name:'Novo pedido',exact:true}).click();
  assert.equal(await page.getByRole('combobox',{name:'Fornecedor',exact:true}).count(),1);
  assert.equal(await page.getByRole('combobox',{name:'Fornecedor do pedido',exact:true}).count(),0);
  assert.equal(await page.getByLabel('Pesquisar unidade compradora',{exact:true}).count(),0);
@@ -214,7 +214,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await supplierConfirmation.getByRole('button',{name:'Salvar número do fornecedor'}).click();
  await page.locator('.ft-picker').getByText('0006015647',{exact:true}).waitFor();
  assert.deepEqual(await page.evaluate(()=>[window.fixtureState.cargas[0].numeroPedidoFornecedor,window.fixtureState.comprasFornecedor[0].numeroPedidoFornecedor]),['0006015647','0006015647']);
- await page.getByRole('button',{name:'Novo pedido ao fornecedor',exact:true}).click();
+ await page.getByRole('button',{name:'Novo pedido',exact:true}).click();
  await page.getByRole('combobox',{name:'Fornecedor',exact:true}).selectOption('g');
  await page.getByRole('combobox',{name:'Unidade compradora',exact:true}).selectOption('u');
  assert.equal(await page.getByRole('combobox',{name:'Destino',exact:true}).inputValue(),'');
