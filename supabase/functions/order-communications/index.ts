@@ -215,7 +215,7 @@ Deno.serve(async req=>{
    if(saved.error)throw Error('Não foi possível gravar. Reabra a configuração e confira.');
    return Response.json({config:saved.data},{headers:cors});
   }
-  async function detailedPreview(db:any,state:any,cargaId:string){
+  async function detailedPreview(db:any,state:any,cargaId:string,conference=false){
    const snapshot=internalSnapshot(state,cargaId,'PEDRO');
    const c=snapshot.c, fleet:any={};
    if(c.motoristaId){
@@ -238,14 +238,14 @@ Deno.serve(async req=>{
     }
    }
    const sections=internalLoadPreviewData(snapshot,fleet);
-   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(sections)));
+   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(conference?[sections,snapshot]:sections)));
    const reviewToken=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
    return {sections,reviewToken};
   }
   if(body.action==='INTERNAL_LOAD_PREVIEW'){
    if(p.perfil!=='MASTER')return Response.json({error:'Prévia interna restrita ao MASTER.'},{status:403,headers:cors});
    const db=admin(),row=await rowFor(db,p.empresa_id);
-   const preview=await detailedPreview(db,row.estado,String(body.cargaId||''));
+   const preview=await detailedPreview(db,row.estado,String(body.cargaId||''),body.conference===true);
    return Response.json(preview,{headers:{...cors,'Cache-Control':'no-store'}});
   }
   if(body.action==='INTERNAL_DOSSIER_SEND'){
@@ -256,6 +256,8 @@ Deno.serve(async req=>{
    const config=await readRecipients(),to=role==='PEDRO'?config.fechamento_whatsapp:config.faturamento_whatsapp;
    if(!/^55[1-9][0-9]9[0-9]{8}$/.test(to))throw Error('Destinatário interno inválido.');
    const purchase=body.documentType==='PURCHASE',shared=body.documentType==='LOAD_PREVIEW';
+   const conference=body.documentType==='CONFERENCE';
+   if(conference&&role!=='PEDRO')throw Error('A conferência é destinada ao Pedro.');
    if(purchase)throw Error('O fluxo de compras usa apenas o e-mail corporativo.');
    if(purchase&&role!=='PEDRO')throw Error('A cópia interna do pedido é exclusiva do Pedro.');
    const row=await rowFor(db,p.empresa_id);
@@ -263,9 +265,9 @@ Deno.serve(async req=>{
    if(purchase&&!order)throw Error('Pedido ao fornecedor indisponível.');
    const load=purchase?(row.estado.cargas||[]).find((c:any)=>c.id===order.cargaId||c.compraFornecedorId===order.id):null;
    const snapshot=internalSnapshot(row.estado,String(purchase?load?.id||'':body.cargaId||''),role);
-   const preview=shared?await detailedPreview(db,row.estado,String(body.cargaId||'')):null;
+   const preview=shared||conference?await detailedPreview(db,row.estado,String(body.cargaId||''),conference):null;
    const sections=preview?.sections;
-   if(shared&&(preview?.reviewToken!==body.reviewToken||!Number.isFinite(Date.parse(body.generatedAt))))throw Error('A prévia mudou. Abra e confira novamente.');
+   if((shared||conference)&&(preview?.reviewToken!==body.reviewToken||!Number.isFinite(Date.parse(body.generatedAt))))throw Error('A prévia mudou. Abra e confira novamente.');
    let purchasePDF=null;
    if(purchase){
     const driver=(row.estado.motoristas||[]).find((m:any)=>m.id===load.motoristaId);
