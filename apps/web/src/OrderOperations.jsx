@@ -92,10 +92,10 @@ export function CustomerQuote({sales,reference,initiallyOpen=false}){
  </>;
 }
 
-export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend,busy,autoPreview=false,externalReview=false,blocked='',edit}){
+export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend,busy,autoPreview=false,externalReview=false,blocked='',edit,shareFilename,shareUrl}){
  const [opened,setOpened]=useState(false),[reviewed,setReviewed]=useState(false);
  const [url,setURL]=useState(''),[working,setWorking]=useState(false),[status,setStatus]=useState('');
- const lock=useRef(false), previewAt=useRef(null),reviewToken=useRef(null),started=useRef(false);
+ const lock=useRef(false), previewAt=useRef(null),reviewToken=useRef(null),started=useRef(false),pdfBlob=useRef(null);
  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url);},[url]);
  async function perform(fn){
   if(lock.current)return;
@@ -109,8 +109,27 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
    previewAt.current=new Date().toISOString();
    const result=await makePDF(previewAt.current);
    reviewToken.current=result.reviewToken;
-   setURL(URL.createObjectURL((result.pdf||result).output('blob')));
+   pdfBlob.current=(result.pdf||result).output('blob');
+   setURL(URL.createObjectURL(pdfBlob.current));
   });
+ }
+ async function sharePDF(){
+  const file=new File([pdfBlob.current],shareFilename,{type:'application/pdf'});
+  if(navigator.share&&navigator.canShare?.({files:[file]})){
+   try{
+    await navigator.share({files:[file]});
+    setStatus('PDF compartilhado pelo dispositivo.');
+   }catch(error){
+    if(error.name!=='AbortError')throw Error('Não foi possível compartilhar. Use a opção Baixar PDF.');
+   }
+   return;
+  }
+  downloadPDF();
+  setStatus('PDF baixado. Anexe o arquivo à mensagem para o destinatário.');
+ }
+ function downloadPDF(){
+  const link=document.createElement('a');
+  link.href=url;link.download=shareFilename;link.click();
  }
  useEffect(()=>{
   if(!autoPreview||started.current||busy)return;
@@ -119,11 +138,16 @@ export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend
  },[autoPreview,busy]);
  return <div className="ow-review-send">
   {(!autoPreview||(!url&&status)||/a prévia mudou/i.test(status))&&<button type="button" className="secondary ft-action ft-action-preview ow-large-preview" disabled={busy||working} onClick={preview}><FtActionIcon kind="preview"/>{autoPreview?'Tentar abrir o PDF novamente':previewLabel}</button>}
-  {(!autoPreview||url)&&<button className="ft-action ft-action-send ow-large-send" type="button" disabled={!url||busy||working||!!blocked||(externalReview&&!reviewed)} onClick={()=>perform(async()=>{if(!externalReview)await onConfirm?.();setStatus(await onSend(previewAt.current,reviewToken.current));})}><FtActionIcon kind="send"/>{sendLabel}</button>}
+  {shareUrl&&url&&!busy&&!working&&!blocked&&<div className="ow-actions">
+   <a className="ft-action ft-action-send" href={shareUrl} target="_blank" rel="noopener noreferrer">{sendLabel}</a>
+   <p className="ow-hint">Baixe o PDF e anexe-o à conversa com o faturamento.</p>
+  </div>}
+  {!shareUrl&&(!autoPreview||url)&&<button className="ft-action ft-action-send ow-large-send" type="button" disabled={!url||busy||working||!!blocked||(externalReview&&!reviewed)} onClick={()=>perform(async()=>{if(shareFilename){await sharePDF();return;}if(!externalReview)await onConfirm?.();setStatus(await onSend(previewAt.current,reviewToken.current));})}><FtActionIcon kind="send"/>{sendLabel}</button>}
   {autoPreview&&!url&&working&&<p role="status">Preparando PDF…</p>}
   {url&&<div className="ow-preview" role="region" aria-label={previewLabel}>
    {!externalReview&&<object className="ow-pdf-embed" title={previewLabel} data={url} type="application/pdf" width="100%" height="480"><p>Abra o PDF para conferir o documento.</p></object>}
    {externalReview?<a href={url} target="_blank" rel="noopener noreferrer" onClick={()=>setOpened(true)}>Abrir prévia em outra aba</a>:<a href={url} target="_blank" rel="noopener noreferrer">Abrir a prévia do PDF em tela cheia</a>}
+   {shareFilename&&<button type="button" className="secondary" disabled={busy||working||!!blocked} onClick={downloadPDF}>Baixar PDF</button>}
    {externalReview&&<button type="button" disabled={!opened||busy||working||reviewed} onClick={()=>perform(async()=>{await onConfirm?.();setReviewed(true);})}>{reviewed?'Conferência salva':'Salvar conferência'}</button>}
   </div>}
   {edit}

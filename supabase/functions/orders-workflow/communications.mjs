@@ -6,6 +6,12 @@ export function supplierConfirmationChannel(supplier){
  return ['EMAIL','WHATSAPP'].includes(configured)?configured:'';
 }
 export function purchaseSnapshot(o){return JSON.stringify({id:o.id,numero:o.numero,protocolo:o.protocolo||'',modalidadeCompra:o.modalidadeCompra,motoristaSnapshot:o.motoristaSnapshot,fornecedorSnapshot:o.fornecedorSnapshot,liberacaoPalletsFornecedor:o.liberacaoPalletsFornecedor,fornecedorId:o.fornecedorId,unidadeId:o.unidadeId,cnpjComprador:o.cnpjComprador,codigoFornecedor:o.codigoFornecedor,motoristaId:o.motoristaId,placas:o.placas,itens:o.itens,origem:o.origem,destino:o.destino,pagamento:o.pagamento,modalidadeFrete:o.modalidadeFrete,regraPallets:o.regraPallets,palletQuantidade:o.palletQuantidade});}
+export function supplierOrderWithoutDriver(order){
+ const copy=structuredClone(order);
+ for(const field of ['motoristaId','motorista','motoristaSnapshot','veiculoId','vinculoFrotaId','transportadoraNome','placa','protocolo','protocoloMotoristaId','protocoloHistorico','confirmacaoCapacidade'])delete copy[field];
+ copy.placas=[];
+ return copy;
+}
 export function itemsText(rows){return rows.map(v=>`${v.qtd} ${v.unidadeMedida||'sacos'} de ${v.produto}`).join('; ');}
 export const CUSTOMER_AUTOMATIC_MESSAGES_ENABLED=false;
 export function queueCustomer(s,rows,kind,event,at,previous){
@@ -47,4 +53,27 @@ export function deliveryReply(s,{id,from,contextId,payload,at}){
  if(matches.length!==1)return false;const j=matches[0];if(j.reply)return false;
  j.reply={providerId:id,from:phone(from),answer:payload.endsWith(':SIM')?'SIM':'NÃO',receivedAt:at,items:structuredClone(j.items),reference:j.reference,cargaId:j.cargaId};
  s.auditoria=[...(s.auditoria||[]),{id,acao:'CONFIRMAÇÃO DE ENTREGA WHATSAPP',dataHora:at,detalhe:j.id+' — '+j.reply.answer,usuario:'CLIENTE'}];return true;
+}
+
+export function supplierNumberInReturn(text,os){
+ if(/cancelad|cancelamento|n[aã]o\s+(?:[ée]|foi|confirm)/i.test(text))return '';
+ const refs=[...new Set([...text.matchAll(/\bOS[-\s]?(\d{3,12})\b/gi)].map(x=>'OS-'+x[1].padStart(6,'0')))];
+ const numbers=[...new Set([...text.matchAll(/\b(?:ordem\s+SAP|pedido(?:\s+(?:de\s+venda|oficial))?)\s*(?:n[ºo.°]+\s*)?[:#-]?\s*(\d[A-Za-z0-9/-]{3,39})\b/gi)].map(x=>x[1]))];
+ return refs.length===1&&refs[0]===os&&numbers.length===1?numbers[0]:'';
+}
+
+// WhatsApp Business intake is already scoped to the company by the inbox store.
+export function supplierWhatsappCandidates(state,inbox,order){
+ const supplier=(state.fornecedores||[]).find(f=>f.id===order.fornecedorId);
+ const sender=phone(supplier?.whatsapp||supplier?.telefone);
+ const created=Date.parse(order.criadaEm);
+ if(!sender||!Number.isFinite(created))return [];
+ const threads=new Set((inbox.whatsappInboxThreads||[]).filter(t=>phone(t.phone)===sender).map(t=>t.id));
+ const candidates=[];
+ for(const m of inbox.whatsappInboxMessages||[]){
+  if(m.direction!=='IN'||!threads.has(m.threadId)||!(Date.parse(m.at)>=created))continue;
+  const text=String(m.text||''),numero=supplierNumberInReturn(text,order.numero);
+  if(numero)candidates.push({messageId:m.id,numero,receivedAt:m.at,excerpt:text.slice(0,700)});
+ }
+ return candidates.sort((a,b)=>Date.parse(b.receivedAt)-Date.parse(a.receivedAt)).slice(0,20);
 }

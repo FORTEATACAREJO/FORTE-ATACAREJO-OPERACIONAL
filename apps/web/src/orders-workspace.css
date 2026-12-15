@@ -73,3 +73,14 @@ button.ow-operational-save:focus-visible,button.ow-operational-cancel:focus-visi
   .ow .ow-tabs { grid-template-columns:minmax(0,1fr); gap:8px; margin:12px 0; }
   .ow .ow-tabs > button, .ow .ow-tabs > a { grid-column:auto; width:100%; }
 }
+
+.ow-purchase-toolbar > button {
+  min-height: 44px;
+}
+
+@media (max-width: 600px) {
+  .ow-purchase-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

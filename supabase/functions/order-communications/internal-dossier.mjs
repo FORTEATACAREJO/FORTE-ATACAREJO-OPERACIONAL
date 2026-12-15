@@ -38,13 +38,20 @@ export async function buildInternalDocument(snapshot,role,jsPDF,PDFDocument,read
   line('Compra: '+fmt(cost)+' • Vendas: '+fmt(revenue)+' • Frete descontado: '+fmt(freight));line('Resultado comercial após frete: '+fmt(cost==null||revenue==null||freight==null?null:revenue-cost-freight));
  }
  line('Índice dos anexos originais',true);for(const d of docs)line(d.categoria+' • '+d.filename+' • '+(d.validationStatus||'Pendente'));
- line('XMLs originais incorporados como anexos digitais do PDF. Uso interno; não enviar a terceiros.');
+ line('XML e WebP acompanham o PDF como anexos digitais. Uso interno; não enviar a terceiros.');
  const pdf=await PDFDocument.load(cover.output('arraybuffer'));let size=0;
  for(const d of docs){
   const filename=String(d.filename||'').replace(/[^a-zA-Z0-9._-]/g,'_');
   const bytes=await read(d);size+=bytes.byteLength;if(size>45*1024*1024)throw Error('Pacote excede o limite interno.');
   if(/\.pdf$/i.test(filename)){const original=await PDFDocument.load(bytes);for(const p of await pdf.copyPages(original,original.getPageIndices()))pdf.addPage(p);}
-  else if(/\.xml$/i.test(filename))await pdf.attach(bytes,filename,{mimeType:'application/xml'});
+  else if(/\.(png|jpe?g)$/i.test(filename)){
+   const image=/\.png$/i.test(filename)?await pdf.embedPng(bytes):await pdf.embedJpg(bytes);
+   const page=pdf.addPage();
+   const {width,height}=page.getSize();
+   const fitted=image.scaleToFit(width-48,height-72);
+   page.drawImage(image,{x:(width-fitted.width)/2,y:(height-fitted.height)/2,width:fitted.width,height:fitted.height});
+  }else if(/\.xml$/i.test(filename))await pdf.attach(bytes,filename,{mimeType:'application/xml'});
+  else if(/\.webp$/i.test(filename))await pdf.attach(bytes,filename,{mimeType:'image/webp'});
   else throw Error('Formato não suportado no pacote: '+filename);
  }
  const result=await pdf.save();if(result.byteLength>45*1024*1024)throw Error('Pacote excede o limite interno.');return result;

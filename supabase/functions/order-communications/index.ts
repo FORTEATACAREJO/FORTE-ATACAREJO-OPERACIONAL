@@ -1,9 +1,10 @@
+import {INTERNAL_OS_CANCELLED,internalCancellationTarget,notificationEmail} from '../orders-workflow/internal-os-cancellation.mjs';
 import {PDFDocument} from 'npm:pdf-lib@1.17.1';
 import {internalSnapshot,buildInternalDocument} from './internal-dossier.mjs';
 import {captureInbox,inboxRowFor,persistInbox} from './inbox-store.mjs';
 import {inboxAction} from './inbox-actions.mjs';
 import {internalLoadPreviewData,internalLoadPreviewDocument,internalPurchaseSnapshot,purchaseDocument} from './order-document.mjs';
-import {readBusiness,requireDocumentTemplate} from './business.mjs';
+import {readBusiness,requireDocumentTemplate,requireInternalCancellationTemplate} from './business.mjs';
 import {driverDispatchCheck,driverOrderSnapshot,recordDriverDispatch} from '../orders-workflow/driver-dispatch.mjs';
 import {supplierDispatchCapacity,supplierDispatchVehicle} from '../orders-workflow/capacity.mjs';
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.57.4';
@@ -62,6 +63,13 @@ async function supplierMailSession(db:any){
  if(!config?.empresa_id||!secrets?.worker_token)throw Error('Integração corporativa indisponível.');
  return {company:config.empresa_id,secret:secrets.worker_token};
 }
+const internalRecipientsColumns='revision,faturamento_whatsapp,fechamento_whatsapp,faturamento_email,fechamento_email,changed_at';
+async function readInternalRecipients(db:any,company:string){
+ const result=await db.from('ft_internal_recipients_history').select(internalRecipientsColumns)
+  .eq('empresa_id',company).order('revision',{ascending:false}).limit(1).maybeSingle();
+ if(result.error)throw Error('Configuração interna indisponível.');
+ return result.data;
+}
 async function sendJob(j:any,business?:any,template?:string){
  if(j.audience==='FORNECEDOR'&&j.canal!=='EMAIL')throw Error('Pedidos ao fornecedor são enviados apenas por e-mail.');
  if(j.canal==='EMAIL'&&j.audience==='FORNECEDOR'){
@@ -77,6 +85,20 @@ async function sendJob(j:any,business?:any,template?:string){
   if(stored.error)throw Error('Falha ao arquivar PDF antes do envio.');
   const confirmationUrl=j.supplierPurpose==='CANCELAMENTO'?'':'https://forte-vendas.onrender.com/confirmar-pedido.html#t='+await makeConfirmationToken(j,session.secret);
   return await sendSupplierEmailHostinger(await supplierMailboxToken(db),{...j,confirmationUrl},bytes);
+ }
+ if(j.canal==='EMAIL'&&j.kind===INTERNAL_OS_CANCELLED){
+  const key=env('RESEND_API_KEY'),from=env('INTERNAL_OS_EMAIL_FROM')||env('ORDERS_EMAIL_FROM');
+  let response;
+  try{
+   response=await fetch('https://api.resend.com/emails',{method:'POST',
+    headers:{Authorization:'Bearer '+key,'Content-Type':'application/json','Idempotency-Key':j.id},
+    body:JSON.stringify({from,to:[j.to],subject:j.subject,text:j.message}),signal:AbortSignal.timeout(15000)});
+  }catch{throw Object.assign(Error('Resultado do aviso por e-mail não confirmado.'),{uncertain:true});}
+  if(!response.ok)throw Object.assign(Error('Provedor recusou o aviso por e-mail (HTTP '+response.status+').'),{uncertain:response.status>=500||response.status===408||response.status===409});
+  let id;
+  try{({id}=await response.json());}catch{throw Object.assign(Error('Resultado do aviso por e-mail não confirmado.'),{uncertain:true});}
+  if(!id)throw Object.assign(Error('Resultado do aviso por e-mail não confirmado.'),{uncertain:true});
+  return id;
  }
  if(j.canal==='EMAIL'){
   const key=env('RESEND_API_KEY'),from=env('ORDERS_EMAIL_FROM');if(!key||!from)throw new Error('E-MAIL DE ENVIO NÃO CONFIGURADO');
@@ -172,20 +194,28 @@ Deno.serve(async req=>{
   if(body.action==='CHANNEL_STATUS')return Response.json(await channelStatus(body.scope==='SUPPLIER'),{headers:cors});
   if(['INTERNAL_RECIPIENTS_GET','INTERNAL_RECIPIENTS_SAVE'].includes(body.action)){
    if(p.perfil!=='MASTER')return Response.json({error:'Configuração exclusiva do MASTER.'},{status:403,headers:cors});
-   const db=admin(),latest=await db.from('ft_internal_recipients_history').select('revision,faturamento_whatsapp,fechamento_whatsapp,changed_at').eq('empresa_id',p.empresa_id).order('revision',{ascending:false}).limit(1).maybeSingle();
-   if(latest.error)throw Error('Configuração interna indisponível.');
-   const current=latest.data;
+   const db=admin(),current=await readInternalRecipients(db,p.empresa_id);
    if(body.action==='INTERNAL_RECIPIENTS_GET')return Response.json({config:current},{headers:cors});
-   const normalize=(v:any)=>{let n=String(v||'').replace(/\D/g,'');if(n.length===11)n='55'+n;if(!/^55[1-9][0-9]9[0-9]{8}$/.test(n))throw Error('Informe celular brasileiro válido com DDD.');return n;};
+   const normalize=(v:any)=>{if(!String(v??'').trim())return null;let n=String(v).replace(/\D/g,'');if(n.length===11)n='55'+n;if(!/^55[1-9][0-9]9[0-9]{8}$/.test(n))throw Error('Informe celular brasileiro válido com DDD.');return n;};
    const faturamento=normalize(body.faturamento),fechamento=normalize(body.fechamento);
-   if(faturamento===fechamento)throw Error('Informe destinatários distintos.');
+   if(faturamento&&faturamento===fechamento)throw Error('Informe números de WhatsApp distintos.');
+   const emails={faturamento_email:current?.faturamento_email||null,fechamento_email:current?.fechamento_email||null};
+   for(const [field,input] of [['faturamento_email',body.faturamentoEmail],['fechamento_email',body.fechamentoEmail]]){
+    if(input===undefined)continue;
+    const value=String(input??'').trim(),email=notificationEmail(value);
+    if(value&&!email)throw Error('Informe um e-mail interno válido.');
+    emails[field]=email||null;
+   }
    if(body.revision!==(current?.revision||0))throw Error('Configuração alterada. Reabra e confira os números.');
-   if(current?.faturamento_whatsapp===faturamento&&current?.fechamento_whatsapp===fechamento)return Response.json({config:current},{headers:cors});
-   const saved=await db.from('ft_internal_recipients_history').insert({empresa_id:p.empresa_id,revision:(current?.revision||0)+1,faturamento_whatsapp:faturamento,fechamento_whatsapp:fechamento,changed_by:user.id,origin:'MASTER'}).select('revision,faturamento_whatsapp,fechamento_whatsapp,changed_at').single();
+   if(current?.faturamento_whatsapp===faturamento&&current?.fechamento_whatsapp===fechamento&&
+    (current?.faturamento_email||null)===emails.faturamento_email&&(current?.fechamento_email||null)===emails.fechamento_email)
+    return Response.json({config:current},{headers:cors});
+   const saved=await db.from('ft_internal_recipients_history').insert({empresa_id:p.empresa_id,revision:(current?.revision||0)+1,
+    faturamento_whatsapp:faturamento,fechamento_whatsapp:fechamento,...emails,changed_by:user.id,origin:'MASTER'}).select(internalRecipientsColumns).single();
    if(saved.error)throw Error('Não foi possível gravar. Reabra a configuração e confira.');
    return Response.json({config:saved.data},{headers:cors});
   }
-  async function detailedPreview(db:any,state:any,cargaId:string){
+  async function detailedPreview(db:any,state:any,cargaId:string,conference=false){
    const snapshot=internalSnapshot(state,cargaId,'PEDRO');
    const c=snapshot.c, fleet:any={};
    if(c.motoristaId){
@@ -208,14 +238,14 @@ Deno.serve(async req=>{
     }
    }
    const sections=internalLoadPreviewData(snapshot,fleet);
-   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(sections)));
+   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(conference?[sections,snapshot]:sections)));
    const reviewToken=Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('');
    return {sections,reviewToken};
   }
   if(body.action==='INTERNAL_LOAD_PREVIEW'){
    if(p.perfil!=='MASTER')return Response.json({error:'Prévia interna restrita ao MASTER.'},{status:403,headers:cors});
    const db=admin(),row=await rowFor(db,p.empresa_id);
-   const preview=await detailedPreview(db,row.estado,String(body.cargaId||''));
+   const preview=await detailedPreview(db,row.estado,String(body.cargaId||''),body.conference===true);
    return Response.json(preview,{headers:{...cors,'Cache-Control':'no-store'}});
   }
   if(body.action==='INTERNAL_DOSSIER_SEND'){
@@ -226,6 +256,8 @@ Deno.serve(async req=>{
    const config=await readRecipients(),to=role==='PEDRO'?config.fechamento_whatsapp:config.faturamento_whatsapp;
    if(!/^55[1-9][0-9]9[0-9]{8}$/.test(to))throw Error('Destinatário interno inválido.');
    const purchase=body.documentType==='PURCHASE',shared=body.documentType==='LOAD_PREVIEW';
+   const conference=body.documentType==='CONFERENCE';
+   if(conference&&role!=='PEDRO')throw Error('A conferência é destinada ao Pedro.');
    if(purchase)throw Error('O fluxo de compras usa apenas o e-mail corporativo.');
    if(purchase&&role!=='PEDRO')throw Error('A cópia interna do pedido é exclusiva do Pedro.');
    const row=await rowFor(db,p.empresa_id);
@@ -233,9 +265,9 @@ Deno.serve(async req=>{
    if(purchase&&!order)throw Error('Pedido ao fornecedor indisponível.');
    const load=purchase?(row.estado.cargas||[]).find((c:any)=>c.id===order.cargaId||c.compraFornecedorId===order.id):null;
    const snapshot=internalSnapshot(row.estado,String(purchase?load?.id||'':body.cargaId||''),role);
-   const preview=shared?await detailedPreview(db,row.estado,String(body.cargaId||'')):null;
+   const preview=shared||conference?await detailedPreview(db,row.estado,String(body.cargaId||''),conference):null;
    const sections=preview?.sections;
-   if(shared&&(preview?.reviewToken!==body.reviewToken||!Number.isFinite(Date.parse(body.generatedAt))))throw Error('A prévia mudou. Abra e confira novamente.');
+   if((shared||conference)&&(preview?.reviewToken!==body.reviewToken||!Number.isFinite(Date.parse(body.generatedAt))))throw Error('A prévia mudou. Abra e confira novamente.');
    let purchasePDF=null;
    if(purchase){
     const driver=(row.estado.motoristas||[]).find((m:any)=>m.id===load.motoristaId);
@@ -299,16 +331,52 @@ Deno.serve(async req=>{
   }
 
   if(String(body.action||'').startsWith('INBOX_'))return Response.json(await inboxAction({body,db:admin(),profile:p,user,env,rowFor:inboxRowFor,persist:persistInbox,readBusiness}),{headers:cors});if(body.action!=='DISPATCH')throw new Error('Ação inválida.');
-  const db=admin();let sent=0,blocked=0;const outcomes=[];let business;const getBusiness=async()=>business??=(await readBusiness(db,env));const initial=await rowFor(db,p.empresa_id);const ids=(initial.estado.comunicacoes||[]).filter((j:any)=>j.audience!=='INTERNO'&&(!body.jobId||j.id===body.jobId)&&(j.state==='QUEUED'||j.state==='BLOCKED'||!!body.jobId&&j.state==='FAILED')).slice(0,10).map((j:any)=>j.id);
-  if(body.jobId&&!ids.length){const known=(initial.estado.comunicacoes||[]).find(j=>j.id===body.jobId);if(!known)throw Error('Envio não localizado nesta empresa.');outcomes.push({id:known.id,state:known.state,reason:known.reason||(['SENDING','UNCERTAIN'].includes(known.state)?'Resultado em processamento ou incerto. Confira antes de reenviar.':''),providerId:known.providerId});}
-  for(const id of ids){const row=await rowFor(db,p.empresa_id),j=row.estado.comunicacoes.find((j:any)=>j.id===id);if(!j||!['QUEUED','BLOCKED',...(body.jobId?['FAILED']:[])].includes(j.state))continue;const customer=row.estado.clientes?.find((c:any)=>c.id===j.clienteId);if(j.audience==='CLIENTE'&&!CUSTOMER_AUTOMATIC_MESSAGES_ENABLED){j.state='CANCELLED';j.reason='ENVIOS AUTOMÁTICOS AO CLIENTE DESATIVADOS — USO INTERNO';j.cancelledAt=new Date().toISOString();await persist(db,p.empresa_id,row);outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}if(j.audience==='CLIENTE'&&customer?.whatsappAutorizado!==true){j.state='BLOCKED';j.reason='AUTORIZAÇÃO DO CLIENTE PENDENTE';await persist(db,p.empresa_id,row);blocked++;continue;}
+  const db=admin();let sent=0,blocked=0;const outcomes=[];let business;const getBusiness=async()=>business??=(await readBusiness(db,env));const initial=await rowFor(db,p.empresa_id);const retryFailed=Boolean(body.jobId||body.cancellationId&&body.retryRejected===true&&p.perfil==='MASTER');const ids=(initial.estado.comunicacoes||[]).filter((j:any)=>{
+   const internal=j.audience==='INTERNO';
+   if(internal&&(j.kind!==INTERNAL_OS_CANCELLED||p.perfil!=='MASTER'))return false;
+   if(body.cancellationId&&(!internal||j.cancellationId!==body.cancellationId))return false;
+   return (!body.jobId||j.id===body.jobId)&&(j.state==='QUEUED'||j.state==='BLOCKED'||retryFailed&&j.state==='FAILED');
+  }).slice(0,10).map((j:any)=>j.id);
+  if(body.jobId&&!ids.length){const known=(initial.estado.comunicacoes||[]).find(j=>j.id===body.jobId);if(!known||known.kind===INTERNAL_OS_CANCELLED&&p.perfil!=='MASTER')throw Error('Envio não localizado nesta empresa.');outcomes.push({id:known.id,state:known.state,reason:known.reason||(['SENDING','UNCERTAIN'].includes(known.state)?'Resultado em processamento ou incerto. Confira antes de reenviar.':''),providerId:known.providerId});}
+  for(const id of ids){const row=await rowFor(db,p.empresa_id),j=row.estado.comunicacoes.find((j:any)=>j.id===id);if(!j||!['QUEUED','BLOCKED',...(retryFailed?['FAILED']:[])].includes(j.state))continue;const customer=row.estado.clientes?.find((c:any)=>c.id===j.clienteId);if(j.audience==='CLIENTE'&&!CUSTOMER_AUTOMATIC_MESSAGES_ENABLED){j.state='CANCELLED';j.reason='ENVIOS AUTOMÁTICOS AO CLIENTE DESATIVADOS — USO INTERNO';j.cancelledAt=new Date().toISOString();await persist(db,p.empresa_id,row);outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}if(j.audience==='CLIENTE'&&customer?.whatsappAutorizado!==true){j.state='BLOCKED';j.reason='AUTORIZAÇÃO DO CLIENTE PENDENTE';await persist(db,p.empresa_id,row);blocked++;continue;}
    if(j.audience==='FORNECEDOR'&&j.canal!=='EMAIL'){Object.assign(j,{state:'CANCELLED',reason:'Canal substituído pelo e-mail corporativo.'});await persist(db,p.empresa_id,row);continue;}
    if(j.audience==='FORNECEDOR'&&j.supplierPurpose!=='CANCELAMENTO'){try{supplierDispatchCapacity(row.estado,j,await supplierDispatchVehicle(db,p.empresa_id,row.estado,j));}catch(e){j.state='BLOCKED';j.reason='CAPACIDADE: '+e.message;await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}}
    let driverPDF;
    if(j.audience==='MOTORISTA'){try{const c=driverDispatchCheck(row.estado,j);await verifyDriverVehicleLink(db,p.empresa_id,c);driverPDF=await driverPDFDetails(db,p.empresa_id,row.estado,c);}catch(e){j.state='BLOCKED';j.reason=e.message;await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}}
-   const permittedTenant=j.canal==='EMAIL'&&j.audience==='FORNECEDOR'?p.empresa_id===gmailTenant.data?.empresa_id:(p.empresa_id===env('WHATSAPP_TENANT_ID')||p.empresa_id===gmailTenant.data?.empresa_id);const configured=permittedTenant&&(j.canal==='EMAIL'?j.audience==='FORNECEDOR'?Boolean(await supplierMailboxToken(db)):env('RESEND_API_KEY')&&env('ORDERS_EMAIL_FROM'):(await getBusiness()).token&&(await getBusiness()).phone);if(!configured){j.state='BLOCKED';j.reason='INTEGRAÇÃO NÃO CONFIGURADA';await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}
-   let template;if(j.canal==='WHATSAPP'&&['FORNECEDOR','MOTORISTA'].includes(j.audience)){try{template=await requireDocumentTemplate(await getBusiness(),j.kind,env);}catch(e){j.state='BLOCKED';j.reason=e.message;await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}}
-   j.state='SENDING';j.attemptAt=new Date().toISOString();await persist(db,p.empresa_id,row);let providerId='',failure='',uncertain=false;try{providerId=await sendJob(driverPDF?{...j,order:driverPDF.order,driverFreightPayment:driverPDF.freightPayment}:j,business,template);}catch(e){failure=e.message;uncertain=e.uncertain===true||j.canal==='EMAIL';}
+   let configured=false;
+   try{
+    if(j.kind===INTERNAL_OS_CANCELLED&&j.audience==='INTERNO'){
+     const destination=internalCancellationTarget(row.estado,j,await readInternalRecipients(db,p.empresa_id)||{});
+     if(destination.state){
+      Object.assign(j,destination);await persist(db,p.empresa_id,row);
+      if(j.state==='BLOCKED')blocked++;
+      outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;
+     }
+     Object.assign(j,destination);
+     configured=j.canal==='EMAIL'?Boolean(env('RESEND_API_KEY')&&(env('INTERNAL_OS_EMAIL_FROM')||env('ORDERS_EMAIL_FROM'))):
+      Boolean((await getBusiness()).token&&(await getBusiness()).phone);
+    }else{
+     const permittedTenant=j.canal==='EMAIL'&&j.audience==='FORNECEDOR'?p.empresa_id===gmailTenant.data?.empresa_id:
+      (p.empresa_id===env('WHATSAPP_TENANT_ID')||p.empresa_id===gmailTenant.data?.empresa_id);
+     configured=Boolean(permittedTenant&&(j.canal==='EMAIL'?j.audience==='FORNECEDOR'?await supplierMailboxToken(db):env('RESEND_API_KEY')&&env('ORDERS_EMAIL_FROM'):
+      (await getBusiness()).token&&(await getBusiness()).phone));
+    }
+   }catch(error){
+    j.state='BLOCKED';j.reason=error.message||'Integração indisponível.';await persist(db,p.empresa_id,row);
+    blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;
+   }
+   if(!configured){j.state='BLOCKED';j.reason='INTEGRAÇÃO NÃO CONFIGURADA';await persist(db,p.empresa_id,row);blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;}
+   let template;
+   if(j.canal==='WHATSAPP'){
+    try{
+     if(j.kind===INTERNAL_OS_CANCELLED&&j.audience==='INTERNO')template=await requireInternalCancellationTemplate(await getBusiness(),env);
+     else if(['FORNECEDOR','MOTORISTA'].includes(j.audience))template=await requireDocumentTemplate(await getBusiness(),j.kind,env);
+    }catch(e){
+     j.state='BLOCKED';j.reason=e.message;await persist(db,p.empresa_id,row);
+     blocked++;outcomes.push({id:j.id,state:j.state,reason:j.reason});continue;
+    }
+   }
+   j.state='SENDING';j.attemptAt=new Date().toISOString();await persist(db,p.empresa_id,row);let providerId='',failure='',uncertain=false;try{providerId=await sendJob(driverPDF?{...j,order:driverPDF.order,driverFreightPayment:driverPDF.freightPayment}:j,business,template);}catch(e){failure=e.message;uncertain=e.uncertain===true||j.canal==='EMAIL'&&j.kind!==INTERNAL_OS_CANCELLED;}
    // Claim before contacting the provider; a timeout or interrupted invocation is never retried automatically.
    for(let attempt=0;attempt<3;attempt++){const latest=await rowFor(db,p.empresa_id),current=latest.estado.comunicacoes.find((x:any)=>x.id===id);if(!current||current.state!=='SENDING')break;current.state=providerId?'SENT':uncertain?'UNCERTAIN':'FAILED';current.providerId=providerId;current.reason=failure;current.sentAt=providerId?new Date().toISOString():null;if(providerId&&current.audience==='FORNECEDOR'){current.pdfPath=p.empresa_id+'/email-fornecedor/enviados/'+encodeURIComponent(current.id)+'.pdf';const o=latest.estado.comprasFornecedor.find((x:any)=>x.id===current.compraFornecedorId);if(o){if(!o.numeroPedidoFornecedor&&o.status!=='CANCELADO')o.status='AGUARDANDO RETORNO DO FORNECEDOR';o.envioAceitoEm=current.sentAt;}}
     if(providerId&&current.audience==='MOTORISTA'){try{recordDriverDispatch(latest.estado,current,current.sentAt);}catch{current.reason='Meta aceitou o envio, mas a carga mudou. Confira o histórico antes de continuar.';}}
