@@ -3,15 +3,15 @@ const assert=require('node:assert/strict');
 const {build}=require('esbuild');
 const {JSDOM}=require('jsdom');
 
-const harness=build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import Home from './apps/web/src/HomeCompactV47.jsx';import{workspaceNavigation}from'./apps/web/src/workspace-navigation.mjs';const can=(screen,action)=>window.role==='full'||(window.role==='reader'&&action!=='editar');createRoot(document.getElementById('root')).render(<Home navigation={workspaceNavigation(()=>window.role!=='none',can)} canSell={window.role==='full'} canBuy={window.role==='full'} canAccess={can} data={{vendas:[{status:'PENDENTE'},{status:'CONCLUÍDA'},{status:'CANCELADA'}],cargas:[]}} onNavigate={id=>window.events.push(id)} onSale={()=>window.events.push('nova-venda')} onPurchase={()=>window.events.push('nova-compra')} onBudget={()=>window.events.push('orcamento')} onLoad={()=>window.events.push('planejamento')}/>);`,resolveDir:process.cwd(),loader:'jsx'},bundle:true,write:false,jsx:'automatic',format:'iife',outfile:'home-harness.js'});
+const harness=build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import Home from './apps/web/src/HomeCompactV47.jsx';import{workspaceNavigation}from'./apps/web/src/workspace-navigation.mjs';const can=(screen,action)=>window.role==='full'||(window.role==='reader'&&action!=='editar');createRoot(document.getElementById('root')).render(<Home navigation={workspaceNavigation(()=>window.role!=='none',can)} canSell={window.role==='full'} canBuy={window.role==='full'} canAccess={can} data={{vendas:[{status:'PENDENTE'},{status:'CONCLUÍDA'},{status:'CANCELADA'}],cargas:[]}} onNavigate={id=>window.events.push(id)} onSale={()=>window.events.push('nova-venda')} onPurchase={()=>window.events.push('nova-compra')}/>);`,resolveDir:process.cwd(),loader:'jsx'},bundle:true,write:false,jsx:'automatic',format:'iife',outfile:'home-harness.js'});
 
 async function fixture(role){
  const result=await harness;
  const dom=new JSDOM('<div id="root"></div>',{url:'https://fixture.test',runScripts:'outside-only'});
  dom.window.role=role;dom.window.events=[];
  dom.window.eval(result.outputFiles.find(x=>x.path.endsWith('.js')).text);
- for(let i=0;i<100&&!dom.window.document.querySelector('.home-shortcuts');i++)await new Promise(r=>setTimeout(r,5));
- assert(dom.window.document.querySelector('.home-shortcuts'));
+ for(let i=0;i<100&&!dom.window.document.querySelector('.forte-home');i++)await new Promise(r=>setTimeout(r,5));
+ assert(dom.window.document.querySelector('.forte-home'));
  return dom;
 }
 
@@ -19,13 +19,11 @@ test('home shortcuts open authorized workflows without retired or repeated short
  const dom=await fixture('full');const d=dom.window.document;
  try{
   assert.doesNotMatch(d.querySelector('.forte-home').textContent,/Central Forte|WhatsApp/);
-  const shortcuts=[...d.querySelectorAll('.home-shortcuts button')];
-  assert.deepEqual(shortcuts.map(x=>x.querySelector('b').textContent),['Novo orçamento','Nova carga']);
-  assert.equal(dom.window.events.length,0);
-  const orderActions=[...d.querySelectorAll('.home-order-actions button')];
-  assert.deepEqual(orderActions.map(x=>x.querySelector('b').textContent),['Nova compra','Nova venda']);
-  for(const button of [...orderActions,...shortcuts])button.click();
-  assert.deepEqual(Array.from(dom.window.events),['nova-compra','nova-venda','orcamento','planejamento']);
+  const shortcut=d.querySelector('.home-new-order');
+  assert.equal(shortcut.textContent,'Novo pedido');
+  assert.equal(d.querySelectorAll('.home-new-order').length,1);
+  shortcut.click();
+  assert.deepEqual(Array.from(dom.window.events),['nova-compra']);
   const panels=[...d.querySelectorAll('.home-panel-links button')];for(const button of panels)button.click();
   assert.deepEqual(Array.from(dom.window.events).slice(-3),['comprasFornecedor','estoque','group:cadastros']);
   assert.equal(d.querySelector('.home-summary strong').textContent,'1');
@@ -37,11 +35,9 @@ test('read-only and unapproved users do not gain creation shortcuts or panel sum
  for(const role of ['reader','none']){
   const dom=await fixture(role);const d=dom.window.document;
   try{
-   assert.deepEqual([...d.querySelectorAll('.home-shortcuts button b')].map(x=>x.textContent),[]);
+   assert.equal(d.querySelectorAll('.home-new-order').length,0);
    assert.equal(d.querySelectorAll('.home-panel-links button').length,role==='reader'?3:0);
    assert.equal(d.querySelectorAll('.home-summary button').length,role==='reader'?2:0);
-   assert.equal(d.querySelectorAll('.home-shortcuts a').length,0);
-   assert.equal(d.querySelectorAll('.home-order-actions button').length,0);
   }finally{dom.window.close();}
  }
 });
