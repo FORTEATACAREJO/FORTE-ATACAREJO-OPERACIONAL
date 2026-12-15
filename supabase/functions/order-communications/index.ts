@@ -10,7 +10,7 @@ import {supplierDispatchCapacity,supplierDispatchVehicle} from '../orders-workfl
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import {jsPDF} from 'npm:jspdf@3.0.2';
 import {HOSTINGER_ORDER_SENDER,hostingerMailbox,sendSupplierEmailHostinger} from './hostinger-mail.mjs';
-import {confirmSupplierNumber,makeConfirmationToken,pollSupplierMailbox,prepareSupplierWhatsapp,readConfirmationToken} from './supplier-email.mjs';
+import {confirmSupplierNumber,makeConfirmationToken,makeSupplierWhatsappToken,pollSupplierMailbox,prepareSupplierWhatsapp,readConfirmationToken,supplierWhatsappConfirmationJob} from './supplier-email.mjs';
 import {templatePayload,validSignature,applyStatuses} from './provider.mjs';
 import {CUSTOMER_AUTOMATIC_MESSAGES_ENABLED,deliveryReply} from '../orders-workflow/communications.mjs';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,apikey,x-client-info,content-type','Content-Type':'application/json'};
@@ -152,7 +152,8 @@ Deno.serve(async req=>{
     const number=String(input.get('numero')||'').trim();
     for(let attempt=0;attempt<3;attempt++){
      const row=await rowFor(db,session.company);
-     if(!confirmSupplierNumber(row.estado,jobId,number,new Date().toISOString()))break;
+     const whatsappJob=await supplierWhatsappConfirmationJob(row.estado,jobId);
+     if(!confirmSupplierNumber(row.estado,jobId,number,new Date().toISOString(),whatsappJob))break;
      try{await persist(db,session.company,row);break;}catch(e){if(attempt===2)throw e;}
     }
     return Response.json({confirmed:true},{headers});
@@ -190,14 +191,9 @@ Deno.serve(async req=>{
    const row=await rowFor(db,p.empresa_id);
    const job=prepareSupplierWhatsapp(row.estado,String(body.id||''),user.id,new Date().toISOString());
    supplierDispatchCapacity(row.estado,job,await supplierDispatchVehicle(db,p.empresa_id,row.estado,job));
-   const token=await makeConfirmationToken(job,session.secret);
+   const token=await makeSupplierWhatsappToken(job,session.secret);
    const pdf=supplierPDF(job);
    const confirmationUrl='https://forte-vendas.onrender.com/confirmar-pedido.html#t='+token;
-   const previous=(row.estado.comunicacoes||[]).find((entry:any)=>entry.id===job.id);
-   if(!previous||previous.to!==job.to||previous.snapshot!==job.snapshot){
-    row.estado.comunicacoes=[...(row.estado.comunicacoes||[]).filter((entry:any)=>entry.id!==job.id),job];
-    await persist(db,p.empresa_id,row);
-   }
    return Response.json({phone:job.to,message:job.message+'\n\n'+confirmationUrl,pdf:Array.from(pdf)},
     {headers:{...cors,'Cache-Control':'no-store'}});
   }

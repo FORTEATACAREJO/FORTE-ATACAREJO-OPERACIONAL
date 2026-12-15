@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {confirmSupplierNumber,makeConfirmationToken,matchSupplierMail,pollSupplierMailbox,prepareSupplierWhatsapp,readConfirmationToken} from '../supabase/functions/order-communications/supplier-email.mjs';
+import {confirmSupplierNumber,makeConfirmationToken,makeSupplierWhatsappToken,matchSupplierMail,pollSupplierMailbox,prepareSupplierWhatsapp,readConfirmationToken,supplierWhatsappConfirmationJob} from '../supabase/functions/order-communications/supplier-email.mjs';
 import {purchaseSnapshot} from '../supabase/functions/orders-workflow/communications.mjs';
 
 const address='pedidos@fornecedor.test';
@@ -90,4 +90,28 @@ test('WhatsApp prepara cinco links individuais sem entrar na fila de envio autom
  assert.throws(()=>confirmSupplierNumber(state,'reenvio-email','800001',at),/divergente/);
  state.comprasFornecedor[0].destino='Endereço alterado';
  assert.throws(()=>confirmSupplierNumber(state,used,'800001',at),/indisponível/);
+});
+
+test('preparar WhatsApp emite um link assinado sem escrever na base da OS',async()=>{
+ const state=fixture();
+ state.comunicacoes=[];
+ state.unidades=[{id:'MG',cnpj:'49832961000151'}];
+ Object.assign(state.fornecedores[0],{whatsapp:'62996875143',codigosPorCnpj:{'49832961000151':'242489'}});
+ const order=state.comprasFornecedor[0];
+ Object.assign(order,{cnpjComprador:'49832961000151',codigoFornecedor:'242489'});
+ order.espelhoConferido={actor:'operador',snapshot:purchaseSnapshot(order),semMotorista:true};
+ const original=structuredClone(state);
+ const job=prepareSupplierWhatsapp(state,order.id,'operador',at);
+ const secret='teste';
+ const token=await makeSupplierWhatsappToken(job,secret,0);
+ const reference=await readConfirmationToken(token,secret,1000);
+ assert.deepEqual(state,original);
+ await assert.rejects(()=>readConfirmationToken(token,'outro',1000),/inválido/);
+ await assert.rejects(()=>supplierWhatsappConfirmationJob({...state,comprasFornecedor:[{...order,destino:'Alterado'}]},reference),/indisponível/);
+ const authorized=await supplierWhatsappConfirmationJob(state,reference);
+ assert(confirmSupplierNumber(state,reference,'800001',at,authorized));
+ assert.equal(state.comunicacoes.length,0);
+ assert.equal(state.cargas[0].numeroPedidoFornecedor,'800001');
+ assert.equal(confirmSupplierNumber(state,reference,'800001',at,authorized),false);
+ assert.throws(()=>confirmSupplierNumber(state,reference,'800002',at,authorized),/divergente/);
 });
