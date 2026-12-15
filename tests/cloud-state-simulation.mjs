@@ -20,3 +20,19 @@ test('recibo incorreto impede anunciar gravação',async()=>{const f=fixture();a
 test('recebe e copia o estado canônico do servidor',async()=>{const f=fixture();await f.store.load();f.setBehavior(()=>({data:{estado:{n:1,conferido:true},versao:5}}));const saved=await f.store.save({n:1});saved.n=99;await f.store.save({n:1,conferido:true});assert.equal(f.calls.length,1);});
 test('versão fora da precisão segura é rejeitada',async()=>{const f=fixture({estado:{n:0},versao:'9007199254740993'});await assert.rejects(f.store.load(),/Versão/);});
 test('erro de carregamento lançado bloqueia a gravação',async()=>{const f=fixture(new Error('network unavailable'));await assert.rejects(f.store.load(),/conexão/);await assert.rejects(f.store.save({n:1}),/Atualize/);assert.equal(f.calls.length,0);});
+test('a atualização aguarda a gravação anterior antes de usar a versão do servidor',async()=>{
+ const f=fixture();
+ await f.store.load();
+ let finish;
+ const pending=new Promise(resolve=>{finish=resolve;});
+ f.setBehavior(()=>pending);
+ const saving=f.store.save({n:1});
+ f.setLoaded({estado:{n:7},versao:12});
+ const refreshing=f.store.load();
+ finish({data:{estado:{n:1},versao:5}});
+ assert.deepEqual(await saving,{n:1});
+ assert.deepEqual(await refreshing,{n:7});
+ f.setBehavior(null);
+ await f.store.save({n:8});
+ assert.equal(f.calls.at(-1).p_versao,12);
+});
