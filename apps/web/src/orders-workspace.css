@@ -84,3 +84,38 @@ button.ow-operational-save:focus-visible,button.ow-operational-cancel:focus-visi
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.ow a.ow-portal-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-height: 44px;
+  margin-block: 8px;
+  padding: 10px 16px;
+  border-radius: 8px;
+  background: #103f73;
+  color: #fff;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: center;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.ow a.ow-portal-link:hover {
+  background: #0b2e56;
+}
+
+.ow a.ow-portal-link:focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
+}
+
+@media (max-width: 700px) {
+  .ow a.ow-portal-link {
+    display: flex;
+    width: 100%;
+  }
+}
