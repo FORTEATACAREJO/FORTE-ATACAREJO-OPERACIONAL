@@ -60,8 +60,31 @@ export function prepareSupplierWhatsapp(state, orderId, actor, at) {
   };
 }
 
-export function confirmSupplierNumber(state, jobId, number, at) {
-  const job = (state.comunicacoes || []).find(j => j.id === jobId && j.audience === 'FORNECEDOR' && (j.canal === 'EMAIL' && j.supplierPurpose!=='CANCELAMENTO' && ['SENT', 'DELIVERED', 'READ', 'UNCERTAIN'].includes(j.state) || j.canal === 'WHATSAPP' && j.supplierPurpose === 'COMPARTILHAMENTO_MANUAL' && j.state === 'PREPARADO'));
+export async function makeSupplierWhatsappToken(job, secret, now = Date.now()) {
+  const snapshotHash = await digest(encoder.encode(job.snapshot));
+  const reference = ['wa', job.compraFornecedorId, job.order.revisao || 0, job.to, snapshotHash].join(':');
+  return makeConfirmationToken({id:reference}, secret, now);
+}
+
+export async function supplierWhatsappConfirmationJob(state, reference) {
+  const match = /^wa:([^:]{1,120}):(\d+):(\d{12,15}):([0-9a-f]{64})$/.exec(reference);
+  if (!match) return undefined;
+  const [,orderId,revision,to,snapshotHash] = match;
+  const order = (state.comprasFornecedor || []).find(row => row.id === orderId);
+  const supplier = (state.fornecedores || []).find(row => row.id === order?.fornecedorId && row.ativo !== false);
+  const snapshot = order && purchaseSnapshot(order);
+  if (!order || String(order.revisao || 0) !== revision || phone(supplier?.whatsapp) !== to ||
+      await digest(encoder.encode(snapshot)) !== snapshotHash) {
+    throw Error('Versão do pedido indisponível. Solicite o link do pedido mais recente.');
+  }
+  return {
+    id: reference, compraFornecedorId: orderId, to, canal: 'WHATSAPP',
+    order: {revisao: order.revisao}, snapshot
+  };
+}
+
+export function confirmSupplierNumber(state, jobId, number, at, whatsappJob) {
+  const job = whatsappJob || (state.comunicacoes || []).find(j => j.id === jobId && j.audience === 'FORNECEDOR' && (j.canal === 'EMAIL' && j.supplierPurpose!=='CANCELAMENTO' && ['SENT', 'DELIVERED', 'READ', 'UNCERTAIN'].includes(j.state) || j.canal === 'WHATSAPP' && j.supplierPurpose === 'COMPARTILHAMENTO_MANUAL' && j.state === 'PREPARADO'));
   const order = (state.comprasFornecedor || []).find(o => o.id === job?.compraFornecedorId);
   const load = (state.cargas || []).find(c => c.id === order?.cargaId);
   if (!job || !order || !load || order.status === 'CANCELADO' || load.status === 'CANCELADA' || load.finalizadaEm || (order.revisao || 0) !== (job.order?.revisao || 0)) throw Error('Versão do pedido indisponível. Solicite o link do pedido mais recente.');
