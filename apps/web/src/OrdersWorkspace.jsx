@@ -353,11 +353,14 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     onPreview={()=>pdf(semMotorista?supplierOrderWithoutDriver(order):order,data)}
     onEmail={()=>sendBusiness(order,false,'EMAIL',false,semMotorista)}
     onPrepareWhatsapp={async()=>{
-     await run({action:'SUPPLIER_PREVIEW',id:order.id,semMotorista});
+     const signal=AbortSignal.timeout(15000);
      const {data:prepared,error}=await supabase.functions.invoke('order-communications',{
-      body:{action:'SUPPLIER_WHATSAPP_PREPARE',id:order.id}
+      signal,
+      body:{action:'SUPPLIER_WHATSAPP_PREPARE',id:order.id,snapshot:purchaseSnapshot(order),semMotorista}
      });
      if(error||!prepared?.pdf||!prepared?.phone){
+      if(signal.aborted)throw Error('O preparo demorou mais que o esperado. Tente novamente.');
+      if(error?.context?.status===401)throw Error('Sua sessão expirou. Entre novamente no Forte Gestão.');
       let detail=prepared?.error;
       if(!detail)try{detail=(await error?.context?.json())?.error;}catch{}
       throw Error(detail||'Não foi possível preparar o PDF para o WhatsApp.');
