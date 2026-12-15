@@ -9362,6 +9362,8 @@ function BancoNotasFiscais({ data, onChange, currentUser, onDireta,onWorkflow })
         data.unidades?.[0]?.nome ||
         "MONTE CARMELO/MG",
       unidade = "FORTE ATACAREJO — ESTOQUE ÚNICO";
+    if (carga?.destinacaoExclusiva || (n.chave && cargas.some(c => c.destinacaoExclusiva && c.nfPreenchimento?.chave === n.chave)))
+      return alert("CONFIRME A ENTRADA NO ESTOQUE PELO DESKTOP, NA PRÓPRIA OS.");
     if(cargaId&&(data.estoqueMov||[]).some(m=>m.cargaId===cargaId&&String(m.tipo||"").startsWith("ENTRADA")))return alert("ESTA CARGA JÁ POSSUI ENTRADA DE ESTOQUE. CONFIRA A VINCULAÇÃO PARA EVITAR DUPLICIDADE.");
     const movimentos = [];
     const produtosAtualizados = [...(data.produtos || [])];
