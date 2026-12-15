@@ -134,7 +134,10 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
   assert.deepEqual([...generated.querySelectorAll('button')].map(button=>button.textContent.trim()),
    ['Gravar','Editar','Excluir','Fornecedor','Motorista','Faturamento','Conferência']);
   await (await button('Fornecedor')).click();
-  await button('Prévia do pedido ao fornecedor');
+  const sendPanel=generated.querySelector('[aria-label="Pedido ao fornecedor"]');
+  assert.equal(sendPanel.querySelectorAll('fieldset').length,1);
+  assert.deepEqual([...sendPanel.querySelectorAll('label')].map(x=>x.textContent),['E-mail','WhatsApp']);
+  assert.match(sendPanel.querySelector('summary').textContent,/Prévia do pedido/);
   await (await button('Motorista')).click();
   await (await button('Preparar ordem ao motorista')).click();
   await waitFor(()=>document.querySelector('[aria-label="1. Número oficial do pedido do fornecedor"]'));

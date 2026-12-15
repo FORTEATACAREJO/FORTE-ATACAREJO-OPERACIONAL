@@ -5,7 +5,7 @@ const status = document.querySelector('#status');
 if (location.hash) history.replaceState(null, '', location.pathname);
 if (!/^[\w-]{1,600}\.[0-9a-f]{64}$/.test(token)) {
   form.hidden = true;
-  status.textContent = 'Abra o botão de confirmação no e-mail do pedido.';
+  status.textContent = 'Abra o link de confirmação na mensagem do pedido.';
 }
 form.addEventListener('submit', async event => {
   event.preventDefault();
@@ -20,7 +20,7 @@ form.addEventListener('submit', async event => {
     status.textContent = 'Número recebido. Obrigado pela confirmação.';
     form.hidden = true;
   } catch {
-    status.textContent = 'Não foi possível confirmar por este link. Responda ao e-mail do pedido com o número oficial.';
+    status.textContent = 'Não foi possível confirmar por este link. Responda à mensagem do pedido com o número oficial.';
   } finally {
     button.disabled = false;
   }

@@ -114,7 +114,7 @@ function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onSearchW
  const [number,setNumber]=useState('');
  const [whatsappMatches,setWhatsappMatches]=useState(null);
  const [evidence,setEvidence]=useState('');
- const channel='EMAIL',channelLabel='E-mail';
+ const channel='EMAIL',channelLabel=order?.confirmadoPor?.includes('WHATSAPP')?'WhatsApp':'E-mail';
  const contact=String(supplier?.emailPedidos||supplier?.email||'').trim();
  const [searching,setSearching]=useState(false),[matches,setMatches]=useState(null),[searchError,setSearchError]=useState(''),[linked,setLinked]=useState(false);
  const automaticAttempt=useRef(false),confirmationLock=useRef(false);
@@ -309,7 +309,7 @@ function LoadDestination({load,buyerName,clients,disabled,onSave}){
  </div>;
 }
 
-export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onCancelPurchase,onNotifySupplierCancellation,onRetryCancellationNotices,onPurgeTestOrder,onPurgeTestOrders,onPurchaseToolbar,onPurchaseActions,onBillingActions,onCustomerQuote,onReviewDriver,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onLinkSale,onUnlinkSale,availableSales=[],onValidateDocument,onReleasePallets,onFinalize,onCancelPurchase,onNotifySupplierCancellation,onRetryCancellationNotices,onPurgeTestOrder,onPurgeTestOrders,onPurchaseToolbar,onBillingActions,onCustomerQuote,onReviewDriver,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>ordersForUnit(data.cargas,unitFilter).filter(x=>x?.id).reverse(),[data.cargas,unitFilter]);
  const [selection,setSelection]=useState(initialCargaId);
  const [actionPanel,setActionPanel]=useState(null);
@@ -425,9 +425,9 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
      jobs={(data.comunicacoes||[]).filter(j=>j.kind===INTERNAL_OS_CANCELLED&&j.cargaId===c.id&&j.cancellationId===c.cancelamento.id)}/>}
    {order&&onPurchaseToolbar?.(order,c)}
    {actionPanel==='excluir'&&<TestOrderPurge key={c.id} load={c} os={order?.numero||c.numeroOS||'OS não vinculada'} onPurge={onPurgeTestOrder} busy={busy} initiallyOpen/>}
-   <p className="ft-hint">Salve as alterações no formulário de edição. O envio exige conferência prévia. Exclusões permanecem sujeitas à validação do servidor.</p>
-   {order&&order.status!=='CANCELADO'&&onPurchaseActions&&<section className="ft-subsection" aria-label="Pedido ao fornecedor" key={'supplier-send-'+c.id}><h3>Pedido ao fornecedor</h3>{onPurchaseActions(order)}</section>}
+   {order&&<details><summary>{(c.numeroPedidoFornecedor||order.numeroPedidoFornecedor)?'Pedido confirmado · '+(c.numeroPedidoFornecedor||order.numeroPedidoFornecedor):'Consultar confirmação do fornecedor'}</summary>
    <SupplierOrderNumber key={c.id} supplier={supplier} order={order} onRefreshConfirmation={onRefreshConfirmation} value={c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor} canConfirm={!!order?.id&&!!onConfirmSupplierOrder&&!c.finalizadaEm&&c.status!=='CANCELADA'&&order.status!=='CANCELADO'} busy={busy} onConfirm={(numero,evidencia)=>onConfirmSupplierOrder(order.id,numero,evidencia)} onSearch={onSearchSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchSupplierOrder(order.id):undefined} onSearchWhatsapp={order?.id&&onSearchWhatsappSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchWhatsappSupplierOrder(order.id):undefined} onLink={onLinkSupplierOrder?messageId=>onLinkSupplierOrder(order.id,messageId):undefined} onUnlink={onUnlinkSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')&&!c.finalizadaEm&&!c.fretePublicadaId&&!c.ordemEnviadaEm?(numero,motivo)=>onUnlinkSupplierOrder(order?.id,c.id,numero,motivo):undefined}/>
+   </details>}
   </div>
 
   <Panel title="Operação da carga" id="ft-operacao-da-carga">

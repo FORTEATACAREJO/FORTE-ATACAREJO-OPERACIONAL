@@ -1,3 +1,6 @@
+import {assertVotorantimBuyer} from '../orders-workflow/votorantim-buyer.mjs';
+import {phone, purchaseSnapshot, supplierOrderWithoutDriver} from '../orders-workflow/communications.mjs';
+import {buyerCnpj, requireSupplierBuyerCode} from '../orders-workflow/supplier-buyer-codes.mjs';
 import { officialNumberConflict, officialNumberKey } from '../orders-workflow/official-number.mjs';
 import { validKey } from '../gmail-central/intake.mjs';
 import { HOSTINGER_ORDER_SENDER, hostingerMailbox } from './hostinger-mail.mjs';
@@ -32,21 +35,50 @@ export async function readConfirmationToken(token, secret, now = Date.now()) {
   return j;
 }
 
+export function prepareSupplierWhatsapp(state, orderId, actor, at) {
+  const order = (state.comprasFornecedor || []).find(row => row.id === orderId);
+  const load = (state.cargas || []).find(row => row.id === order?.cargaId);
+  if (!order || !load || order.status === 'CANCELADO' || load.status === 'CANCELADA' || load.finalizadaEm) throw Error('Pedido indisponível.');
+  const review = order.espelhoConferido;
+  const snapshot = purchaseSnapshot(order);
+  if (review?.actor !== actor || review.snapshot !== snapshot) throw Error('Confira o pedido atualizado antes de compartilhar.');
+  const buyer = (state.unidades || []).find(unit => unit.id === order.unidadeId && unit.ativo !== false);
+  const supplier = (state.fornecedores || []).find(row => row.id === order.fornecedorId && row.ativo !== false);
+  assertVotorantimBuyer(order.fornecedorId, buyer);
+  if (order.codigoFornecedor !== requireSupplierBuyerCode(supplier, buyer) || order.cnpjComprador !== buyerCnpj(buyer)) throw Error('Código da unidade compradora alterado. Edite o pedido e tente novamente.');
+  const to = phone(supplier?.whatsapp);
+  if (!to) throw Error('Cadastre o WhatsApp do fornecedor.');
+  const semMotorista = review.semMotorista === true;
+  const id = [order.id, order.revisao || 0, semMotorista ? 'SEM-MOTORISTA' : 'COM-MOTORISTA', 'FORNECEDOR', 'WHATSAPP', 'MANUAL'].join(':');
+  return {
+    id, key: id, kind: 'FORNECEDOR', audience: 'FORNECEDOR', canal: 'WHATSAPP',
+    supplierPurpose: 'COMPARTILHAMENTO_MANUAL', state: 'PREPARADO', to, snapshot, semMotorista,
+    compraFornecedorId: order.id, cargaId: load.id, unidadeId: order.unidadeId, unidade: order.unidade,
+    reference: order.numero, order: semMotorista ? supplierOrderWithoutDriver(order) : structuredClone(order),
+    message: 'Forte Atacarejo · Pedido ' + order.numero + '. Confira o PDF e registre o número oficial pelo link abaixo.',
+    createdAt: at
+  };
+}
+
 export function confirmSupplierNumber(state, jobId, number, at) {
-  const job = (state.comunicacoes || []).find(j => j.id === jobId && j.audience === 'FORNECEDOR' && j.canal === 'EMAIL' && j.supplierPurpose!=='CANCELAMENTO' && ['SENT', 'DELIVERED', 'READ', 'UNCERTAIN'].includes(j.state));
+  const job = (state.comunicacoes || []).find(j => j.id === jobId && j.audience === 'FORNECEDOR' && (j.canal === 'EMAIL' && j.supplierPurpose!=='CANCELAMENTO' && ['SENT', 'DELIVERED', 'READ', 'UNCERTAIN'].includes(j.state) || j.canal === 'WHATSAPP' && j.supplierPurpose === 'COMPARTILHAMENTO_MANUAL' && j.state === 'PREPARADO'));
   const order = (state.comprasFornecedor || []).find(o => o.id === job?.compraFornecedorId);
   const load = (state.cargas || []).find(c => c.id === order?.cargaId);
-  if (!job || !order || !load || order.status === 'CANCELADO' || load.status === 'CANCELADA' || load.finalizadaEm || (order.revisao || 0) !== (job.order?.revisao || 0)) throw Error('Versão do pedido indisponível. Responda ao e-mail mais recente.');
+  if (!job || !order || !load || order.status === 'CANCELADO' || load.status === 'CANCELADA' || load.finalizadaEm || (order.revisao || 0) !== (job.order?.revisao || 0)) throw Error('Versão do pedido indisponível. Solicite o link do pedido mais recente.');
+  if (job.canal === 'WHATSAPP' && job.snapshot !== purchaseSnapshot(order)) throw Error('Versão do pedido indisponível. Solicite o link do pedido mais recente.');
   if (!allowedNumber(number)) throw Error('Informe um número de pedido válido.');
   const existing = [order.numeroPedidoFornecedor, load.numeroPedidoFornecedor].filter(Boolean);
   if (existing.length && existing.every(n => officialNumberKey(n) === officialNumberKey(number))) return false;
-  if (existing.length || officialNumberConflict(state, number, { cargaId: load.id, orderId: order.id })) throw Error('Número divergente ou já usado. Responda ao e-mail para conferência.');
-  const evidence = 'E-mail corporativo · '+job.id;
+  const used = (state.retornosFornecedor || []).some(r => r.providerId === 'confirmacao:'+job.id ||
+    r.compraFornecedorId === order.id && r.confirmationRevision === (order.revisao || 0));
+  if (used || existing.length || officialNumberConflict(state, number, { cargaId: load.id, orderId: order.id })) throw Error('Número divergente ou já usado. Responda à mensagem para conferência.');
+  const channel = job.canal === 'WHATSAPP' ? 'WHATSAPP' : 'EMAIL';
+  const evidence = (channel === 'EMAIL' ? 'E-mail corporativo' : 'Link compartilhado no WhatsApp')+' · '+job.id;
   const stage = 'AGUARDANDO NOTAS FISCAIS';
-  Object.assign(order, { numeroPedidoFornecedor: number, status: stage, pedidoRegistradoExternamente: true, evidenciaRetorno: evidence, confirmadoEm: at, confirmadoPor: 'CONFIRMAÇÃO DO FORNECEDOR POR E-MAIL' });
+  Object.assign(order, { numeroPedidoFornecedor: number, status: stage, pedidoRegistradoExternamente: true, evidenciaRetorno: evidence, confirmadoEm: at, confirmadoPor: channel === 'EMAIL' ? 'CONFIRMAÇÃO DO FORNECEDOR POR E-MAIL' : 'CONFIRMAÇÃO DO FORNECEDOR PELO LINK DO WHATSAPP' });
   Object.assign(load, { numeroPedidoFornecedor: number, fase: stage, pedidoConfirmadoEm: at, pedidoConfirmadoPor: order.confirmadoPor, evidenciaPedido: evidence });
   order.historico = [...(order.historico || []), { acao: order.confirmadoPor, at, numeroPedidoFornecedor: number, evidencia: evidence }];
-  state.retornosFornecedor = [...(state.retornosFornecedor || []), { providerId: 'confirmacao:'+job.id, channel: 'EMAIL', from: job.to, receivedAt: at, text: 'Número confirmado pelo fornecedor: '+number, state: 'VINCULADO', compraFornecedorId: order.id, cargaId: load.id, unidadeId: order.unidadeId }];
+  state.retornosFornecedor = [...(state.retornosFornecedor || []), { providerId: 'confirmacao:'+job.id, confirmationRevision: order.revisao || 0, channel, from: job.to, receivedAt: at, text: 'Número confirmado pelo fornecedor: '+number, state: 'VINCULADO', compraFornecedorId: order.id, cargaId: load.id, unidadeId: order.unidadeId }];
   return true;
 }
 
