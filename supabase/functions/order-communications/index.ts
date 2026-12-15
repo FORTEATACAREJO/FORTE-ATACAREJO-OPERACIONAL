@@ -10,7 +10,7 @@ import {supplierDispatchCapacity,supplierDispatchVehicle} from '../orders-workfl
 import {createClient} from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import {jsPDF} from 'npm:jspdf@3.0.2';
 import {HOSTINGER_ORDER_SENDER,hostingerMailbox,sendSupplierEmailHostinger} from './hostinger-mail.mjs';
-import {confirmSupplierNumber,makeConfirmationToken,pollSupplierMailbox,readConfirmationToken} from './supplier-email.mjs';
+import {confirmSupplierNumber,makeConfirmationToken,pollSupplierMailbox,prepareSupplierWhatsapp,readConfirmationToken} from './supplier-email.mjs';
 import {templatePayload,validSignature,applyStatuses} from './provider.mjs';
 import {CUSTOMER_AUTOMATIC_MESSAGES_ENABLED,deliveryReply} from '../orders-workflow/communications.mjs';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization,apikey,x-client-info,content-type','Content-Type':'application/json'};
@@ -184,6 +184,23 @@ Deno.serve(async req=>{
   const grant=await client.rpc('access_current_module',{p_app:'vendas'});if(grant.error||!grant.data?.allowed)return Response.json({error:'Módulo sem aprovação.'},{status:403,headers:cors});
   const {data:p}=await client.from('fc_perfis').select('*').eq('user_id',user.id).single();if(p)p.perfil=grant.data.role;if(!p?.ativo||p.trocar_senha||p.status_aprovacao!=='APROVADO'||!['MASTER','ADMINISTRADOR','OPERADOR_GERAL','VENDEDOR_INTERNO'].includes(p.perfil)||!['MASTER','ADMINISTRADOR'].includes(p.perfil)&&p.permissoes?.vendas!==true&&p.permissoes?.['carga-direta']!==true&&p.permissoes?.['VENDAS E COMPRAS']?.editar!==true)return Response.json({error:'Sem permissão.'},{status:403,headers:cors});
   const body=await req.json();const gmailTenant=await admin().from('gmail_hub_config').select('empresa_id').eq('id',true).maybeSingle();if(p.empresa_id!==env('WHATSAPP_TENANT_ID')&&p.empresa_id!==gmailTenant.data?.empresa_id)return Response.json({error:'Integração de mensagens ainda não configurada para esta empresa.'},{status:409,headers:cors});
+  if(body.action==='SUPPLIER_WHATSAPP_PREPARE'){
+   const db=admin(),session=await supplierMailSession(db);
+   if(session.company!==p.empresa_id)throw Error('Integração corporativa indisponível.');
+   const row=await rowFor(db,p.empresa_id);
+   const job=prepareSupplierWhatsapp(row.estado,String(body.id||''),user.id,new Date().toISOString());
+   supplierDispatchCapacity(row.estado,job,await supplierDispatchVehicle(db,p.empresa_id,row.estado,job));
+   const token=await makeConfirmationToken(job,session.secret);
+   const pdf=supplierPDF(job);
+   const confirmationUrl='https://forte-vendas.onrender.com/confirmar-pedido.html#t='+token;
+   const previous=(row.estado.comunicacoes||[]).find((entry:any)=>entry.id===job.id);
+   if(!previous||previous.to!==job.to||previous.snapshot!==job.snapshot){
+    row.estado.comunicacoes=[...(row.estado.comunicacoes||[]).filter((entry:any)=>entry.id!==job.id),job];
+    await persist(db,p.empresa_id,row);
+   }
+   return Response.json({phone:job.to,message:job.message+'\n\n'+confirmationUrl,pdf:Array.from(pdf)},
+    {headers:{...cors,'Cache-Control':'no-store'}});
+  }
   if(body.action==='DRIVER_PDF_PREVIEW'){
    if(p.perfil!=='MASTER')return Response.json({error:'Prévia com Pix restrita ao MASTER.'},{status:403,headers:cors});
    const db=admin(),row=await rowFor(db,p.empresa_id);

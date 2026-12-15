@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {confirmSupplierNumber,makeConfirmationToken,matchSupplierMail,pollSupplierMailbox,readConfirmationToken} from '../supabase/functions/order-communications/supplier-email.mjs';
+import {confirmSupplierNumber,makeConfirmationToken,matchSupplierMail,pollSupplierMailbox,prepareSupplierWhatsapp,readConfirmationToken} from '../supabase/functions/order-communications/supplier-email.mjs';
+import {purchaseSnapshot} from '../supabase/functions/orders-workflow/communications.mjs';
 
 const address='pedidos@fornecedor.test';
 const at='2026-12-10T15:00:00Z';
@@ -49,4 +50,44 @@ test('consulta a caixa corporativa, arquiva PDF na OS e mantém número sugerido
  assert.equal(state.documentos[0].validationStatus,'RECEBIDO');
  assert.equal(state.retornosFornecedor[0].analysis.number,'000123');
  assert.equal(state.cargas[0].numeroPedidoFornecedor,undefined);
+});
+
+test('WhatsApp prepara cinco links individuais sem entrar na fila de envio automático',async()=>{
+ const state=fixture();
+ state.comprasFornecedor=[];
+ state.cargas=[];
+ state.comunicacoes=[];
+ state.unidades=[{id:'GO',cnpj:'49832961000232'}];
+ Object.assign(state.fornecedores[0],{whatsapp:'62996875143',codigosPorCnpj:{'49832961000232':'242489'}});
+ for(let i=1;i<=5;i++){
+  const order={id:'pedido'+i,numero:'OS-00000'+i,fornecedorId:'fornecedor',cargaId:'carga'+i,
+   unidadeId:'GO',cnpjComprador:'49832961000232',codigoFornecedor:'242489',revisao:1};
+  order.espelhoConferido={actor:'operador',snapshot:purchaseSnapshot(order),semMotorista:true};
+  state.comprasFornecedor.push(order);
+  state.cargas.push({id:order.cargaId});
+  assert.throws(()=>prepareSupplierWhatsapp(state,order.id,'outro-operador',at),/Confira/);
+  const prepared=prepareSupplierWhatsapp(state,order.id,'operador',at);
+  assert.equal(prepared.to,'5562996875143');
+  assert.equal(prepared.state,'PREPARADO');
+  state.comunicacoes.push(prepared);
+ }
+ const tokens=await Promise.all(state.comunicacoes.map(job=>makeConfirmationToken(job,'teste')));
+ assert.equal(new Set(tokens).size,5);
+ for(const i of [5,2,3,1,4]){
+  const id=await readConfirmationToken(tokens[i-1],'teste');
+  assert(confirmSupplierNumber(state,id,String(800000+i),at));
+  assert.equal(state.cargas[i-1].numeroPedidoFornecedor,String(800000+i));
+  assert.equal(confirmSupplierNumber(state,id,String(800000+i),at),false);
+  assert.throws(()=>confirmSupplierNumber(state,id,String(900000+i),at),/divergente/);
+ }
+ assert.equal(state.retornosFornecedor.length,5);
+ assert(state.retornosFornecedor.every(row=>row.channel==='WHATSAPP'));
+ state.comprasFornecedor[0].numeroPedidoFornecedor='';
+ state.cargas[0].numeroPedidoFornecedor='';
+ const used=await readConfirmationToken(tokens[0],'teste');
+ assert.throws(()=>confirmSupplierNumber(state,used,'800001',at),/divergente/);
+ state.comunicacoes.push({...state.comunicacoes[0],id:'reenvio-email',canal:'EMAIL',supplierPurpose:'',state:'SENT'});
+ assert.throws(()=>confirmSupplierNumber(state,'reenvio-email','800001',at),/divergente/);
+ state.comprasFornecedor[0].destino='Endereço alterado';
+ assert.throws(()=>confirmSupplierNumber(state,used,'800001',at),/indisponível/);
 });

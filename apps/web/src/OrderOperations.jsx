@@ -1,6 +1,6 @@
 import FtActionIcon from './FtActionIcon.jsx';
 import {paymentScheduleText} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useId,useRef,useState} from 'react';
 import {purchaseReport,loadReport,salesReport,receiptReport,customerQuoteReport} from './orders-reports';
 const save=(d,name)=>d.save(name+'.pdf');
 export function OrderMirror({order,run,showSend=true}){
@@ -13,11 +13,11 @@ export function SalesOperations({data,groups,run,busy}){
 }
 export function CommunicationsPanel({data,onDispatch,onOpenSupplierFile,onReview,unitFilter}){
  const [busy,setBusy]=useState(false),[status,setStatus]=useState('');
- const labels={QUEUED:'Envio pendente',BLOCKED:'Bloqueado',SENDING:'Em processamento',UNCERTAIN:'Resultado incerto — conferir',SENT:'Aceito pelo provedor',DELIVERED:'Entregue',READ:'Lido',FAILED:'Falha',CANCELLED:'Substituído'};
+ const labels={PREPARADO:'PDF preparado para compartilhamento',QUEUED:'Envio pendente',BLOCKED:'Bloqueado',SENDING:'Em processamento',UNCERTAIN:'Resultado incerto — conferir',SENT:'Aceito pelo provedor',DELIVERED:'Entregue',READ:'Lido',FAILED:'Falha',CANCELLED:'Substituído'};
  const orders=data.comprasFornecedor||[];
  const visible=j=>!unitFilter||(j.unidadeId||orders.find(o=>o.id===j.compraFornecedorId)?.unidadeId)===unitFilter;
  const outgoing=(data.comunicacoes||[]).filter(j=>j.audience!=='CLIENTE'&&visible(j)).slice().reverse();
- const incoming=(data.retornosFornecedor||[]).filter(r=>r.channel==='EMAIL'&&visible(r)).slice().reverse();
+ const incoming=(data.retornosFornecedor||[]).filter(r=>['EMAIL','WHATSAPP'].includes(r.channel)&&visible(r)).slice().reverse();
  const review=async (record,orderId)=>{
   setBusy(true);
   try{await onReview(record.providerId,orderId);setStatus('Retorno vinculado à OS.');}
@@ -90,6 +90,57 @@ export function CustomerQuote({sales,reference,initiallyOpen=false}){
    {error&&<p role="alert">{error}</p>}
   </div>}
  </>;
+}
+
+export function SupplierSendPicker({order,email,phone,busy,blocked,onEmail,onPrepareWhatsapp,onPreview}){
+ const name=useId();
+ const [channel,setChannel]=useState(email?'EMAIL':'WHATSAPP');
+ const [working,setWorking]=useState(false);
+ const [status,setStatus]=useState('');
+ const [draft,setDraft]=useState(null);
+ const lock=useRef(false);
+ useEffect(()=>()=>{if(draft)URL.revokeObjectURL(draft.url);},[draft]);
+ async function send(){
+  if(lock.current)return;
+  lock.current=true;setWorking(true);setStatus('');
+  try{
+   if(channel==='EMAIL'){setStatus(await onEmail());return;}
+   const prepared=await onPrepareWhatsapp();
+   const file=new File([Uint8Array.from(prepared.pdf)],order.numero+'-PEDIDO.pdf',{type:'application/pdf'});
+   setDraft({file,url:URL.createObjectURL(file),phone:prepared.phone,message:prepared.message});
+  }catch(error){setStatus(error.message||'Não foi possível preparar o pedido.');}
+  finally{lock.current=false;setWorking(false);}
+ }
+ const shareData=draft?{files:[draft.file],text:draft.message}:null;
+ const canShare=shareData&&navigator.share&&navigator.canShare?.(shareData);
+ return <div className="ow-supplier-send">
+  <fieldset disabled={busy||working}><legend>Como deseja enviar?</legend>
+   <label><input type="radio" name={name} checked={channel==='EMAIL'} disabled={!email}
+    onChange={()=>{setChannel('EMAIL');setDraft(null);setStatus('');}}/>E-mail</label>
+   <label><input type="radio" name={name} checked={channel==='WHATSAPP'} disabled={!phone}
+    onChange={()=>{setChannel('WHATSAPP');setStatus('');}}/>WhatsApp</label>
+  </fieldset>
+  <p className="ow-hint">{order.numero} · {order.fornecedor} · {(channel==='EMAIL'?email:phone)||'Contato não cadastrado'}</p>
+  <details><summary>Prévia do pedido ao fornecedor</summary>
+   <p>{order.unidade} · {order.origem} · {order.modalidadeFrete} · {order.pagamento}</p>
+   <ul>{(order.itens||[]).map(item=><li key={item.produtoId}>{item.qtd} · {item.produto} · {Number(item.custoUnitario).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}/un.</li>)}</ul>
+   <button type="button" className="secondary" onClick={onPreview}>Baixar prévia em PDF</button>
+  </details>
+  {blocked&&<p role="status">{blocked}</p>}
+  {!draft&&<button type="button" disabled={busy||working||!!blocked||!(channel==='EMAIL'?email:phone)} onClick={send}>
+   {working?'Preparando…':channel==='EMAIL'?'Confirmar e enviar por e-mail':'Preparar PDF para WhatsApp'}
+  </button>}
+  {draft&&<div className="ow-actions ow-whatsapp-draft">
+   {canShare&&<button type="button" onClick={async()=>{
+    try{await navigator.share(shareData);setStatus('Confira a conversa no WhatsApp para confirmar o envio.');}
+    catch(error){if(error.name!=='AbortError')setStatus('Use Baixar PDF e Abrir conversa para enviar.');}
+   }}>Compartilhar PDF e link</button>}
+   <a className="ow-portal-link" href={draft.url} download={draft.file.name}>Baixar PDF</a>
+   <a className="ow-portal-link" href={'https://wa.me/'+draft.phone+'?text='+encodeURIComponent(draft.message)} target="_blank" rel="noopener noreferrer">Abrir conversa com o link</a>
+   <p className="ow-hint">Se abrir a conversa diretamente, anexe o PDF antes de enviar.</p>
+  </div>}
+  {status&&<p role="status">{status}</p>}
+ </div>;
 }
 
 export function ReviewedPDFSend({previewLabel,sendLabel,makePDF,onConfirm,onSend,busy,autoPreview=false,externalReview=false,blocked='',edit,shareFilename,shareUrl}){
