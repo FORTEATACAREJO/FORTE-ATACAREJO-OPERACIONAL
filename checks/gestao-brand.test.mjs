@@ -148,3 +148,26 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
   dom.window.close();
  }
 });
+
+test('Compras grava a OS sem depender de uma gravação local bloqueada',async()=>{
+ const app=read('App.jsx');
+ const source=app.slice(app.indexOf('  function commitPurchaseWorkflow('),app.indexOf('  async function commitItauCollection('));
+ const data={ajusteLocal:'pendente'},remote={comprasFornecedor:[{numero:'OS-000001'}]};
+ const invocations=[],displays=[],backups=[];
+ const commit=runInNewContext(source+'\ncommitPurchaseWorkflow;',{
+  supabaseConfigured:true,workflowBusy:{current:false},cloudTimer:{current:null},clearTimeout:()=>{},
+  supabase:{functions:{invoke:async (name,{body})=>{
+   invocations.push([name,body.requestId]);
+   if(invocations.length===1)return {error:{context:{status:409}}};
+   return {data:{ok:true,numero:'OS-000001'}};
+  }}},
+  saveCloudState:()=>{throw Error('Atualize os dados antes de continuar.');},
+  loadCloudState:async()=>remote,data,confirmedData:{current:{}},
+  preserveCloudChanges:value=>backups.push(value),displayCloudState:value=>displays.push(value),tabHistory:{markClean(){}}
+ });
+ assert.equal((await commit({action:'SUPPLIER_CREATE',requestId:'pedido-1'})).numero,'OS-000001');
+ assert.deepEqual(invocations,[['orders-workflow','pedido-1'],['orders-workflow','pedido-1']]);
+ assert.deepEqual(backups,[data]);
+ assert.deepEqual(displays,[remote]);
+ assert.match(app,/<PedidosFTApp[\s\S]*?onCommit=\{commitPurchaseWorkflow\}/);
+});

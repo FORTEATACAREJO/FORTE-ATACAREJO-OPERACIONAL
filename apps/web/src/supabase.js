@@ -6,8 +6,11 @@ export const supabaseConfigured=Boolean(url&&key);
 export const supabase=supabaseConfigured?createClient(url,key,{auth:{persistSession:true,storage:window.localStorage,autoRefreshToken:true,detectSessionInUrl:true}}):null;
 let authContext=null; export const setAuthContext=(v)=>{if(v?.user)clearFinancialCaches(localStorage);authContext=v}; export const getAuthContext=()=>authContext;
 export function applyAuthUser(data){if(!authContext?.user||!authContext?.profile)return data;const p=authContext.profile,id=`auth-${authContext.user.id}`,perfil=String(p.perfil||"CONSULTA").toUpperCase();const u={id,authUserId:authContext.user.id,empresaId:p.empresa_id,unidadeId:p.unidade_id,nome:p.nome||authContext.user.email,login:authContext.user.email,email:authContext.user.email,perfil,ativo:p.ativo!==false,admin:["MASTER","ADMINISTRADOR"].includes(perfil),master:perfil==="MASTER",permissoes:p.permissoes||{}};return{...data,currentUserId:id,usuarios:[u,...(data.usuarios||[]).filter(x=>x.id!==id)]}}
+export function preserveCloudChanges(state){
+ try{localStorage.setItem('forte-cloud-alteracoes-pendentes',JSON.stringify({gravadoEm:new Date().toISOString(),estado:state}));}catch{}
+}
 const cloudStore=supabase?createCloudStateStore(supabase,getAuthContext,(error,state)=>{
-  if(error&&state)try{localStorage.setItem('forte-cloud-alteracoes-pendentes',JSON.stringify({gravadoEm:new Date().toISOString(),estado:state}));}catch{}
+  if(error&&state)preserveCloudChanges(state);
   window.dispatchEvent(new CustomEvent('forte-cloud-status',{detail:error?.message||''}));
 }):null;
 export async function loadCloudState(){

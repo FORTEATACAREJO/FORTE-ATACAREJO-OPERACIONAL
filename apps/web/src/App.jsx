@@ -61,7 +61,7 @@ import {
 } from "@forte/core";
 import { seed } from "./seed";
 import { loadData, saveData } from "./storage";
-import { applyAuthUser, loadCloudState, saveCloudState, commitCashClosure, getPatioStatus, supabase, supabaseConfigured, getAuthContext } from "./supabase";
+import { applyAuthUser, loadCloudState, saveCloudState, preserveCloudChanges, commitCashClosure, getPatioStatus, supabase, supabaseConfigured, getAuthContext } from "./supabase";
 import { putFile, getFile, openFile, downloadFile } from "./fileStore";
 import {storeReceivableFile, appendReceiptEvidence} from "./receivable-evidence.js";
 import { lerXmlNfe, gerarDanfeSimplificadoPdf } from "./nfe";
@@ -815,6 +815,12 @@ export default function App() {
   const financeMode=new URLSearchParams(window.location.search).get("app")==="financeiro",navigationRoot=financeMode?"group:financeiro":"home";
   const [data, setData] = useState(() => applyAuthUser(loadData(seed)));
   const cloudReady = useRef(false);
+  const confirmedData = useRef(null);
+  function displayCloudState(state) {
+    const next=applyAuthUser(state);
+    confirmedData.current=next;
+    setData(next);
+  }
   const [cloudError,setCloudError]=useState("");
   useEffect(()=>{const listener=e=>setCloudError(e.detail||"");window.addEventListener("forte-cloud-status",listener);return()=>window.removeEventListener("forte-cloud-status",listener)},[]);
   const cloudTimer = useRef(null);
@@ -851,8 +857,31 @@ export default function App() {
   const workflowBusy = useRef(false);
   const [workflowInitialTab,setWorkflowInitialTab]=useState("dossie");
   const [counterInitialMode,setCounterInitialMode]=useState("VENDA");
-  useEffect(() => {let active=true;if(!supabaseConfigured)return;loadCloudState().then(remote=>{if(!active)return;cloudReady.current=true;if(remote){const funcionarios=[...(remote.funcionarios||[])];for(const oficial of seed.funcionarios||[])if(!funcionarios.some(x=>x.id===oficial.id||String(x.cpf||"").replace(/\D/g,"")===oficial.cpf))funcionarios.push(oficial);setData(applyAuthUser({...remote,settings:{...seed.settings,...(remote.settings||{})},funcionarios,unidadesFiscaisHistoricas:remote.unidadesFiscaisHistoricas||seed.unidadesFiscaisHistoricas}))}else saveCloudState(data).catch(e=>console.error("FALHA AO ENVIAR BASE INICIAL AO SUPABASE",e))}).catch(e=>console.error("FALHA AO CARREGAR BASE SUPABASE",e));return()=>{active=false}},[]);
-  useEffect(() => {saveData(data);if(!supabaseConfigured||!cloudReady.current||workflowBusy.current)return;clearTimeout(cloudTimer.current);cloudTimer.current=setTimeout(()=>saveCloudState(data).catch(e=>console.error("FALHA AO SALVAR BASE SUPABASE",e)),800);return()=>clearTimeout(cloudTimer.current)}, [data]);
+  useEffect(() => {
+    if(!supabaseConfigured)return;
+    let active=true;
+    loadCloudState().then(remote=>{
+      if(!active)return;
+      cloudReady.current=true;
+      if(!remote)return saveCloudState(data);
+      const funcionarios=[...(remote.funcionarios||[])];
+      for(const oficial of seed.funcionarios||[]){
+        if(!funcionarios.some(x=>x.id===oficial.id||String(x.cpf||"").replace(/\D/g,"")===oficial.cpf))funcionarios.push(oficial);
+      }
+      displayCloudState({...remote,settings:{...seed.settings,...(remote.settings||{})},funcionarios,unidadesFiscaisHistoricas:remote.unidadesFiscaisHistoricas||seed.unidadesFiscaisHistoricas});
+    }).catch(e=>console.error("FALHA AO CARREGAR BASE SUPABASE",e));
+    return()=>{active=false;};
+  },[]);
+  useEffect(() => {
+    saveData(data);
+    if(!supabaseConfigured||!cloudReady.current||workflowBusy.current||data===confirmedData.current)return;
+    const timer=setTimeout(()=>{
+      saveCloudState(data).then(()=>{confirmedData.current=data;})
+        .catch(e=>console.error("FALHA AO SALVAR BASE SUPABASE",e));
+    },800);
+    cloudTimer.current=timer;
+    return()=>clearTimeout(timer);
+  },[data]);
   async function commitCounterSale(buildNext) {
     if (!supabaseConfigured || !cloudReady.current) throw new Error("A BASE NA NUVEM AINDA NÃO FOI CARREGADA. CONFIRA A CONEXÃO.");
     if (workflowBusy.current) throw new Error("OPERAÇÃO EM GRAVAÇÃO. AGUARDE SUA CONFIRMAÇÃO.");
@@ -862,18 +891,27 @@ export default function App() {
       const next = buildNext(data);
       const receipt = await saveCloudState(next);
       if (!receipt) throw new Error("O SERVIDOR NÃO CONFIRMOU A GRAVAÇÃO.");
-      setData(applyAuthUser(receipt));
+      displayCloudState(receipt);
       return receipt;
     } finally { workflowBusy.current = false; }
   }
-  async function commitOrderWorkflow(body) {
+  function commitPurchaseWorkflow(body) {
+    return commitOrderWorkflow(body,{independent:true});
+  }
+  async function commitOrderWorkflow(body,{independent=false}={}) {
     if (!supabaseConfigured) throw new Error("Esta operação exige conexão com o servidor.");
     if (workflowBusy.current) throw new Error("Aguarde a operação atual.");
     workflowBusy.current = true;
     clearTimeout(cloudTimer.current);
     try {
-      await saveCloudState(data);
-      const {data:receipt,error} = await supabase.functions.invoke("orders-workflow", {body});
+      if(!independent)await saveCloudState(data);
+      // A OS usa os cadastros do servidor e os campos enviados pelo formulário.
+      // Repetir um conflito de versão conserva o identificador da operação.
+      let result=await supabase.functions.invoke("orders-workflow",{body});
+      if(independent&&result.error?.context?.status===409){
+        result=await supabase.functions.invoke("orders-workflow",{body});
+      }
+      const {data:receipt,error}=result;
       if (error || receipt?.error) {
         let message=receipt?.error;
         if (!message && error?.context) try {message=(await error.context.json()).error;} catch {}
@@ -881,7 +919,8 @@ export default function App() {
       }
       const remote=await loadCloudState();
       if (!remote) throw new Error("Operação processada; atualize os dados para conferir o resultado.");
-      setData(applyAuthUser(remote));
+      if(independent&&data!==confirmedData.current)preserveCloudChanges(data);
+      displayCloudState(remote);
       if(body.action==="SUPPLIER_TERM"&&!remote.fornecedores?.find(f=>f.id===body.fornecedorId)?.prazosPagamento?.some(term=>paymentKey(term)===paymentKey(body.pagamento))){
         throw new Error("Condição não confirmada na releitura.");
       }
@@ -958,7 +997,7 @@ export default function App() {
   async function refreshPurchases(){
     const remote=await loadCloudState();
     if(!remote)throw new Error("Base do Forte Gestão indisponível. Tente novamente.");
-    setData(applyAuthUser(remote));
+    displayCloudState(remote);
     return remote;
   }
   function navigateOperation(screen) {
@@ -3087,11 +3126,11 @@ export default function App() {
         {tab==="comprasFornecedor"&&(integratedPurchases?
           <PedidosFTApp key={workflowInitialTab} data={cloudReady.current?data:null} profile={getAuthContext()?.profile||currentUser}
             dossierNavigation={<OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>}
-            initialTab={workflowInitialTab} onRefresh={refreshPurchases} onCommit={commitOrderWorkflow}
-            onStateChange={state=>setData(applyAuthUser(state))} onNavigate={setTab}
+            initialTab={workflowInitialTab} onRefresh={refreshPurchases} onCommit={commitPurchaseWorkflow}
+            onStateChange={displayCloudState} onNavigate={setTab}
             onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})}/>
           :<OrdersWorkspace key={workflowInitialTab} data={data} currentUser={currentUser} directOrder={directOrder}
-            initialTab={workflowInitialTab==="venda"?"venda":"fornecedor"} onRefresh={refreshPurchases} onCommit={commitOrderWorkflow}
+            initialTab={workflowInitialTab==="venda"?"venda":"fornecedor"} onRefresh={refreshPurchases} onCommit={workflowInitialTab==="venda"?commitOrderWorkflow:commitPurchaseWorkflow}
             onOpenPurchases={isMaster?setWorkflowInitialTab:undefined} onNavigate={setTab}
             onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})}/>)}
         {tab === "painelCompras" && <PurchasesDestinationPanel data={data} onNavigate={setTab} />}

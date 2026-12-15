@@ -12,7 +12,7 @@ export function createCloudStateStore(client, context, onError = () => {}) {
     const failure = Object.assign(new Error(message), {code:error?.code});
     onError(failure, state); return failure;
   }
-  async function load() {
+  async function read() {
     const ctx=context(); if(!ctx?.profile?.empresa_id)throw new Error('Entre no sistema antes de atualizar a base.');
     let result;
     try { result=await client.rpc('fc_carregar_estado'); }
@@ -22,6 +22,11 @@ export function createCloudStateStore(client, context, onError = () => {}) {
     if(version!==null&&!Number.isSafeInteger(version))throw fail(new Error('Versão de dados inválida.'));
     accepted=copy(result.data?.estado||null);blocked=false;onError(null);
     return copy(accepted);
+  }
+  function load() {
+    const run=tail.then(read);
+    tail=run.catch(()=>{});
+    return run;
   }
   function save(state) {
     const desired=copy(state);
