@@ -2174,7 +2174,7 @@ export default function App() {
       </Drawer>
       <main className="main">
         {cloudError&&<div role="alert" className="workspace-cloud-error"><b>Gravação pendente</b><p>{cloudError}</p></div>}
-        <header className="header dashboardHeader forte-header"><MenuButton drawer={drawer}/><Brand label={GESTAO_NAME}/>
+        <header className="header dashboardHeader forte-header"><MenuButton drawer={drawer}/><Brand label={GESTAO_NAME} logoSrc="/forte-atacarejo-logo.webp"/>
           <div className="globalSearchWrap">
             <input
               className="headerSearchInput"
@@ -2326,8 +2326,6 @@ export default function App() {
             data={data}
             onSale={()=>{setWorkflowInitialTab("venda");setTab("comprasFornecedor");}}
             onPurchase={()=>{setWorkflowInitialTab("fornecedor");setTab("comprasFornecedor");}}
-            onBudget={()=>{setCounterInitialMode("ORCAMENTO");setTab("balcao");}}
-            onLoad={()=>setTab("planejamento")}
             canAccess={canAccessTab}
             canBuy={canAccessTab("comprasFornecedor","editar")}
             navigation={navigation}
