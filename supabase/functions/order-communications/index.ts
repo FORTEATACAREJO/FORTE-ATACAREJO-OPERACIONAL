@@ -186,10 +186,11 @@ Deno.serve(async req=>{
   const {data:p}=await client.from('fc_perfis').select('*').eq('user_id',user.id).single();if(p)p.perfil=grant.data.role;if(!p?.ativo||p.trocar_senha||p.status_aprovacao!=='APROVADO'||!['MASTER','ADMINISTRADOR','OPERADOR_GERAL','VENDEDOR_INTERNO'].includes(p.perfil)||!['MASTER','ADMINISTRADOR'].includes(p.perfil)&&p.permissoes?.vendas!==true&&p.permissoes?.['carga-direta']!==true&&p.permissoes?.['VENDAS E COMPRAS']?.editar!==true)return Response.json({error:'Sem permissão.'},{status:403,headers:cors});
   const body=await req.json();const gmailTenant=await admin().from('gmail_hub_config').select('empresa_id').eq('id',true).maybeSingle();if(p.empresa_id!==env('WHATSAPP_TENANT_ID')&&p.empresa_id!==gmailTenant.data?.empresa_id)return Response.json({error:'Integração de mensagens ainda não configurada para esta empresa.'},{status:409,headers:cors});
   if(body.action==='SUPPLIER_WHATSAPP_PREPARE'){
-   const db=admin(),session=await supplierMailSession(db);
+   const db=admin();
+   const [session,row]=await Promise.all([supplierMailSession(db),rowFor(db,p.empresa_id)]);
    if(session.company!==p.empresa_id)throw Error('Integração corporativa indisponível.');
-   const row=await rowFor(db,p.empresa_id);
-   const job=prepareSupplierWhatsapp(row.estado,String(body.id||''),user.id,new Date().toISOString());
+   const selection=body.snapshot===undefined?undefined:{snapshot:body.snapshot,semMotorista:body.semMotorista===true};
+   const job=prepareSupplierWhatsapp(row.estado,String(body.id||''),user.id,new Date().toISOString(),selection);
    supplierDispatchCapacity(row.estado,job,await supplierDispatchVehicle(db,p.empresa_id,row.estado,job));
    const token=await makeSupplierWhatsappToken(job,session.secret);
    const pdf=supplierPDF(job);

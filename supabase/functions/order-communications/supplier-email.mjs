@@ -35,13 +35,15 @@ export async function readConfirmationToken(token, secret, now = Date.now()) {
   return j;
 }
 
-export function prepareSupplierWhatsapp(state, orderId, actor, at) {
+export function prepareSupplierWhatsapp(state, orderId, actor, at, selection) {
   const order = (state.comprasFornecedor || []).find(row => row.id === orderId);
   const load = (state.cargas || []).find(row => row.id === order?.cargaId);
   if (!order || !load || order.status === 'CANCELADO' || load.status === 'CANCELADA' || load.finalizadaEm) throw Error('Pedido indisponível.');
-  const review = order.espelhoConferido;
   const snapshot = purchaseSnapshot(order);
-  if (review?.actor !== actor || review.snapshot !== snapshot) throw Error('Confira o pedido atualizado antes de compartilhar.');
+  const review = selection ?? order.espelhoConferido;
+  if (review?.snapshot !== snapshot || (selection == null && review.actor !== actor)) {
+    throw Error('O pedido mudou. Atualize a OS e prepare o PDF novamente.');
+  }
   const buyer = (state.unidades || []).find(unit => unit.id === order.unidadeId && unit.ativo !== false);
   const supplier = (state.fornecedores || []).find(row => row.id === order.fornecedorId && row.ativo !== false);
   assertVotorantimBuyer(order.fornecedorId, buyer);

@@ -65,7 +65,7 @@ test('WhatsApp prepara cinco links individuais sem entrar na fila de envio autom
   order.espelhoConferido={actor:'operador',snapshot:purchaseSnapshot(order),semMotorista:true};
   state.comprasFornecedor.push(order);
   state.cargas.push({id:order.cargaId});
-  assert.throws(()=>prepareSupplierWhatsapp(state,order.id,'outro-operador',at),/Confira/);
+  assert.throws(()=>prepareSupplierWhatsapp(state,order.id,'outro-operador',at),/pedido mudou/);
   const prepared=prepareSupplierWhatsapp(state,order.id,'operador',at);
   assert.equal(prepared.to,'5562996875143');
   assert.equal(prepared.state,'PREPARADO');
@@ -99,9 +99,10 @@ test('preparar WhatsApp emite um link assinado sem escrever na base da OS',async
  Object.assign(state.fornecedores[0],{whatsapp:'62996875143',codigosPorCnpj:{'49832961000151':'242489'}});
  const order=state.comprasFornecedor[0];
  Object.assign(order,{cnpjComprador:'49832961000151',codigoFornecedor:'242489'});
- order.espelhoConferido={actor:'operador',snapshot:purchaseSnapshot(order),semMotorista:true};
  const original=structuredClone(state);
- const job=prepareSupplierWhatsapp(state,order.id,'operador',at);
+ const selection={snapshot:purchaseSnapshot(order),semMotorista:true};
+ assert.throws(()=>prepareSupplierWhatsapp(state,order.id,'operador',at,{...selection,snapshot:'desatualizado'}),/pedido mudou/);
+ const job=prepareSupplierWhatsapp(state,order.id,'operador',at,selection);
  const secret='teste';
  const token=await makeSupplierWhatsappToken(job,secret,0);
  const reference=await readConfirmationToken(token,secret,1000);
