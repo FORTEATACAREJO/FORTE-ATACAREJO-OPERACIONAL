@@ -258,6 +258,31 @@ function DriverChange({carga,options=[],onSave,onAdjustPallets,busy}){
  </div>}</div>;
 }
 
+function WarehouseStockImport({load,unitName,busy,onImport}){
+ const [desktop,setDesktop]=useState(()=>window.matchMedia('(min-width: 981px)').matches);
+ const [confirmed,setConfirmed]=useState(false);
+ useEffect(()=>{
+  const viewport=window.matchMedia('(min-width: 981px)');
+  const update=()=>{
+   setDesktop(viewport.matches);
+   if(!viewport.matches)setConfirmed(false);
+  };
+  viewport.addEventListener?.('change',update);
+  update();
+  return ()=>viewport.removeEventListener?.('change',update);
+ },[]);
+ if(!desktop)return <p className="ft-hint">Importação de estoque disponível no desktop.</p>;
+ return <>
+  <Field label="Unidade do estoque" value={unitName}/>
+  <label className="ft-stock-confirm">
+   <input type="checkbox" checked={confirmed} disabled={busy} onChange={event=>setConfirmed(event.target.checked)}/>
+   Confirmo o recebimento físico integral desta carga
+  </label>
+  <button type="button" className="ft-primary" disabled={!confirmed||busy}
+   onClick={()=>onImport(load.id,true).catch(()=>setConfirmed(false))}>Importar para o estoque de vendas</button>
+ </>;
+}
+
 function LoadDestination({load,buyerName,clients,disabled,onSave}){
  const type=load.destinoTipo==='VENDA DIRETA'||clients.length?'VENDA DIRETA':
   load.destinoTipo==='GALPÃO'&&load.destinacaoExclusiva?'GALPÃO':'A DEFINIR';
@@ -374,6 +399,7 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
  ]));
  const buyerUnit=(data.unidades||[]).find(unit=>unit.id===c.unidadeId);
  const buyerName=buyerUnit?.nome||c.unidade;
+ const stockUnit=(data.unidades||[]).find(unit=>unit.id===c.destinoEstoqueUnidadeId&&unit.ativo!==false);
  const destinationLocked=!!(c.finalizadaEm||c.estoqueConsolidado||c.status==='CANCELADA');
  const documentActionsLocked=busy||!!c.finalizadaEm||c.status==='CANCELADA';
  const customerDocs=documents.filter(doc=>doc.clienteId||doc.vendaId);
@@ -450,9 +476,12 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
    <LoadDestination key={c.id} load={c} buyerName={buyerName} clients={clients} disabled={busy||destinationLocked||!onSetDestination}
     onSave={(type,address)=>onSetDestination(c.id,type,address)}/>
    {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&<Field label="Destino interno" value="Forte Atacarejo Ltda. — sem faturamento ao cliente"/>}
-   {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!c.estoqueConsolidado&&<div className="ft-client">
-    {invoiceMatchesLoad?<><Pill tone="warn">Entrada no estoque pendente</Pill>{onWarehouseReceipt&&<button type="button" className="ft-primary" disabled={busy} onClick={()=>{if(confirm('Confirma recebimento físico integral de todos os produtos da NF conciliada no galpão?'))onWarehouseReceipt(c.id,true).catch(()=>{});}}>Confirmar entrada integral</button>}</>:
-     <Pill tone="warn">{invoiceReady?'Concilie a quantidade integral da carga com a NF-e':'Aguardando PDF e XML da NF-e validados'}</Pill>}
+   {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!c.estoqueConsolidado&&c.status!=='CANCELADA'&&<div className="ft-client">
+    <Pill tone="warn">Entrada no estoque pendente</Pill>
+    {!invoiceMatchesLoad&&<p className="ft-hint">{invoiceReady?'Concilie a quantidade integral da carga com a NF-e.':'Aguardando PDF e XML da NF-e validados.'}</p>}
+    {invoiceMatchesLoad&&onWarehouseReceipt&&stockUnit&&<WarehouseStockImport
+     key={JSON.stringify([c.id,stockUnit.id,c.destino,order?.revisao,invoice.chave,invoice.itens])}
+     load={c} unitName={stockUnit.nome} busy={busy} onImport={onWarehouseReceipt}/>}
    </div>}
    {onLinkSale&&!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<div className="ft-client"><label>Vincular venda à OS<select aria-label="Vincular venda à OS" value={saleToLink} onChange={e=>setSaleToLink(e.target.value)}><option value="">Selecione uma venda disponível</option>{availableSales.filter(g=>g.rows.every(v=>!v.cargaId||v.cargaId===c.id)&&!g.rows.some(v=>(c.vendaIds||[]).includes(v.id)||v.cargaId===c.id)).map(g=><option key={g.id} value={g.id}>{g.numero} · {g.cliente}</option>)}</select></label><button type="button" className="ft-outline" disabled={!saleToLink||busy||!!c.finalizadaEm||c.status==='CANCELADA'} onClick={async()=>{try{await onLinkSale(c.id,saleToLink);setSaleToLink('');}catch{}}}>Vincular venda selecionada</button></div>}
    {clients.length?clients.map(client=><div className="ft-client" key={client.id}>

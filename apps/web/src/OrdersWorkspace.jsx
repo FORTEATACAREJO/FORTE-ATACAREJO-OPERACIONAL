@@ -49,6 +49,7 @@ function PurchaseDestination({form,set,units=[],routes=[],explicit=false}){
   else set({...form,destinoTipo:explicit?'A DEFINIR':'GALPÃO',destino:'',destinoEstoqueUnidadeId:'',destinoOutro:value==='custom'});
  }
  return <div className="ow-destination"><label>Destino<select aria-label="Destino" value={choice} onChange={e=>choose(e.target.value)}><option value="">{explicit?'A definir':'Selecione...'}</option>{warehouses.map(name=><option key={name} value={'warehouse:'+name}>{explicit?'Própria empresa — ':''}{name}{name===buyer?.nome?' — unidade compradora':''}</option>)}<option value="direct">Venda direta — cliente / obra</option><option value="custom">Outro endereço</option></select></label>
+ {explicit&&choice.startsWith('warehouse:')&&<p className="ow-hint">A entrada no estoque de vendas é confirmada no desktop, pela OS.</p>}
  {(choice==='direct'||choice==='custom')&&<><Input label="Destino / endereço" value={form.destino} list="ow-purchase-destination" onChange={destino=>set({...form,destino})}/><datalist id="ow-purchase-destination">{routes.filter(r=>r.ativo!==false&&(r.destino||r.nome)).map((r,i)=><option key={r.id||i} value={r.destino||r.nome}/>)}</datalist></>}
  </div>;
 }
