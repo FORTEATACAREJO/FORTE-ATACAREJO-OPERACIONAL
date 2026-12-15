@@ -954,6 +954,7 @@ export default function App() {
   const salesArea=salesAreaFor(tab);
   const salesPanel=tab==="painelUnicoVendas";
   const integratedPurchases=tab==="comprasFornecedor"&&isMaster&&workflowInitialTab!=="venda";
+  const directOrder=tab==="comprasFornecedor"&&workflowInitialTab==="fornecedor";
   async function refreshPurchases(){
     const remote=await loadCloudState();
     if(!remote)throw new Error("Base do Forte Gestão indisponível. Tente novamente.");
@@ -2236,7 +2237,7 @@ export default function App() {
           (() => {
             const gid = tab.split(":")[1];
             if(gid === "cadastros")return null;
-            if(gid === "vendas")return <OperationsMenu canAccess={canAccessTab} onNavigate={setTab}/>;
+            if(gid === "vendas")return <OperationsMenu canAccess={canAccessTab} onNavigate={navigateOperation}/>;
             if(gid === "financeiro")return <FinanceiroPortal embedded onExit={()=>setTab("home")} />;
             if (gid === "integracoes")
               return (
@@ -2317,7 +2318,7 @@ export default function App() {
               </section>
             );
           })()}
-        {!salesPanel&&<OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>}
+        {!salesPanel&&!integratedPurchases&&!directOrder&&<OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>}
         {tab === "prospeccao" && isAdmin && <CommercialCapture client={supabase} empresaId={centralEmpresaId}/>}
         {tab === "home" && (
           <HomeCompactV47
@@ -3085,10 +3086,11 @@ export default function App() {
         {tab === "painelUnicoVendas" && <OperationSheet key="vendas" salesNavigation={<OperationContextNav compact screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>} data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
         {tab==="comprasFornecedor"&&(integratedPurchases?
           <PedidosFTApp key={workflowInitialTab} data={cloudReady.current?data:null} profile={getAuthContext()?.profile||currentUser}
+            dossierNavigation={<OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>}
             initialTab={workflowInitialTab} onRefresh={refreshPurchases} onCommit={commitOrderWorkflow}
             onStateChange={state=>setData(applyAuthUser(state))} onNavigate={setTab}
             onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})}/>
-          :<OrdersWorkspace key={workflowInitialTab} data={data} currentUser={currentUser}
+          :<OrdersWorkspace key={workflowInitialTab} data={data} currentUser={currentUser} directOrder={directOrder}
             initialTab={workflowInitialTab==="venda"?"venda":"fornecedor"} onRefresh={refreshPurchases} onCommit={commitOrderWorkflow}
             onOpenPurchases={isMaster?setWorkflowInitialTab:undefined} onNavigate={setTab}
             onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})}/>)}
