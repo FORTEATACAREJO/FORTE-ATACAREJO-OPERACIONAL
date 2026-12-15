@@ -2,7 +2,6 @@ import CentralCustomers, {excludeCentralCustomer} from './CentralCustomers.jsx';
 import CommercialCapture from './CommercialCapture.jsx';
 import {lookupCentralCustomer} from './central-customer.js';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
-import ConnectMirror from './ConnectMirror.jsx';
 import SupplierBuyerCodes from './SupplierBuyerCodes.jsx';
 import {SUPPLIER_PALLET_OPTIONS,validSupplierPalletPreference} from './supplier-pallet-preferences.mjs';
 import WhatsappInbox from './WhatsappInbox.jsx';
@@ -2320,7 +2319,6 @@ export default function App() {
           })()}
         {!salesPanel&&<OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>}
         {tab === "prospeccao" && isAdmin && <CommercialCapture client={supabase} empresaId={centralEmpresaId}/>}
-        {tab === "home" && isMaster && <ConnectMirror client={supabase} mode="VENDAS"/>}
         {tab === "home" && (
           <HomeCompactV47
             data={data}
