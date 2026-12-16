@@ -58,20 +58,12 @@
 
 .ft-send-icon{display:inline-block;font-size:1.55rem;line-height:1.12;margin-inline-end:.4em;vertical-align:middle}
 .ft-send-icon-truck{font-size:2.5rem}
-#ft-campo-7 .ow-actions>button:has(.ft-send-icon){display:inline-flex;align-items:center;justify-content:center;gap:.4rem}
-#ft-campo-7 .ow-actions>button>.ft-send-icon{flex-shrink:0;margin-inline-end:0}
-@media(max-width:520px){#ft-campo-7 .ow-actions>button:has(.ft-send-icon){flex-direction:column;gap:.3rem}}
 
 .ft-send-icon::before{content:attr(data-symbol)}
 
 .ow .ft-compact-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .ow .ft-compact-actions>button{width:auto;max-width:100%;min-width:0;min-height:44px;margin:0;padding:6px 10px;font-size:12px;white-space:nowrap}
 
-.ft-send-list{display:grid}
-.ft-send-list>details+details{border-top:1px solid #d2dfe9}
-.ft-send-list>details>summary{padding:.65rem 0;min-height:44px;box-sizing:border-box;cursor:pointer;font-weight:650}
-.ft-send-list>details[open]{padding-bottom:.65rem}
-.ft-send-list>details>.ow-preview{margin:0}
 
 
 /* Padrão de ações aprovado: somente botões explicitamente classificados. */
