@@ -1,6 +1,5 @@
 import {BILLING_WHATSAPP,INTERNAL_OS_CANCELLED} from '../../../supabase/functions/orders-workflow/internal-os-cancellation.mjs';
 import {canEditPurchase} from '../../../supabase/functions/orders-workflow/complements.mjs';
-import {customerDisplayName} from './customer-search.mjs';
 import {ordersForUnit} from './orders-unit-scope.mjs';
 import {GESTAO_ICON,PURCHASES_TITLE} from './gestao-brand.js';
 import FtActionIcon from './FtActionIcon.jsx';
@@ -284,7 +283,7 @@ function WarehouseStockImport({load,unitName,busy,onImport}){
  </>;
 }
 
-function LoadDestination({load,buyerName,clients,disabled,onSave}){
+function LoadDestination({load,buyerName,clients,disabled,onSave,onAddCustomer}){
  const type=load.destinoTipo==='VENDA DIRETA'||clients.length?'VENDA DIRETA':
   load.destinoTipo==='GALPÃO'&&load.destinacaoExclusiva?'GALPÃO':'A DEFINIR';
  const address=load.destino&&load.destino!=='A DEFINIR'?load.destino:buyerName||'';
@@ -293,6 +292,16 @@ function LoadDestination({load,buyerName,clients,disabled,onSave}){
  const recommended=selected==='VENDA DIRETA'?
   [...new Set(clients.flatMap(client=>client.delivery.addresses.length?client.delivery.addresses:[client.nome]))].join(' / ')||buyerName:
   buyerName;
+ async function saveDestination(){
+  await onSave(selected,draft.address.trim());
+  setDraft(null);
+ }
+ async function addCustomer(){
+  try{
+   if(draft&&(draft.address.trim()||type==='GALPÃO'))await saveDestination();
+   onAddCustomer();
+  }catch{/* O formulário já apresenta a falha da gravação. */}
+ }
  return <div className="ft-client">
   <Field label="Unidade compradora" value={buyerName||'A definir'}/>
   <label>Destino da carga
@@ -302,11 +311,12 @@ function LoadDestination({load,buyerName,clients,disabled,onSave}){
     <option value="VENDA DIRETA">Clientes vinculados</option>
    </select>
   </label>
+  {selected==='VENDA DIRETA'&&onAddCustomer&&<button type="button" className="ft-text-button"
+   disabled={disabled} onClick={addCustomer}>Adicionar cliente</button>}
   <label>Endereço de destino<input value={draft?.address??address} placeholder={recommended||''} disabled={disabled}
    onChange={event=>setDraft({type:selected,address:event.target.value})}/></label>
-  {draft&&<button type="button" className="ft-outline" disabled={disabled} onClick={()=>{
-   onSave(selected,draft.address.trim()).then(()=>setDraft(null)).catch(()=>{});
-  }}>Salvar destino</button>}
+  {draft&&<button type="button" className="ft-outline" disabled={disabled}
+   onClick={()=>saveDestination().catch(()=>{})}>Salvar destino</button>}
  </div>;
 }
 
@@ -400,8 +410,6 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
  ]));
  const buyerUnit=(data.unidades||[]).find(unit=>unit.id===c.unidadeId);
  const buyerName=buyerUnit?.nome||c.unidade;
- const destinationCustomers=c.destinoTipo==='VENDA DIRETA'?(c.clientesDestinoIds||[]).map(id=>
-  (data.clientes||[]).find(customer=>customer.id===id)).filter(Boolean).map(customerDisplayName):[];
  const stockUnit=(data.unidades||[]).find(unit=>unit.id===c.destinoEstoqueUnidadeId&&unit.ativo!==false);
  const destinationLocked=!!(c.finalizadaEm||c.estoqueConsolidado||c.status==='CANCELADA');
  const documentActionsLocked=busy||!!c.finalizadaEm||c.status==='CANCELADA';
@@ -475,10 +483,9 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
    {renderFreightReceiptStatus?.(c)}
   </Panel>
 
-  <Panel part title="3. Distribuição" showTitle={false} aside={(!c.destinacaoExclusiva||c.destinoTipo==="VENDA DIRETA")&&<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Adicionar cliente</button>}>
+  <Panel part title="3. Distribuição" showTitle={false}>
    <LoadDestination key={c.id} load={c} buyerName={buyerName} clients={clients} disabled={busy||destinationLocked||!onSetDestination}
-    onSave={(type,address)=>onSetDestination(c.id,type,address)}/>
-   {destinationCustomers.length>0&&<Field label="Clientes previstos para entrega" value={destinationCustomers.join(' / ')}/>}
+    onSave={(type,address)=>onSetDestination(c.id,type,address)} onAddCustomer={onGo?()=>go('venda',3):undefined}/>
    {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&<Field label="Destino interno" value="Forte Atacarejo Ltda. — sem faturamento ao cliente"/>}
    {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!c.estoqueConsolidado&&c.status!=='CANCELADA'&&<div className="ft-client">
     <Pill tone="warn">Entrada no estoque pendente</Pill>
