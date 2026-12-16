@@ -2,7 +2,7 @@ import {useEffect, useState} from 'react';
 import './central-customers.css';
 
 const pageSize = 15;
-const columns = 'documento,razao_social,nome_fantasia,telefone,email,cep,logradouro,numero,complemento,bairro,cidade,uf,site,inscricao_estadual,situacao_cadastral,regime_tributario';
+const columns = 'id,documento,razao_social,nome_fantasia,apelido,telefone,whatsapp,email,cep,logradouro,numero,complemento,bairro,cidade,uf,site,inscricao_estadual,situacao_cadastral,regime_tributario';
 
 export async function searchCentralCustomers(client, empresaId, term, page, signal, uf = '') {
   const search = term.trim();
@@ -17,7 +17,7 @@ export async function searchCentralCustomers(client, empresaId, term, page, sign
   } else if (search) {
     const name = search.replace(/[^\p{L}\p{N} '’-]/gu, ' ').trim();
     if (name.length < 3) return {data: [], hasMore: false};
-    query = query.or(`razao_social.ilike.%${name}%,nome_fantasia.ilike.%${name}%,cidade.ilike.%${name}%`);
+    query = query.or(`razao_social.ilike.%${name}%,nome_fantasia.ilike.%${name}%,apelido.ilike.%${name}%,cidade.ilike.%${name}%`);
   }
   const response = await query.order('documento').range(start, start + pageSize).abortSignal(signal);
   if (response.error) return response;
