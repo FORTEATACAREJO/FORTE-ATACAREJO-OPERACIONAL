@@ -315,6 +315,28 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.evaluate(()=>window.sharedFile),'OS-000002-ORDEM-CARREGAMENTO.pdf');
 
 
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:/Voltar a Compras/}).click();
+ const scopedFixture=await page.evaluate(()=>window.snapshotData());
+ const [firstScope,secondScope]=scopedFixture.cargas;
+ scopedFixture.solicitacoesCredito=[firstScope,secondScope].map((load,index)=>({
+  id:'credit-scope-'+index,status:'PENDENTE',cliente:index?'Cliente somente da segunda OS':'Cliente somente da primeira OS',
+  minimum:100,venda:{osVendaId:load.id,clienteId:'c',condicaoPagamento:'7 dias',itens:[]},
+ }));
+ await page.evaluate(fixture=>window.restoreData(fixture),scopedFixture);
+ const scopeSelector=page.getByLabel('Selecionar carga do Forte Gestão');
+ await scopeSelector.selectOption(firstScope.id);
+ await page.getByRole('button',{name:'Abrir compra',exact:true}).click();
+ await page.getByText('Solicitações de limite de crédito',{exact:true}).click();
+ assert(await page.getByText('Cliente somente da primeira OS',{exact:false}).isVisible());
+ assert.equal(await page.getByText('Cliente somente da segunda OS',{exact:false}).count(),0);
+ await page.getByRole('button',{name:/Voltar a Compras/}).click();
+ await scopeSelector.selectOption(secondScope.id);
+ await page.getByRole('button',{name:'Abrir compra',exact:true}).click();
+ await page.getByText('Solicitações de limite de crédito',{exact:true}).click();
+ assert(await page.getByText('Cliente somente da segunda OS',{exact:false}).isVisible());
+ assert.equal(await page.getByText('Cliente somente da primeira OS',{exact:false}).count(),0);
+
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'horizontal overflow');assert.deepEqual(errors,[]);console.log('PASS: independent supplier/sale/order tabs, real filtered fixture catalogs, approved sale, no invented matching, no overflow: '+size.width);
  await page.close();
 }
