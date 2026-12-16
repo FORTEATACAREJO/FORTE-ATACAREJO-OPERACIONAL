@@ -323,7 +323,7 @@ function LoadDestination({load,buyerName,clients,disabled,onSave,onAddCustomer})
  </div>;
 }
 
-export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onStartEmailPurchase,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onDriverActions,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onUnlinkSale,onValidateDocument,onReleasePallets,onFinalize,onCancelPurchase,onNotifySupplierCancellation,onRetryCancellationNotices,onPurgeTestOrder,onPurgeTestOrders,onPurchaseToolbar,onBillingActions,onCustomerQuote,onReviewDriver,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onStartEmailPurchase,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onUnlinkSale,onValidateDocument,onReleasePallets,onFinalize,onCancelPurchase,onNotifySupplierCancellation,onRetryCancellationNotices,onPurgeTestOrder,onPurgeTestOrders,onPurchaseToolbar,onBillingActions,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>ordersForUnit(data.cargas,unitFilter).filter(x=>x?.id).reverse(),[data.cargas,unitFilter]);
  const [selection,setSelection]=useState(initialCargaId);
  const [actionPanel,setActionPanel]=useState(null);
@@ -524,18 +524,6 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
    </div>
   </Panel>
 
-  </Panel>
-
-  <Panel title="Envios da carga" id="ft-campo-7">
-   <div className="ft-send-list" key={c.id}>
-    <details name="ft-envios"><summary>Ordem de carregamento</summary>
-     {onReviewDriver?onReviewDriver(c,<button type="button" className="ft-outline" onClick={()=>go('ordem',7)}>Preparar ordem</button>):<>
-      <button type="button" className="ft-outline" onClick={()=>go('ordem',7)}>{c.ordemRevisadaEm?'Abrir ordem':'Conferir ordem para envio'}</button>
-      {c.ordemRevisadaEm&&onDriverActions?.(c)}
-     </>}
-    </details>
-    {order&&order.status!=='CANCELADO'&&onCustomerQuote&&<details name="ft-envios"><summary>Orçamento do cliente</summary>{onCustomerQuote(order,d.sales)}</details>}
-   </div>
   </Panel>
 
   <Panel title="5. Documentos da carga">

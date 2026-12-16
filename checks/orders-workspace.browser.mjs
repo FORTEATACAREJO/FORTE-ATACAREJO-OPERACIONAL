@@ -126,22 +126,19 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert(await freightUpload.isEnabled());
  assert.equal(await documentPanel.getByText('Dossiê de faturamento — Juliana',{exact:true}).count(),0);
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de fechamento — Pedro$/}).click();
- const sends=page.locator('#ft-campo-7');
- assert.equal(await sends.locator('.ft-send-list > details[open]').count(),0);
- assert((await sends.boundingBox()).height<440);
+ assert.equal(await page.getByText('Envios da carga',{exact:true}).count(),0);
  await page.getByRole('button',{name:'Fornecedor',exact:true}).click();
  const supplierPanel=page.getByRole('region',{name:'Pedido ao fornecedor',exact:true});
  assert(await supplierPanel.isVisible());
- assert.equal(await sends.getByText('Pedido ao fornecedor',{exact:true}).count(),0);
  assert(await supplierPanel.getByRole('radio',{name:'E-mail',exact:true}).isChecked());
  assert(await supplierPanel.getByRole('button',{name:'Confirmar e enviar por e-mail',exact:true}).isEnabled());
  await supplierPanel.getByText('Prévia do pedido ao fornecedor',{exact:true}).click();
  assert(await supplierPanel.getByRole('button',{name:'Baixar prévia em PDF',exact:true}).isVisible());
- await sends.getByText('Ordem de carregamento',{exact:true}).click();
- assert(await sends.getByRole('button',{name:'Enviar PDF ao motorista',exact:true}).isDisabled());
- await sends.getByText('Orçamento do cliente',{exact:true}).click();
- assert(await sends.getByRole('region',{name:'Orçamento do cliente'}).getByText('Vincule uma venda', {exact:false}).isVisible());
- assert.equal(await sends.getByText('Enviar dossiê de fechamento',{exact:true}).count(),0);
+ const purchaseToolbar=page.getByRole('group',{name:'Ações do pedido',exact:true});
+ await purchaseToolbar.getByRole('button',{name:'Faturamento',exact:true}).click();
+ const billingPanel=page.getByRole('region',{name:'Faturamento da OS'});
+ await billingPanel.getByRole('button',{name:'Orçamento do cliente',exact:true}).click();
+ assert(await billingPanel.getByRole('region',{name:'Orçamento do cliente'}).getByText('Vincule uma venda',{exact:false}).isVisible());
  assert.equal(await page.getByRole('button',{name:'Enviar dossiê para Pedro — WhatsApp',exact:true}).count(),0);
  assert.equal(await page.getByRole('button',{name:'Enviar dossiê para Juliana — WhatsApp',exact:true}).count(),0);
  assert.equal(await page.getByRole('link',{name:'Abrir WhatsApp de Pedro'}).count(),0);
@@ -160,8 +157,8 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
 
  await page.getByRole('button',{name:'Link de atualização cadastral'}).click();const intake=page.getByRole('region',{name:'Atualização cadastral por link'});await intake.waitFor();const box=intake.getByRole('checkbox',{name:'Categoria CNH',exact:true});await box.waitFor();assert.equal(await box.evaluate(e=>Math.round(e.getBoundingClientRect().width)),20);assert.equal(await box.evaluate(e=>Math.round(e.getBoundingClientRect().height)),20);assert.equal(await box.evaluate(e=>getComputedStyle(e.closest('label')).flexDirection),'row');assert(await intake.getByRole('heading',{name:'Motorista',exact:true}).isVisible());assert(await intake.getByRole('heading',{name:'Veículo',exact:true}).isVisible());assert(await intake.getByRole('heading',{name:'Proprietário',exact:true}).isVisible());assert.equal(await intake.getByRole('checkbox',{name:'CPF ou CNPJ do proprietário',exact:true}).count(),0);assert.equal(await intake.getByRole('checkbox',{name:'CNH frente',exact:true}).count(),0);assert(await intake.getByRole('checkbox',{name:'Chave Pix do frete',exact:true}).isVisible());const initial=await box.isChecked();await box.click();assert.equal(await box.isChecked(),!initial);await intake.getByRole('button',{name:'Limpar seleção'}).click();assert.equal(await intake.getByRole('button',{name:'Gerar link individual (7 dias)'}).isDisabled(),true);
 
- await sends.getByText('Ordem de carregamento',{exact:true}).click();
- await page.getByRole('button',{name:'Preparar ordem',exact:true}).click();
+ await purchaseToolbar.getByRole('button',{name:'Motorista',exact:true}).click();
+ await page.getByRole('button',{name:'Preparar ordem ao motorista',exact:true}).click();
  assert.equal(await page.getByLabel('1. Número oficial do pedido do fornecedor',{exact:true}).count(),1);
  assert.equal(await page.getByLabel('Documento / retorno conferido',{exact:true}).count(),0);
  assert.equal(await page.getByRole('button',{name:'Salvar motorista e condições da carga',exact:true}).count(),1,'a ordem deve abrir vinculada a mesma carga do dossiê');
