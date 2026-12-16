@@ -14,3 +14,20 @@ export async function lookupCentralCustomer(client, empresaId, cnpj) {
     },
   };
 }
+
+
+export const customerDocumentDigits = value => String(value || '').replace(/\D/g, '');
+
+export function centralCustomerDraft(row) {
+  const {documento, razao_social, nome_fantasia, apelido, site, inscricao_estadual, situacao_cadastral, regime_tributario,
+    cep, logradouro, numero, complemento, bairro, cidade, uf, telefone, whatsapp, email} = row;
+  return {
+    documento: customerDocumentDigits(documento), nome: nome_fantasia || razao_social || apelido || '',
+    razaoSocial: razao_social, nomeFantasia: nome_fantasia, apelido,
+    tipoPessoa: customerDocumentDigits(documento).length === 11 ? 'FISICA' : 'JURIDICA',
+    inscricaoEstadual: inscricao_estadual, situacaoCadastral: situacao_cadastral,
+    regimeTributario: regime_tributario, website: site || '', cep: customerDocumentDigits(cep),
+    logradouro, numero, complemento, bairro, cidade, uf, telefone, whatsapp, email,
+    ativo: true, fonteCadastro: 'Central de Cadastros',
+  };
+}
