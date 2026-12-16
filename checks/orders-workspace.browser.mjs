@@ -291,6 +291,36 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.evaluate(()=>window.sharedFile),'OS-000002-ORDEM-CARREGAMENTO.pdf');
 
 
+ page.once('dialog',dialog=>dialog.accept());
+ await page.getByRole('button',{name:/Voltar a Compras/}).click();
+ const firstLoad=await page.evaluate(()=>window.fixtureState.cargas[0].id);
+ await page.getByLabel('Selecionar carga do Forte Gestão').selectOption(firstLoad);
+ await page.getByRole('button',{name:'Adicionar cliente',exact:true}).click();
+ const directCustomer=page.getByRole('combobox',{name:'Cliente, fantasia ou CPF/CNPJ',exact:true});
+ await directCustomer.selectOption('cad-romeu-central');
+ await page.getByRole('combobox',{name:'Vendedor',exact:true}).selectOption('v');
+ await page.getByRole('combobox',{name:'Produto 1',exact:true}).selectOption('p');
+ await page.getByLabel('Quantidade 1',{exact:true}).fill('10');
+ await page.getByLabel('Forma de recebimento',{exact:true}).selectOption('BOLETO');
+ await page.getByLabel('Condição / prazo do cliente',{exact:true}).fill('7 DIAS');
+ const another=page.getByRole('button',{name:'Gravar e adicionar outro cliente',exact:true});
+ await another.click();
+ const limit=page.getByRole('region',{name:'Limite de crédito',exact:true});
+ await limit.getByLabel('Novo limite de crédito (R$)').fill('100.000,00');
+ assert(await limit.getByRole('button',{name:'Salvar limite e gravar venda',exact:true}).isEnabled());
+ await limit.getByRole('button',{name:'Salvar limite',exact:true}).click();
+ await page.getByRole('status').filter({hasText:'Limite de crédito salvo'}).waitFor();
+ assert.equal(await directCustomer.inputValue(),'cad-romeu-central');
+ assert.equal(await page.getByLabel('Quantidade 1',{exact:true}).inputValue(),'10');
+ assert.equal(await page.evaluate(()=>window.fixtureState.vendas.some(v=>v.clienteId==='cad-romeu-central')),false);
+ await another.click();
+ await page.getByRole('status').filter({hasText:'Selecione o próximo cliente desta OS'}).waitFor();
+ assert.equal(await directCustomer.inputValue(),'');
+ assert.equal(await page.getByRole('navigation',{name:'Navegação de compras'}).getByText('OS-000001',{exact:true}).count(),1);
+ assert.equal(await page.evaluate(()=>window.fixtureState.vendas.find(v=>v.clienteId==='cad-romeu-central').cargaId),firstLoad);
+ assert.equal(await page.evaluate(()=>window.fixtureState.clientes.find(c=>c.id==='cad-romeu-central').limiteCredito),100000);
+ if(size.width===390)assert.equal(await directCustomer.evaluate(el=>getComputedStyle(el).fontSize),'17px');
+
  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'horizontal overflow');assert.deepEqual(errors,[]);console.log('PASS: independent supplier/sale/order tabs, real filtered fixture catalogs, approved sale, no invented matching, no overflow: '+size.width);
  await page.close();
 }

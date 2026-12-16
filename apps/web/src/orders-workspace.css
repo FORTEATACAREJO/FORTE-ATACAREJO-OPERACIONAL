@@ -172,3 +172,12 @@ button.ow-operational-save:focus-visible,button.ow-operational-cancel:focus-visi
 }
 .ow-communications-dialog::backdrop { background: #0008; }
 .ow-communications-dialog > form { justify-content: flex-end; }
+
+@media (max-width: 700px) {
+  .ow.ow-sale-editor label { font-size: 15px; }
+  .ow.ow-sale-editor input,
+  .ow.ow-sale-editor select { font-size: 17px; }
+  .ow.ow-sale-editor .ow-hint,
+  .ow.ow-sale-editor .ow-total { font-size: 14px; line-height: 1.5; }
+  .ow.ow-sale-editor .ow-actions button { font-size: 16px; }
+}
