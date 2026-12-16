@@ -65,11 +65,15 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByText('Registrar envio feito fora do sistema / portal',{exact:true}).count(),0);
  const addCustomer=page.getByRole('button',{name:'Adicionar cliente',exact:true});
  assert.equal(await addCustomer.count(),0);
+ assert(await page.getByLabel('Endereço de destino',{exact:true}).isVisible());
  await distribution.selectOption('VENDA DIRETA');
  assert.equal(await addCustomer.count(),1);
+ assert.equal(await page.getByLabel('Endereço de destino',{exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Salvar destino',exact:true}).count(),0);
  await addCustomer.click();
  const customerSearch=page.getByLabel('Pesquisar Cliente, fantasia ou CPF/CNPJ',{exact:true});
- assert(await customerSearch.isVisible());
+ await customerSearch.waitFor();
+ assert.equal(await page.evaluate(()=>window.fixtureState.cargas[0].destinoTipo),'VENDA DIRETA');
  await customerSearch.fill('Romeu');
  const centralResult=page.getByRole('button',{name:'FAZENDA ROMEU — Piracanjuba/GO',exact:true});
  await centralResult.click();
