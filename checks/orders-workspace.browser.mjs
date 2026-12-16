@@ -35,8 +35,12 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(page.context().pages().length,1);
  await page.getByRole('region',{name:'FORTE GESTÃO — Compras'}).waitFor();
  assert.equal(await page.locator('.ow-tabs').count(),0);
- assert.equal(await page.getByLabel('Selecionar carga do Forte Gestão',{exact:true}).locator('option').count(),1);
- assert.equal(await page.getByLabel('Selecionar carga do Forte Gestão',{exact:true}).locator('option').first().innerText(),'OS-000001');
+ const firstOSPicker=page.getByLabel('Selecionar carga do Forte Gestão',{exact:true});
+ assert.equal(await firstOSPicker.inputValue(),'');
+ assert.equal(await page.getByRole('heading',{name:'1. Compra, fornecedor e paletes',exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Adicionar cliente',exact:true}).count(),0);
+ await firstOSPicker.selectOption({label:'OS-000001'});
+ assert(await page.getByRole('heading',{name:'3. Distribuição · OS-000001',exact:true}).isVisible());
  assert.equal(await page.locator('.ft-summary,.ft-protocol,.ft-status').count(),0);
  assert.equal(await page.getByLabel('Protocolo do pedido',{exact:true}).count(),0);
  assert.equal(await page.getByRole('heading',{name:'1. Compra, fornecedor e paletes',exact:true}).count(),1);
@@ -353,7 +357,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  filteredFixture.cargas[0].unidadeId='u-filtro';
  await page.evaluate(fixture=>window.restoreData(fixture),filteredFixture);
  await page.getByRole('combobox',{name:'Unidade da operação',exact:true}).selectOption('u-filtro');
- await page.getByRole('heading',{name:'Nenhuma carga localizada',exact:true}).waitFor();
+ await page.getByRole('heading',{name:'Selecione a OS para trabalhar',exact:true}).waitFor();
  assert.equal(await scopeSelector.inputValue(),'');
  await scopeSelector.selectOption(firstScope.id);
  await page.getByText('Operação da carga',{exact:true}).waitFor();

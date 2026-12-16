@@ -360,7 +360,7 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
   loadHeading.current?.scrollIntoView?.({block:'start'});
  },[loadView]);
  const requestedCargaId=selection||initialCargaId;
- const cargaId=requestedCargaId?(cargas.some(c=>c.id===requestedCargaId)?requestedCargaId:''):cargas[0]?.id||'';
+ const cargaId=cargas.some(c=>c.id===requestedCargaId)?requestedCargaId:'';
  function selectCarga(id){
   setSelection(id);
   onSelectCarga?.(id);
@@ -398,11 +398,28 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
    setLoadView(null);
   }}/>
  </section>;
- if(!d)return <section className="ft-app" aria-label={PURCHASES_TITLE}><header className="ft-top"><FtTitle subtitle="Criação e acompanhamento de pedidos"/><FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={setLoadView}/></header><Panel title="Nenhuma carga localizada">{cargas.length?<label>Nossa OS
-   <select aria-label="Selecionar carga do Forte Gestão" value="" disabled={busy} onChange={event=>selectCarga(event.target.value)}>
-    <option value="">Selecione uma OS</option>
-    {cargas.map(load=><option key={load.id} value={load.id}>{load.numeroOS||load.codigo}</option>)}
-   </select></label>:unitFilter?<p>Nenhuma carga vinculada à unidade selecionada.</p>:<p>Cadastre um pedido ao fornecedor para iniciar o primeiro dossiê.</p>}<button type="button" className="ft-primary" onClick={startManual}>Criar pedido ao fornecedor</button>{agentButton}</Panel></section>;
+ const cargasPendentes=pendingLoads.filter(load=>load.keys.some(key=>!['finalizada','cancelada'].includes(key))).length;
+ const overviewHeader=(
+  <header className="ft-top">
+   <FtTitle subtitle="Criação e acompanhamento de pedidos"/>
+   <div className="ft-top-actions"><button type="button" className="ft-primary ft-create-btn ft-approve-action" onClick={startManual}>Novo pedido</button>{onStartEmailPurchase&&<button type="button" className="ft-outline" onClick={onStartEmailPurchase}>Fazer pedido pelo e-mail</button>}<FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
+   {agentButton}
+  </header>
+ );
+ const pendingCenter=(
+  <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · <Pill tone={cargasPendentes?'warn':'good'}>{cargasPendentes?`${cargasPendentes} carga(s) a conferir`:'Sem pendências'}</Pill></summary><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div></details>
+ );
+ if(!d)return <section className="ft-app ft-overview" aria-label={PURCHASES_TITLE}>
+  {overviewHeader}
+  {pendingCenter}
+  <Panel title={cargas.length?'Selecione a OS para trabalhar':'Nenhuma carga localizada'}>
+   {cargas.length?<label>Nossa OS
+    <select aria-label="Selecionar carga do Forte Gestão" value="" disabled={busy} onChange={event=>selectCarga(event.target.value)}>
+     <option value="">Selecione uma OS</option>
+     {cargas.map(load=><option key={load.id} value={load.id}>{load.numeroOS||load.codigo}</option>)}
+    </select></label>:unitFilter?<p>Nenhuma carga vinculada à unidade selecionada.</p>:<p>Grave um pedido ao fornecedor para abrir o dossiê da OS.</p>}
+  </Panel>
+ </section>;
  const {carga:c,order,supplier,driver,clients,reconciliation:r,finance,pallets,documents,items,timeline}=d;
  const invoice=c.nfPreenchimento||order?.nfPreenchimento;
  const invoiceReady=supplierInvoiceReady(data.documentos||[],c,invoice);
@@ -426,15 +443,10 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
  const documentActionsLocked=busy||!!c.finalizadaEm||c.status==='CANCELADA';
  const customerDocs=documents.filter(doc=>doc.clienteId||doc.vendaId);
  const conciliada=r.status==='CONCILIADA';
- const cargasPendentes=pendingLoads.filter(l=>l.keys.some(k=>!['finalizada','cancelada'].includes(k))).length;
  const needsPalletAttention=pallets.status!=='REGRA CADASTRADA';
  return <section className="ft-app ft-overview" aria-label={PURCHASES_TITLE}>
-  <header className="ft-top">
-   <FtTitle subtitle="Criação e acompanhamento de pedidos"/>
-   <div className="ft-top-actions"><button type="button" className="ft-primary ft-create-btn ft-approve-action" onClick={startManual}>Novo pedido</button>{onStartEmailPurchase&&<button type="button" className="ft-outline" onClick={onStartEmailPurchase}>Fazer pedido pelo e-mail</button>}<FtOptions onRegistry={onRegistry} onUsers={onUsers} canConfigure={!!onInternalRecipients} extraActions={extraActions} onSelect={v=>{setPendingFilter('');setLoadView(v);}}/></div>
-   {agentButton}
-  </header>
-  <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · <Pill tone={cargasPendentes?'warn':'good'}>{cargasPendentes?`${cargasPendentes} carga(s) a conferir`:'Sem pendências'}</Pill></summary><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div></details>
+  {overviewHeader}
+  {pendingCenter}
   <div className="ft-picker"><label htmlFor="ft-carga">Nossa OS</label><select id="ft-carga" aria-label="Selecionar carga do Forte Gestão" value={cargaId} disabled={busy} onChange={event=>selectCarga(event.target.value)}>{cargas.map(x=>{const linked=(data.comprasFornecedor||[]).find(o=>o.id===x.compraFornecedorId||o.cargaId===x.id);return <option key={x.id} value={x.id}>{linked?.numero||x.numeroOS||'OS não vinculada'}</option>;})}</select>
    <div className="ft-load-actions" role="group" aria-label="Ações da carga">
     {!onPurchaseToolbar&&<button type="button" className="ft-outline ft-action-edit" disabled={busy||!order?.id||!onGo||!canEditPurchase(data,order)} onClick={()=>go('fornecedor',1)}>✎ Editar compra</button>}
@@ -494,7 +506,7 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
    {renderFreightReceiptStatus?.(c)}
   </Panel>
 
-  <Panel part title="3. Distribuição" showTitle={false}>
+  <Panel part title={'3. Distribuição · '+(order?.numero||c.numeroOS||c.codigo)}>
    <LoadDestination key={c.id} load={c} buyerName={buyerName} clients={clients} disabled={busy||destinationLocked||!onSetDestination}
     onSave={(type,address)=>onSetDestination(c.id,type,address)} onAddCustomer={onGo?()=>go('venda',3):undefined}/>
    {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&<Field label="Destino interno" value="Forte Atacarejo Ltda. — sem faturamento ao cliente"/>}
