@@ -856,6 +856,7 @@ export default function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const workflowBusy = useRef(false);
   const [workflowInitialTab,setWorkflowInitialTab]=useState("dossie");
+  const [purchaseLoadId,setPurchaseLoadId]=useState("");
   const [counterInitialMode,setCounterInitialMode]=useState("VENDA");
   useEffect(() => {
     if(!supabaseConfigured)return;
@@ -1001,7 +1002,7 @@ export default function App() {
     return remote;
   }
   function navigateOperation(screen) {
-    if (screen === "comprasFornecedor") setWorkflowInitialTab("dossie");
+    if (screen === "comprasFornecedor") {setPurchaseLoadId("");setWorkflowInitialTab("dossie");}
     setTab(screen);
   }
   const navigation = workspaceNavigation(canAccessGroup,canAccessTab);
@@ -2363,7 +2364,7 @@ export default function App() {
           <HomeCompactV47
             data={data}
             onSale={()=>{setWorkflowInitialTab("venda");setTab("comprasFornecedor");}}
-            onPurchase={()=>{setWorkflowInitialTab("fornecedor");setTab("comprasFornecedor");}}
+            onPurchase={()=>{setPurchaseLoadId("");setWorkflowInitialTab("fornecedor");setTab("comprasFornecedor");}}
             canAccess={canAccessTab}
             canBuy={canAccessTab("comprasFornecedor","editar")}
             navigation={navigation}
@@ -3124,7 +3125,7 @@ export default function App() {
         )}
         {tab === "painelUnicoVendas" && <OperationSheet key="vendas" salesNavigation={<OperationContextNav compact screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>} data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
         {tab==="comprasFornecedor"&&(integratedPurchases?
-          <PedidosFTApp key={workflowInitialTab} data={cloudReady.current?data:null} profile={getAuthContext()?.profile||currentUser}
+          <PedidosFTApp key={workflowInitialTab+":"+purchaseLoadId} focusCargaId={purchaseLoadId} data={cloudReady.current?data:null} profile={getAuthContext()?.profile||currentUser}
             dossierNavigation={<OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>}
             initialTab={workflowInitialTab} onRefresh={refreshPurchases} onCommit={commitPurchaseWorkflow}
             onStateChange={displayCloudState} onNavigate={setTab}
@@ -3134,7 +3135,14 @@ export default function App() {
             onOpenPurchases={isMaster?setWorkflowInitialTab:undefined} onNavigate={setTab}
             onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})}/>)}
         {tab === "painelCompras" && <PurchasesDestinationPanel data={data} onNavigate={setTab} />}
-        {tab === "painelCargas" && <OperationSheet key="cargas" loadsOnly onNewLoad={canAccessTab("planejamento", "editar")?()=>setTab("planejamento"):undefined} data={data} currentUser={currentUser} canEdit={canAccessTab("painelCargas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
+        {tab === "painelCargas" && <OperationSheet key="cargas" loadsOnly onOpenOS={isMaster&&canAccessTab("comprasFornecedor")?cargaId=>{
+          const carga=data.cargas.find(item=>item.id===cargaId);
+          if(!carga||!data.comprasFornecedor?.some(order=>order.id===carga.compraFornecedorId||order.cargaId===cargaId))return false;
+          setPurchaseLoadId(cargaId);
+          setWorkflowInitialTab("dossie");
+          setTab("comprasFornecedor");
+          return true;
+        }:undefined} onNewLoad={canAccessTab("planejamento", "editar")?()=>setTab("planejamento"):undefined} data={data} currentUser={currentUser} canEdit={canAccessTab("painelCargas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
         {tab === "ordensCarregamento" && <OrdersWorkspace onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} data={data} onCommit={commitOrderWorkflow} currentUser={currentUser} initialTab="ordem" onNavigate={setTab} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} />}
         {tab === "todasCargas" && (
           <TodasCargas

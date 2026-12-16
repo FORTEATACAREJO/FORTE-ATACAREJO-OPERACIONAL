@@ -25,7 +25,7 @@ test('o endereço antigo abre Compras na interface principal e preserva o convit
   assert.equal(redirected,'https://forte-vendas.onrender.com/?cadastro=1&forte_view=comprasFornecedor');
  }
  assert.match(read('App.jsx'), /integratedPurchases=tab==="comprasFornecedor"&&isMaster/);
- assert.match(read('App.jsx'), /onPurchase=\{\(\)=>\{setWorkflowInitialTab\("fornecedor"\);setTab\("comprasFornecedor"\);\}\}/);
+ assert.match(read('App.jsx'), /onPurchase=\{\(\)=>\{setPurchaseLoadId\(""\);setWorkflowInitialTab\("fornecedor"\);setTab\("comprasFornecedor"\);\}\}/);
  assert.doesNotMatch(read('OrdersWorkspace.jsx'), /href="\/pedidos-ft.html"/);
 });
 
@@ -49,8 +49,10 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
     };
     function App(){
      const [data,setData]=useState(initial);
+     const [mount,setMount]=useState(0);
+     window.reopenPurchase=()=>setMount(prev=>prev+1);
      return <main><nav aria-label="Forte Gestão">Início · Compras · Cargas</nav><Purchases
-       profile={profile} data={data} initialTab="fornecedor"
+       key={mount} profile={profile} data={data} initialTab="fornecedor"
        dossierNavigation={<OperationContextNav screen="comprasFornecedor" canAccess={()=>true} onNavigate={()=>{}}/>} onCommit={async body=>{
         const out=applyWorkflow(data,body,profile,{id:crypto.randomUUID(),at:'2026-12-11T20:00:00Z'});
         setData(out.state);window.purchaseState=out.state;return out.result;
@@ -105,6 +107,11 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
   await waitFor(()=>[...document.querySelectorAll('h3')].some(el=>el.textContent==='Novo pedido'));
   assert.equal(purchaseNav(),null);
   assert.ok(document.querySelector('select[aria-label="Fornecedor"]'));
+  await select('Fornecedor','ciplan');
+  const initialSupplier=document.querySelector('select[aria-label="Fornecedor"]');
+  await waitFor(()=>[...Array(window.localStorage.length)].some((_,index)=>window.localStorage.key(index).startsWith('forte:pedido-rascunho:')));
+  window.reopenPurchase();
+  await waitFor(()=>{const current=document.querySelector('select[aria-label="Fornecedor"]');return current&&current!==initialSupplier&&current.value==='ciplan';});
   await (await button('Voltar a Compras')).click();
   await waitFor(()=>document.querySelector('.pedidos-ft-page > .pedidos-ft-standalone .ft-app'));
   assert.deepEqual([...purchaseNav().querySelectorAll('button')].map(el=>el.textContent),
@@ -130,6 +137,7 @@ test('o Agente Master abre a prévia e entrega o pedido ao editor na mesma tela 
   assert.equal(window.purchaseState.comprasFornecedor[0].itens[0].qtd,40);
   assert.equal(window.purchaseState.comunicacoes?.length||0,0);
   const generated=await waitFor(()=>document.querySelector('[aria-label="Pedido gerado"]'));
+  assert.equal([...Array(window.localStorage.length)].some((_,index)=>window.localStorage.key(index).startsWith('forte:pedido-rascunho:')),false);
   assert.match(generated.querySelector('h3').textContent,/OS-000001/);
   assert.deepEqual([...generated.querySelectorAll('button')].map(button=>button.textContent.trim()),
    ['Gravar','Editar','Excluir','Fornecedor','Motorista','Faturamento','Conferência']);

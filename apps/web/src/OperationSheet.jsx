@@ -11,7 +11,7 @@ import './operation-sheet.css';
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const norm=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
 const label=row=>row.load?.numeroOS||row.load?.codigo||row.external?.numeroVenda||row.sales[0]?.numeroVenda||row.id;
-export default function OperationSheet({data,currentUser,canEdit=false,onCommit,onBilling,onRefresh,renderInvoiceFiles,salesNavigation,loadsOnly=false,onNewLoad}){
+export default function OperationSheet({data,currentUser,canEdit=false,onCommit,onBilling,onRefresh,renderInvoiceFiles,salesNavigation,loadsOnly=false,onNewLoad,onOpenOS}){
  const [view,setView]=useForteViewState(loadsOnly?'loads-view':'sheet-view','active',currentUser?.authUserId||currentUser?.id||''),[query,setQuery]=useForteViewState(loadsOnly?'loads-query':'sheet-query','',currentUser?.authUserId||currentUser?.id||''),[selected,setSelected]=useState([]),[editor,setEditor]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
  useForteLayer('operation-sheet-editor',editor,setEditor);
  const closeEditor=()=>{const event=new Event('forte:before-layer-close',{cancelable:true});window.dispatchEvent(event);if(!event.defaultPrevented)setEditor(null);};
@@ -44,7 +44,10 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
    setDeleteSale(null);
   }catch{}
  }
- function workspace(tab,row){setEditor({kind:'workflow',tab,cargaId:row?.load?.id||'',saleIds:row?row.sales.map(v=>v.id):saleIds});}
+ function workspace(tab,row){
+  const cargaId=row?.load?.id;
+  if((tab==='dossie'||tab==='cargas')&&cargaId&&onOpenOS?.(cargaId))return;
+  setEditor({kind:'workflow',tab:tab==='dossie'?'cargas':tab,cargaId:row?.load?.id||'',saleIds:row?row.sales.map(v=>v.id):saleIds});}
  function cancelLoad(load) {
   if(!canAnnulOS)return;
   const motivo=prompt('Motivo da anulação da OS:')?.trim();
@@ -84,11 +87,11 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
   <button type="button" disabled={!canEdit} onClick={()=>setEditor({kind:'invoices',saleIds})}>Agrupar com uma nota fiscal</button>
   <button type="button" disabled={!canEdit} onClick={()=>setEditor({kind:'link',saleIds})}>Vincular à carga existente</button>
  </div>}
- <div className="sheet-mobile-cards" aria-label="Operações no celular">{shown.map(row=>{const c=row.load,ext=row.external;const customers=[...new Set(row.sales.map(v=>v.cliente).filter(Boolean))];const items=row.sales.length?row.sales:c?.itens||ext?.itens||[];return <article className="sheet-mobile-card" key={row.id}>
+ <div className="sheet-mobile-cards" aria-label="Operações no celular">{shown.map(row=>{const c=row.load,ext=row.external;const customers=[...new Set(row.sales.map(v=>v.cliente).filter(Boolean))];const items=row.sales.length?row.sales:c?.itens||ext?.itens||[];const purchase=admin&&loadsOnly&&c&&!row.sales.length?(data.comprasFornecedor||[]).find(o=>o.id===c.compraFornecedorId||o.cargaId===c.id):null;return <article className="sheet-mobile-card" key={row.id}>
  <div className="sheet-mobile-heading"><strong>{label(row)}</strong><input type="checkbox" aria-label={'Selecionar operação '+label(row)} disabled={row.history||!row.sales.length||!canEdit} checked={selected.includes(row.id)} onChange={()=>setSelected(old=>old.includes(row.id)?old.filter(x=>x!==row.id):[...old,row.id])}/></div>
  <strong>{customers.join(' / ')||ext?.cliente||c?.fornecedor||'Carga'}</strong>
  {items.map((v,i)=><div className="sheet-mobile-item" key={v.id||i}><span>{v.produto}</span><b>{v.qtd??v.quantidade??'—'}</b></div>)}
- <strong className="sheet-mobile-total">{money(row.sales.reduce((a,v)=>a+Number(v.totalGeral||v.totalVenda||Number(v.qtd)*Number(v.precoUnitario)),0)||ext?.total)}</strong>
+ <strong className="sheet-mobile-total">{purchase?'Custo da compra '+money(purchase.custoTotal):money(row.sales.reduce((a,v)=>a+Number(v.totalGeral||v.totalVenda||Number(v.qtd)*Number(v.precoUnitario)),0)||ext?.total)}</strong>
  <span className="sheet-mobile-status">{c?.fase||ext?.status||row.sales[0]?.status||'Em operação'}</span>
  <div className="sheet-mobile-actions"><button type="button" onClick={()=>setEditor({kind:'details',rowId:row.id})}>Abrir ficha</button>{!row.history&&c&&<button type="button" onClick={()=>workspace('dossie',row)}>Abrir OS</button>}{!row.history&&!c&&row.sales.length>0&&<button type="button" disabled={!canEdit} onClick={()=>workspace('fornecedor',row)}>Gerar pedido</button>}{c&&!row.history&&<button type="button" disabled={!canEdit} onClick={()=>workspace('ordem',row)}>Motorista</button>}{row.sales.length>0&&<button type="button" className="sheet-green" disabled={!canEdit} onClick={()=>onBilling(row.sales[0])}>Financeiro</button>}{deleteButton(row)}</div>
  </article>})}{!shown.length&&<p>Nenhuma operação neste filtro.</p>}</div>
