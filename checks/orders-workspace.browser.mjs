@@ -74,7 +74,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  const centralResult=page.getByRole('button',{name:'FAZENDA ROMEU — Piracanjuba/GO',exact:true});
  await centralResult.click();
  const selectedCustomer=page.getByRole('combobox',{name:'Cliente, fantasia ou CPF/CNPJ',exact:true});
- await selectedCustomer.locator('option:checked').filter({hasText:'FAZENDA ROMEU'}).waitFor();
+ await selectedCustomer.locator('option:checked').filter({hasText:'FAZENDA ROMEU'}).waitFor({state:'attached'});
  assert.equal(await selectedCustomer.inputValue(),'cad-romeu-central');
  assert.match(await page.getByLabel('Endereço / obra',{exact:true}).inputValue(),/Rodovia da Fazenda/);
  assert.equal(await page.getByRole('combobox',{name:'Marca 1',exact:true}).count(),0);
