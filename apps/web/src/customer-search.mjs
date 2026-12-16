@@ -9,7 +9,7 @@ export function customerDisplayName(customer={}){
 }
 
 export function customerSearchText(customer={}){
- return [customer.nomeFantasia,customer.fantasia,customer.razaoSocial,customer.nome,
+ return [customer.nomeFantasia,customer.fantasia,customer.razaoSocial,customer.nome,customer.apelido,
   customer.documento,customer.cpf,customer.cnpj].filter(Boolean).join(' ');
 }
 

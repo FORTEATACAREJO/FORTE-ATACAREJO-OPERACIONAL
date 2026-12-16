@@ -79,6 +79,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.match(await page.getByLabel('Endereço / obra',{exact:true}).inputValue(),/Rodovia da Fazenda/);
  assert.equal(await page.getByRole('combobox',{name:'Marca 1',exact:true}).count(),0);
  assert.deepEqual(await page.getByRole('combobox',{name:'Produto 1',exact:true}).locator('option').allTextContents(),['Selecione...','Cimento CSN 50 KG — saldo 760']);
+ page.once('dialog',dialog=>dialog.accept());
  await page.getByRole('button',{name:/Voltar a Compras/}).click();
  await page.getByRole('region',{name:'FORTE GESTÃO — Compras'}).waitFor();
  assert.equal(await page.getByRole('combobox',{name:'Vincular venda à OS',exact:true}).locator('option').count(),2);
