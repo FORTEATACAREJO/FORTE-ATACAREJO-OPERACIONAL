@@ -1,3 +1,5 @@
+import {ciplanPortalBuyer,ciplanPortalFreight,ciplanPortalItems,ciplanPortalPayment,existingCiplanOrders} from '../../../supabase/functions/gmail-central/ciplan-portal.mjs';
+import {officialNumberConflict} from '../../../supabase/functions/orders-workflow/official-number.mjs';
 import {GESTAO_NAME} from './gestao-brand.js';
 import {ordersForUnit} from './orders-unit-scope.mjs';
 import {operationalRules} from '../../../supabase/functions/orders-workflow/operational-rules.mjs';
@@ -137,6 +139,11 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const [creditPrompt,setCreditPrompt]=useState(null);
  const [creditLimit,setCreditLimit]=useState('');
  const isCreditMaster=String(currentUser?.perfil||'').toUpperCase()==='MASTER';
+ const canImportCiplan=['MASTER','ADMINISTRADOR'].includes(String(currentUser?.perfil||'').toUpperCase());
+ const [ciplanSyncing,setCiplanSyncing]=useState(false);
+ const ciplanSyncLock=useRef(false);
+ const ciplanPending=(data.ciplanPortalOrders||[]).filter(row=>!officialNumberConflict(data,row.numero));
+ const activeCiplan=ciplanPending.find(row=>row.numero===supplier.ciplanPortalNumber);
  async function saveSale(draft,credit={}){
   try{
    const result=await run({action:'SALE_CREATE',...draft,...credit});
@@ -260,7 +267,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  function purchaseIdentity(form,set,compact=false){
   const registered=(data.fornecedores||[]).find(f=>f.id===form.fornecedorId);
   const contact=[registered?.emailPedidos||registered?.email,registered?.whatsapp||registered?.telefone].filter(Boolean).join(' • ');
-  return <><div className="ow-grid"><SearchSelect label="Unidade compradora" searchable={!compact} value={form.unidadeId} options={unitOptions.filter(o=>buyerAllowedForSupplier(form.fornecedorId,(data.unidades||[]).find(u=>u.id===o.value)))} onChange={unidadeId=>set({...form,unidadeId,destino:form.destino===(data.unidades||[]).find(u=>u.id===form.unidadeId)?.nome&&!form.destinoOutro&&form.destinoTipo!=='VENDA DIRETA'?'':form.destino,gmailInvoiceSourceId:'',itens:form.itens.map(i=>({...i,custoUnitario:supplierCost(data,form.fornecedorId,i.produtoId,form.modalidadeCompra,form.origem,unidadeId)??''}))})}/><SearchSelect label="Fornecedor" searchable={!compact||supplierOptions.length>8} value={form.fornecedorId} options={supplierOptions} onChange={value=>chooseSupplier(value,form,set)}/></div>{quickButtons('fornecedores',form.fornecedorId)}{(!compact||form.fornecedorId&&form.unidadeId)&&<p className="ow-hint">Código cliente Forte neste fornecedor: {supplierBuyerCode((data.fornecedores||[]).find(f=>f.id===form.fornecedorId),(data.unidades||[]).find(u=>u.id===form.unidadeId))||'PENDENTE PARA ESTE CNPJ — complete no cadastro do fornecedor'}</p>}{standalone&&contact&&<p className="ow-hint">Contato para pedidos: {contact}</p>}</>;
+  return <><div className="ow-grid"><SearchSelect label="Unidade compradora" searchable={!compact} value={form.unidadeId} options={unitOptions.filter(o=>!form.ciplanPortalNumber||o.value===form.unidadeId).filter(o=>buyerAllowedForSupplier(form.fornecedorId,(data.unidades||[]).find(u=>u.id===o.value)))} onChange={unidadeId=>set({...form,unidadeId,destino:form.destino===(data.unidades||[]).find(u=>u.id===form.unidadeId)?.nome&&!form.destinoOutro&&form.destinoTipo!=='VENDA DIRETA'?'':form.destino,gmailInvoiceSourceId:'',itens:form.itens.map(i=>({...i,custoUnitario:supplierCost(data,form.fornecedorId,i.produtoId,form.modalidadeCompra,form.origem,unidadeId)??''}))})}/><SearchSelect label="Fornecedor" searchable={!compact||supplierOptions.length>8} value={form.fornecedorId} options={form.ciplanPortalNumber?supplierOptions.filter(option=>option.value===form.fornecedorId):supplierOptions} onChange={value=>{if(!form.ciplanPortalNumber)chooseSupplier(value,form,set);}}/></div>{quickButtons('fornecedores',form.fornecedorId)}{(!compact||form.fornecedorId&&form.unidadeId)&&<p className="ow-hint">Código cliente Forte neste fornecedor: {supplierBuyerCode((data.fornecedores||[]).find(f=>f.id===form.fornecedorId),(data.unidades||[]).find(u=>u.id===form.unidadeId))||'PENDENTE PARA ESTE CNPJ — complete no cadastro do fornecedor'}</p>}{standalone&&contact&&<p className="ow-hint">Contato para pedidos: {contact}</p>}</>;
  }
  function logistics(form,set,identityAlreadyShown=false){
   const registered=(data.fornecedores||[]).find(f=>f.id===form.fornecedorId);
@@ -389,10 +396,10 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    await onRefresh?.();
   }catch(e){setError(e.message);}
  }
- function reviewedSupplier(order){
+ function reviewedSupplier(order,emailOnly=false){
   const supplier=(data.fornecedores||[]).find(f=>f.id===order.fornecedorId);
   const email=supplier?.emailPedidos||supplier?.email;
-  const whatsapp=phone(supplier?.whatsapp);
+  const whatsapp=emailOnly?'':phone(supplier?.whatsapp);
   const semMotorista=supplierSendOptions[order.id]??!order.motoristaId;
   const missingTransport=!semMotorista&&order.modalidadeFrete!=='CIF'&&hasMissingSupplierTransport(order);
   const binding=fleetLoaded&&!fleetError?activeVehicleFor(order.motoristaId):null;
@@ -404,7 +411,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     <option value="com">Enviar com motorista</option><option value="sem">Enviar sem motorista</option>
    </select></label>}
    <SupplierSendPicker key={JSON.stringify([purchaseSnapshot(order),order.revisao,email,whatsapp,semMotorista])}
-    order={order} email={email} phone={whatsapp} busy={busy} blocked={blocked}
+    order={order} email={email} phone={whatsapp} busy={busy} blocked={blocked} emailOnly={emailOnly}
     onPreview={()=>pdf(semMotorista?supplierOrderWithoutDriver(order):order,data)}
     onEmail={()=>sendBusiness(order,false,'EMAIL',false,semMotorista)}
     onPrepareWhatsapp={async()=>{
@@ -488,7 +495,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   setInvoicePreview(null);
   if(out.id){
    setGeneratedPurchase(out);
-   setOrderStage(null);
+   setOrderStage(supplier.purchaseChannel==='EMAIL'?{orderId:out.id,stage:'supplier',emailOnly:true}:null);
    if(standalone){
     setPurchaseContext(out.id);
     if(out.cargaId)setDossierFocus(out.cargaId);
@@ -553,7 +560,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     <button type="button" className="secondary" aria-expanded={stage==='billing'} disabled={!canSendInternal} onClick={()=>choose('billing')}>Faturamento</button>
     <button type="button" className="secondary" aria-expanded={stage==='conference'} disabled={!canSendInternal} onClick={()=>choose('conference')}>Conferência</button>
    </div>
-   {stage==='supplier'&&<section aria-label="Pedido ao fornecedor">{reviewedSupplier(order)}</section>}
+   {stage==='supplier'&&<section aria-label="Pedido ao fornecedor">{reviewedSupplier(order,orderStage?.emailOnly)}</section>}
    {stage==='driver'&&canOpenDriver&&(load.ordemRevisadaEm&&load.numeroPedidoFornecedor?shareDriverOrder(load):<>
     <p className="ow-hint">Informe o número oficial do fornecedor e confira a ordem de carregamento para enviar.</p>
     <button type="button" onClick={()=>openFTSection('ordem',load.id,7)}>Preparar ordem ao motorista</button>
@@ -564,6 +571,44 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    </>}
    {stage==='conference'&&canSendInternal&&conferenceForLoad(load)}
   </>;
+ }
+ async function syncCiplanPortal(){
+  if(ciplanSyncLock.current)return;
+  ciplanSyncLock.current=true;
+  setCiplanSyncing(true);setError('');setMessage('');
+  try{
+   const {data:out,error}=await supabase.functions.invoke('gmail-central',{body:{action:'SYNC_CIPLAN_PORTAL'}});
+   if(error||out?.error){
+    let detail=out?.error;
+    try{detail||=(await error?.context?.json())?.error;}catch{}
+    throw Error(detail||error?.message||'Falha ao consultar o Gmail fiscal.');
+   }
+   if(onRefresh)await onRefresh();
+   setMessage((out.imported?out.imported+' pedido(s) da Ciplan recebido(s).':'Nenhum novo pedido da Ciplan nas últimas 24 horas.')+
+    (out.incomplete?' A consulta manual atingiu o limite de 50 mensagens.':''));
+  }catch(e){setError(e.message);}
+  finally{ciplanSyncLock.current=false;setCiplanSyncing(false);}
+ }
+ function openCiplanPortal(confirmation){
+  if(supplier.ciplanPortalNumber===confirmation.numero&&tab==='fornecedor')return;
+  const baseline=editorBaseline.current;
+  if(tab==='fornecedor'&&baseline?.tab==='fornecedor'&&baseline.value!==JSON.stringify(supplier)&&
+     !confirm('Abrir a confirmação da Ciplan e sair do pedido em edição?'))return;
+  const registered=(data.fornecedores||[]).find(f=>f.id==='f-ciplan'&&f.ativo!==false);
+  if(!registered){setError('Confira o cadastro da CIPLAN antes de abrir o pedido.');return;}
+  const buyer=ciplanPortalBuyer(data);
+  if(!buyer){setError('Confira o cadastro da filial de Caldas Novas.');return;}
+  const expeditions=supplierExpeditions(data,registered.id);
+  const origin=expeditions.length===1?expeditions[0].nome:'';
+  const next={...blank(),numero:confirmation.os,fornecedorId:registered.id,unidadeId:buyer.id,origem:origin,ciplanPortalNumber:confirmation.numero,
+   numeroPedidoFornecedor:confirmation.numero,origemPreenchimento:'PORTAL CIPLAN — Gmail fiscal',
+   destinoTipo:'A DEFINIR',modalidadeFrete:ciplanPortalFreight,pagamento:ciplanPortalPayment,
+   regraPallets:supplierPalletRule(registered)||PALLETS[1],
+   itens:ciplanPortalItems(confirmation,supplierProducts(data,registered.id)).map(item=>({...blankItem(),...item,
+    custoUnitario:item.produtoId?supplierCost(data,registered.id,item.produtoId,'PADRAO',origin,buyer.id)??'':''}))};
+  setError('');setMessage('');setPreview(null);setInvoicePreview(null);setGeneratedPurchase(null);setPurchaseContext('');
+  setSupplier(next);editorBaseline.current={tab:'fornecedor',value:JSON.stringify(next)};
+  setTab('fornecedor');window.scrollTo({top:0,behavior:'instant'});
  }
  function continueAgentPurchase(draft){
   setGeneratedPurchase(null);
@@ -578,6 +623,11 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  }
  function openFTSection(target,cargaId,field=0){
   setReturnField(field);setError('');setMessage('');setPreview(null);
+  if(target==='pedido-email'){
+   openFTSection('novo-fornecedor');
+   setSupplier(old=>({...old,purchaseChannel:'EMAIL'}));
+   return;
+  }
   if(target==='novo-fornecedor'){setGeneratedPurchase(null);const next=blank();editorBaseline.current={tab:'fornecedor',value:JSON.stringify(next)};setPurchaseContext('');setSupplier(recoverPurchase(next));setFilters({...filters,query:'',status:'',from:'',to:''});setTab('fornecedor');window.scrollTo({top:0,behavior:'instant'});return;}
   if(target==='venda'){const next={...sale,osVendaId:cargaId||'',clienteId:'',ordemCompraCliente:'',destino:'',condicaoPagamento:'',formaPagamento:'',itens:[blankItem()]};setSale(next);editorBaseline.current={tab:'venda',value:JSON.stringify(next)};}
   if(cargaId){setDossierFocus(cargaId);setExpanded(cargaId);}
@@ -600,6 +650,23 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  return <section className="card ow">
  {standalone&&tab==='dossie'&&!quickRegistry&&!busy&&homeLink&&<nav className="ow-standalone-navigation" aria-label="Forte Gestão">{homeLink}</nav>}
  {tab==='dossie'&&dossierNavigation}
+ {canImportCiplan&&!focusCargaId&&!purchaseContext&&(tab==='dossie'||tab==='fornecedor')&&<details className="ow-record" open={ciplanPending.length>0||undefined}>
+  <summary>Pedidos do portal CIPLAN{ciplanPending.length?(' ('+ciplanPending.length+')'):''}</summary>
+  <button type="button" className="secondary" disabled={ciplanSyncing||busy} onClick={syncCiplanPortal}>
+   {ciplanSyncing?'Consultando Gmail fiscal…':'Buscar confirmações das últimas 24 horas'}
+  </button>
+  {ciplanPending.slice().reverse().map(row=>{
+   const existing=existingCiplanOrders(data,row);
+   return <div key={row.numero} className="ow-record">
+    <strong>CIPLAN {row.numero}{!existing.length&&' · '+row.os}</strong>
+    <p>{row.itens.map(item=>item.qtd+' × '+item.produto).join(' · ')} · {row.frete} · {row.prazo} dias</p>
+    {row.frete!==ciplanPortalFreight?<p role="status">O e-mail informa {row.frete}. Confira o frete no portal CIPLAN.</p>:existing.length?<p>Confira o retorno na OS existente {existing.map(order=>
+     <button type="button" key={order.id} className="secondary" disabled={busy||!order.cargaId}
+      onClick={()=>openFTSection('dossie',order.cargaId,2)}>{order.numero}</button>)}</p>:
+     <button type="button" className="secondary" disabled={busy} onClick={()=>openCiplanPortal(row)}>Conferir e gravar</button>}
+   </div>;
+  })}
+ </details>}
  {isCreditMaster&&(!standalone||tab==='dossie')&&<details className="ow-record"><summary>Regras operacionais — MASTER</summary><p>Liberação manual de paletes: {operationalRules(data).manualPalletRelease?'Obrigatória':'Dispensada'}. A alteração vale para os dois módulos.</p><button type="button" className="secondary" disabled={busy} onClick={()=>{const next=!operationalRules(data).manualPalletRelease;if(confirm(next?'Exigir liberação manual de paletes?':'Dispensar liberação manual de paletes?'))action({action:'OPERATIONAL_RULES_SAVE',rules:{manualPalletRelease:next}});}}>{operationalRules(data).manualPalletRelease?'Desativar exigência':'Ativar exigência'}</button></details>}{!standalone&&<header><h2>{GESTAO_NAME} — Compras e carregamento</h2></header>}{standalone?(tab!=='dossie'&&<nav className="ow-standalone-navigation" aria-label="Navegação de compras"><button type="button" className="secondary ow-back ft-action ft-action-back" disabled={busy} onClick={backFromEditor}><FtActionIcon kind="back"/>Voltar a Compras</button><span className="ow-context-os">{tab==='fornecedor'&&!purchaseContext&&!supplier.id?'Nova OS':(data.cargas||[]).find(x=>x.id===dossierFocus)?.numeroOS||''}</span>{!(tab==='fornecedor'&&!purchaseContext&&!supplier.id)&&<span>{({fornecedor:'Pedido ao fornecedor',venda:'Pedido de venda',ordem:'Ordem de carregamento',cargas:'Todas as cargas'})[tab]||'Compras'}</span>}{extraActions&&<details className="ft-admin-tools"><summary aria-label="Mais opções">⋮</summary><div className="ft-toolbar-menu">{extraActions}</div></details>}</nav>):!(directOrder&&tab==='fornecedor')&&<nav className="ow-tabs">{isCreditMaster&&onOpenPurchases&&<button type="button" className="secondary" onClick={()=>onOpenPurchases('dossie')}>Agente Master e dossiês</button>}{[['fornecedor','📦','Pedido ao Fornecedor'],['venda','🛒','Pedido de Venda'],['ordem','🚚','Ordem de Carregamento'],['cargas','📄','Painel de Cargas']].map(([id,icon,title])=><button type="button" key={id} className={tab===id?'selected':'secondary'} onClick={()=>id==='fornecedor'&&onOpenPurchases?onOpenPurchases(id):setTab(id)}><OperationIcon symbol={icon}/>{title}</button>)}</nav>}{error&&<p role="alert" className="ow-error">{error}</p>}{message&&<p role="status" className="ow-success">{message}</p>}{busy&&<p role="status">Aguarde a confirmação do servidor…</p>}<fieldset disabled={busy||!!capacityPrompt}>
  <datalist id="ow-locais">{(data.locais||[]).map(x=><option key={x.id} value={x.nome}/>)}</datalist><datalist id="ow-destinos">{[...(data.unidades||[]),...(data.rotas||[])].map(x=><option key={x.id} value={x.nome||x.destino}/>)}</datalist>
  {preview&&<aside className="ow-preview"><h3>Confira os dados lidos pela IA</h3>
@@ -617,7 +684,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  <Input label="Número oficial do fornecedor" value={preview.numeroConfirmado??supplier.numeroPedidoFornecedor??''} onChange={numeroConfirmado=>setPreview(old=>({...old,numeroConfirmado}))}/>
  </div>}<button type="button" onClick={()=>{const fields=preview.preview?.campos||{},set=preview.target==='ordem'?setLoading:setSupplier;const old=preview.target==='ordem'?loading:supplier;const next={...old,origemPreenchimento:'IA — '+preview.filename+' — conferida pelo usuário',...Object.fromEntries(['numeroPedidoFornecedor','dataCarregamento'].filter(k=>fields[k]).map(k=>[k,String(fields[k])]))};if(preview.target==='ordem'){if(fields.origem)next.origem=String(fields.origem);if(fields.destino)next.destino=String(fields.destino);}else{next.numeroPedidoFornecedor=String(preview.numeroConfirmado??next.numeroPedidoFornecedor??'').trim();if(next.numeroPedidoFornecedor!==old.numeroPedidoFornecedor)next.gmailInvoiceSourceId='';}invoiceForm.current=next;set(next);setPreview(null);if(preview.target==='fornecedor'&&String(next.numeroPedidoFornecedor||'').trim())searchInvoice(next);}}>{preview.target==='fornecedor'&&String(preview.numeroConfirmado??preview.preview?.campos?.numeroPedidoFornecedor??supplier.numeroPedidoFornecedor??'').trim()?'Conferi: preencher e buscar no Gmail':'Conferi: preencher campos lidos'}</button><button type="button" className="secondary" onClick={()=>{setAiUploads(old=>({...old,[preview.target]:undefined}));setPreview(null);}}>Descartar leitura</button></aside>}
  {!focusCargaId&&(tab==='dossie'||tab==='cargas'||tab==='fornecedor')&&<label className="ow-unit-filter">Unidade da operação<select value={selectedUnit} onChange={event=>setUnitFilter(event.target.value)}><option value="">Todas as unidades</option>{(data.unidades||[]).map(unit=><option key={unit.id} value={unit.id}>{unit.nome}</option>)}</select></label>}
- {tab==='dossie'&&<PedidosFT unitFilter={selectedUnit} onContinueAgentPurchase={standalone?continueAgentPurchase:undefined} onRegistry={standalone&&onSaveRegistry?kind=>setQuickRegistry({kind,mode:'view',forForm:'dossie'}):undefined} onUsers={onManageUsers} onRefreshConfirmation={onRefresh} onUnlinkSupplierOrder={(id,cargaId,numeroPedidoFornecedor,motivo)=>run({action:'OFFICIAL_UNLINK',id,cargaId,numeroPedidoFornecedor,motivo})} onSearchSupplierOrder={supabase?async orderId=>{const {data:r,error}=await supabase.functions.invoke('gmail-central',{body:{action:'SEARCH_ORDER_CONFIRMATION',orderId}});if(error||r?.error){let detail=r?.error;try{if(!detail&&error?.context?.json)detail=(await error.context.json()).error;}catch{}throw Error(detail||error?.message||'Consulta Gmail indisponível.');}return r;}:undefined} onLinkSupplierOrder={supabase?async(orderId,messageId)=>{const {data:r,error}=await supabase.functions.invoke('gmail-central',{body:{action:'LINK_ORDER_CONFIRMATION',orderId,messageId}});if(error||r?.error||!r?.ok){let detail=r?.error;try{if(!detail&&error?.context?.json)detail=(await error.context.json()).error;}catch{}throw Error(detail||error?.message||'Não foi possível vincular.');}if(onRefresh)await onRefresh();return r;}:undefined} onSearchWhatsappSupplierOrder={supabase?async id=>{
+ {tab==='dossie'&&<PedidosFT unitFilter={selectedUnit} onStartEmailPurchase={()=>openFTSection('pedido-email')} onContinueAgentPurchase={standalone?continueAgentPurchase:undefined} onRegistry={standalone&&onSaveRegistry?kind=>setQuickRegistry({kind,mode:'view',forForm:'dossie'}):undefined} onUsers={onManageUsers} onRefreshConfirmation={onRefresh} onUnlinkSupplierOrder={(id,cargaId,numeroPedidoFornecedor,motivo)=>run({action:'OFFICIAL_UNLINK',id,cargaId,numeroPedidoFornecedor,motivo})} onSearchSupplierOrder={supabase?async orderId=>{const {data:r,error}=await supabase.functions.invoke('gmail-central',{body:{action:'SEARCH_ORDER_CONFIRMATION',orderId}});if(error||r?.error){let detail=r?.error;try{if(!detail&&error?.context?.json)detail=(await error.context.json()).error;}catch{}throw Error(detail||error?.message||'Consulta Gmail indisponível.');}return r;}:undefined} onLinkSupplierOrder={supabase?async(orderId,messageId)=>{const {data:r,error}=await supabase.functions.invoke('gmail-central',{body:{action:'LINK_ORDER_CONFIRMATION',orderId,messageId}});if(error||r?.error||!r?.ok){let detail=r?.error;try{if(!detail&&error?.context?.json)detail=(await error.context.json()).error;}catch{}throw Error(detail||error?.message||'Não foi possível vincular.');}if(onRefresh)await onRefresh();return r;}:undefined} onSearchWhatsappSupplierOrder={supabase?async id=>{
  const {data:r,error}=await supabase.functions.invoke('orders-workflow',{body:{action:'SUPPLIER_WHATSAPP_SEARCH',id}});
  if(error||r?.error){let detail=r?.error;try{detail||=(await error?.context?.json())?.error;}catch{}throw Error(detail||error?.message||'Retorno indisponível.');}
  return r.candidates||[];
@@ -629,11 +696,16 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     <div>CPF: {purchaseResponsible?.cpf||'Não informado'}</div>
     <div>WhatsApp: {purchaseResponsible?.whatsapp||'Não informado'}</div>
    </>}
-  </section>}{(supplier.id||(!generatedPurchase&&(!standalone||!purchaseContext)))&&<><h3>{supplier.id?'Editar pedido · Nossa OS '+supplier.numero:standalone||directOrder?'Novo pedido':'Novo pedido ao fornecedor'}</h3><p className="ow-hint"><strong>Nossa OS:</strong> {supplier.numero||'Gerada automaticamente ao gravar o pedido (OS-000001, OS-000002…)'}</p>{standalone&&!supplier.id&&<section className="ow-supplier-section" aria-label="Fornecedor e unidade compradora">
+  </section>}{(supplier.id||(!generatedPurchase&&(!standalone||!purchaseContext)))&&<><h3>{supplier.id?'Editar pedido · Nossa OS '+supplier.numero:supplier.purchaseChannel==='EMAIL'?'Novo pedido por e-mail':standalone||directOrder?'Novo pedido':'Novo pedido ao fornecedor'}</h3><p className="ow-hint"><strong>Nossa OS:</strong> {supplier.numero||'Gerada automaticamente ao gravar o pedido (OS-000001, OS-000002…)'}</p>{standalone&&!supplier.id&&<section className="ow-supplier-section" aria-label="Fornecedor e unidade compradora">
  <h4>Fornecedor e unidade compradora</h4>
  {purchaseIdentity(supplier,setSupplier,true)}
  </section>}
- {standalone&&!supplier.id&&<h4>Identificação e importação do pedido</h4>}<Input label="Número do pedido do fornecedor (opcional)" value={supplier.numeroPedidoFornecedor} placeholder="Digite o número oficial já recebido" onChange={numeroPedidoFornecedor=>setSupplier(old=>({...old,numeroPedidoFornecedor,gmailInvoiceSourceId:''}))} onBlur={()=>{if(!supplier.gmailInvoiceSourceId&&String(supplier.numeroPedidoFornecedor||'').trim()&&!invoiceMatches)searchInvoice();}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();searchInvoice();}}}/><small>{portalName.includes('CIPLAN')?'Informe a Ordem SAP com os zeros à esquerda.':'Se já recebeu o número oficial, informe-o com os zeros à esquerda.'}</small><div className="ow-actions"><button type="button" className="secondary" disabled={invoiceBusy||busy||!String(supplier.numeroPedidoFornecedor||'').trim()} onClick={()=>searchInvoice()}>{invoiceBusy?'Buscando pedido, NF, XML e boletos…':'Buscar no Gmail — pedido, NF, XML e boletos'}</button></div>{invoiceMatches&&invoicePreview.status==='NOT_FOUND'&&invoicePreview.orderConfirmation&&(()=>{const c=invoicePreview.orderConfirmation,m=commercialFields(supplier,c),alternative=!m.allItemsMatched?alternateCommercialSupplier(supplier,c):null;return <aside className="ow-preview"><h3>Pedido {c.number} localizado no Gmail</h3><p>{c.buyer} · {c.payment} · {c.freight}</p><p>{c.origin} · {c.loading}</p>{c.items.map((i,n)=><p key={n}>{i.description} · {i.quantity}</p>)}{m.issues.map((v,n)=><p role="alert" key={n}>{v}</p>)}{!m.allItemsMatched&&<p>Confira o fornecedor, marca e produto no cadastro. Nenhum produto divergente foi preenchido automaticamente.</p>}{alternative&&<div><p>Fornecedor compatível com os produtos e frete do e-mail: {alternative.nome}.</p><button type="button" onClick={()=>useCommercialSupplier(supplier,c,alternative)}>Corrigir fornecedor e preencher pedido</button></div>}{m.allItemsMatched&&<button type="button" onClick={()=>{if(supplier.itens.some(i=>i.produtoId||Number(i.qtd)>0)&&!confirm('Substituir os itens pelos dados da confirmação comercial?'))return;setSupplier(old=>applyCommercial(old,c));}}>Preencher dados da confirmação</button>}<small>Unidade compradora e destino exigem conferência. Custos do cadastro são provisórios até o XML. Não é uma nota fiscal.</small></aside>;})()}{invoiceMatches&&invoicePreview.status!=='NOT_FOUND'&&<aside className="ow-preview">{invoicePreview.status==='AMBIGUOUS'?<p>Mais de uma NF encontrada. Não foi possível definir uma única carga automaticamente.</p>:<><h3>NF-e {invoicePreview.invoiceNumber} · {money(invoicePreview.totalFiscalCentavos/100)}</h3>{invoicePreview.items.map(i=><p key={i.produtoId}>{i.marca} · {i.produto} · {i.qtd} · {money(i.totalFiscalCentavos/100)}</p>)}{invoicePreview.documents?.map((d,i)=><p key={i}>{d.kind} · {d.filename}</p>)}{invoicePreview.unmatched?.map((i,n)=><p key={n} role="alert">Produto a conferir: {i.description} · {i.quantity}</p>)}{invoicePreview.vehiclePlate&&<p>Placa no XML: {invoicePreview.vehiclePlate}</p>}{invoicePreview.incomplete&&<p role="alert">Pesquisa parcial: repita antes de vincular automaticamente.</p>}{invoicePreview.status==='FOUND'&&!invoicePreview.incomplete&&<button type="button" onClick={()=>setSupplier(old=>invoiceFields(old,invoicePreview))}>Preencher dados com a NF-e</button>}<small>Conferir expedição, condições comerciais e destino. Documentos serão vinculados à OS na gravação se os dados forem compatíveis.</small></>}</aside>}{supplier.gmailInvoiceSourceId&&<button type="button" className="secondary" onClick={()=>setSupplier(old=>({...old,gmailInvoiceSourceId:'',origemPreenchimento:'MANUAL'}))}>Continuar manualmente sem vínculo com esta NF</button>}{aiButton('fornecedor')}{standalone&&!supplier.id&&<h4>Pagamento, transporte e paletes</h4>}{logistics(supplier,setSupplier,standalone&&!supplier.id)}{items(supplier,setSupplier)}<p className="ow-total">{(su.weight/1000).toLocaleString('pt-BR')} t • {money(su.total)} • {su.suggestion} pallets (automático)</p><button type="button" className="ft-approve-action ow-operational-save" disabled={busy||!supplier.origem||supplier.itens.some(i=>i.produtoId&&!(Number(supplierCost(data,supplier.fornecedorId,i.produtoId,supplier.modalidadeCompra,supplier.origem,supplier.unidadeId))>0))||capacity(supplier).blocked||!!su.palletError||!supplier.modalidadeFrete} onClick={savePurchase}>Gravar</button>{supplier.id&&<button type="button" className="secondary" onClick={()=>{editorBaseline.current=null;setSupplier(blank());}}>Descartar edição</button>}{supplier.id&&isCreditMaster&&<button type="button" className="secondary ft-cancel-action ow-operational-cancel" onClick={()=>cancelPurchase(supplier)}>Excluir pedido</button>}<p className="ow-hint">Gere o pedido para criar a OS e liberar as opções de envio.</p><footer className="ow-contact">Contato para o fornecedor: <a href="tel:+5534999209335">(34) 99920-9335</a></footer></>}
+ {activeCiplan?<aside className="ow-preview">
+  <h4>Confirmação do portal CIPLAN · {activeCiplan.numero}</h4>
+  <p>{activeCiplan.itens.map(item=>item.codigo+' · '+item.produto+' × '+item.qtd).join(' • ')}</p>
+  <p>Preços do cadastro. Confira a expedição e informe o destino.</p>
+  {activeCiplan.prazo!==14&&<p role="status">O e-mail informa {activeCiplan.prazo} dias. Confira e ajuste o prazo, se necessário.</p>}
+ </aside>:<>{standalone&&!supplier.id&&<h4>Identificação e importação do pedido</h4>}<Input label="Número do pedido do fornecedor (opcional)" value={supplier.numeroPedidoFornecedor} placeholder="Digite o número oficial já recebido" onChange={numeroPedidoFornecedor=>setSupplier(old=>({...old,numeroPedidoFornecedor,gmailInvoiceSourceId:''}))} onBlur={()=>{if(!supplier.gmailInvoiceSourceId&&String(supplier.numeroPedidoFornecedor||'').trim()&&!invoiceMatches)searchInvoice();}} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();searchInvoice();}}}/><small>{portalName.includes('CIPLAN')?'Informe a Ordem SAP com os zeros à esquerda.':'Se já recebeu o número oficial, informe-o com os zeros à esquerda.'}</small><div className="ow-actions"><button type="button" className="secondary" disabled={invoiceBusy||busy||!String(supplier.numeroPedidoFornecedor||'').trim()} onClick={()=>searchInvoice()}>{invoiceBusy?'Buscando pedido, NF, XML e boletos…':'Buscar no Gmail — pedido, NF, XML e boletos'}</button></div>{invoiceMatches&&invoicePreview.status==='NOT_FOUND'&&invoicePreview.orderConfirmation&&(()=>{const c=invoicePreview.orderConfirmation,m=commercialFields(supplier,c),alternative=!m.allItemsMatched?alternateCommercialSupplier(supplier,c):null;return <aside className="ow-preview"><h3>Pedido {c.number} localizado no Gmail</h3><p>{c.buyer} · {c.payment} · {c.freight}</p><p>{c.origin} · {c.loading}</p>{c.items.map((i,n)=><p key={n}>{i.description} · {i.quantity}</p>)}{m.issues.map((v,n)=><p role="alert" key={n}>{v}</p>)}{!m.allItemsMatched&&<p>Confira o fornecedor, marca e produto no cadastro. Nenhum produto divergente foi preenchido automaticamente.</p>}{alternative&&<div><p>Fornecedor compatível com os produtos e frete do e-mail: {alternative.nome}.</p><button type="button" onClick={()=>useCommercialSupplier(supplier,c,alternative)}>Corrigir fornecedor e preencher pedido</button></div>}{m.allItemsMatched&&<button type="button" onClick={()=>{if(supplier.itens.some(i=>i.produtoId||Number(i.qtd)>0)&&!confirm('Substituir os itens pelos dados da confirmação comercial?'))return;setSupplier(old=>applyCommercial(old,c));}}>Preencher dados da confirmação</button>}<small>Unidade compradora e destino exigem conferência. Custos do cadastro são provisórios até o XML. Não é uma nota fiscal.</small></aside>;})()}{invoiceMatches&&invoicePreview.status!=='NOT_FOUND'&&<aside className="ow-preview">{invoicePreview.status==='AMBIGUOUS'?<p>Mais de uma NF encontrada. Não foi possível definir uma única carga automaticamente.</p>:<><h3>NF-e {invoicePreview.invoiceNumber} · {money(invoicePreview.totalFiscalCentavos/100)}</h3>{invoicePreview.items.map(i=><p key={i.produtoId}>{i.marca} · {i.produto} · {i.qtd} · {money(i.totalFiscalCentavos/100)}</p>)}{invoicePreview.documents?.map((d,i)=><p key={i}>{d.kind} · {d.filename}</p>)}{invoicePreview.unmatched?.map((i,n)=><p key={n} role="alert">Produto a conferir: {i.description} · {i.quantity}</p>)}{invoicePreview.vehiclePlate&&<p>Placa no XML: {invoicePreview.vehiclePlate}</p>}{invoicePreview.incomplete&&<p role="alert">Pesquisa parcial: repita antes de vincular automaticamente.</p>}{invoicePreview.status==='FOUND'&&!invoicePreview.incomplete&&<button type="button" onClick={()=>setSupplier(old=>invoiceFields(old,invoicePreview))}>Preencher dados com a NF-e</button>}<small>Conferir expedição, condições comerciais e destino. Documentos serão vinculados à OS na gravação se os dados forem compatíveis.</small></>}</aside>}{supplier.gmailInvoiceSourceId&&<button type="button" className="secondary" onClick={()=>setSupplier(old=>({...old,gmailInvoiceSourceId:'',origemPreenchimento:'MANUAL'}))}>Continuar manualmente sem vínculo com esta NF</button>}{aiButton('fornecedor')}</>}{standalone&&!supplier.id&&<h4>Pagamento, transporte e paletes</h4>}{logistics(supplier,setSupplier,standalone&&!supplier.id)}{items(supplier,setSupplier)}<p className="ow-total">{(su.weight/1000).toLocaleString('pt-BR')} t • {money(su.total)} • {su.suggestion} pallets (automático)</p><button type="button" className="ft-approve-action ow-operational-save" disabled={busy||!supplier.origem||Boolean(supplier.ciplanPortalNumber&&(!supplier.unidadeId||!supplier.destino||supplier.destinoTipo==='A DEFINIR'||supplier.itens.some(i=>!i.produtoId)))||supplier.itens.some(i=>i.produtoId&&!(Number(supplierCost(data,supplier.fornecedorId,i.produtoId,supplier.modalidadeCompra,supplier.origem,supplier.unidadeId))>0))||capacity(supplier).blocked||!!su.palletError||!supplier.modalidadeFrete} onClick={savePurchase}>Gravar</button>{supplier.id&&<button type="button" className="secondary" onClick={()=>{editorBaseline.current=null;setSupplier(blank());}}>Descartar edição</button>}{supplier.id&&isCreditMaster&&<button type="button" className="secondary ft-cancel-action ow-operational-cancel" onClick={()=>cancelPurchase(supplier)}>Excluir pedido</button>}{!supplier.ciplanPortalNumber&&<p className="ow-hint">Gere o pedido para criar a OS e liberar as opções de envio.</p>}<footer className="ow-contact">Contato para o fornecedor: <a href="tel:+5534999209335">(34) 99920-9335</a></footer></>}
  {(generatedPurchase||standalone&&purchaseContext)&&!supplier.id&&<section className="ow-preview" aria-label={generatedPurchase?'Pedido gerado':'Ações da OS'}>
   <h3 ref={generatedHeading} tabIndex={-1}>{generatedPurchase?'Pedido gerado · '+generatedPurchase.numero:'OS '+(generatedOrder?.numero||'')}</h3>
   {generatedOrder?purchaseActions(generatedOrder,generatedLoad):<p role="status">Aguardando a atualização dos dados desta OS.</p>}

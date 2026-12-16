@@ -1,3 +1,4 @@
+import {signCiplanPortalOrder} from './ciplan-portal-evidence.mjs';
 import { supplierNumberInReturn } from '../orders-workflow/communications.mjs';
 import {classifyPalletDocument} from './pallets.mjs';
 import {createClient} from 'npm:@supabase/supabase-js@2.57.4';
@@ -7,7 +8,8 @@ import {getDocumentProxy,extractText} from 'npm:unpdf@1.8.1';
 import {parseNfe,parsePdfText,supplierDecision,matchDossier,validatePush,pushReady,validCnpj} from './intake.mjs';
 import {CENTRAL_EMAIL,partsOf,decodeBytes,describeDocument,historyMessages} from './domain.mjs';
 import {parseCiplan,safeCandidates} from './supplier-confirmation.mjs';
-import {applyWorkflow,supplierProducts} from '../orders-workflow/domain.mjs';
+import {ciplanMailQuery,pendingCiplanOrder,readCiplanPortalMail} from './ciplan-portal.mjs';
+import {applyWorkflow,nextOS,supplierProducts} from '../orders-workflow/domain.mjs';
 import {buyerAllowedForSupplier} from '../orders-workflow/votorantim-buyer.mjs';
 import {discoverSupplierInvoice,supplierInvoiceReferences,loadSupplierInvoiceSources} from './supplier-invoice-preview.mjs';
 import {applyPalletReturn,palletDecision} from '../orders-workflow/pallet-return.mjs';
@@ -53,6 +55,24 @@ async function linkPalletEmail(empresa:string,full:any){
   if(saved.error||attempt===2)throw Error('Não foi possível gravar o retorno de paletes; será reprocessado.');
  }
 }
+async function stageCiplanOrders(empresa:string,confirmations:any[]){
+ if(!confirmations.length)return 0;
+ for(let attempt=0;attempt<3;attempt++){
+  const row=ok(await db.from('fc_app_state').select('estado,versao').eq('empresa_id',empresa).single());
+  let count=0;
+  for(const confirmation of confirmations){
+   if(!pendingCiplanOrder(row.estado,confirmation,nextOS))continue;
+   const staged=row.estado.ciplanPortalOrders.at(-1);
+   staged.signature=await signCiplanPortalOrder(env('SUPABASE_SERVICE_ROLE_KEY'),empresa,staged);
+   count++;
+  }
+  if(!count)return 0;
+  const saved=ok(await db.from('fc_app_state').update({estado:row.estado,versao:row.versao+1})
+   .eq('empresa_id',empresa).eq('versao',row.versao).select('versao'));
+  if(saved.length===1)return count;
+ }
+ throw Error('Os dados do Gestão mudaram durante a importação. Tente novamente.');
+}
 async function worker(target?:{empresa:string,queries:string[]}){const owner=crypto.randomUUID();if(!ok(await db.rpc('gmail_hub_claim',{p_owner:owner})))return {busy:true};const workerPatch=async(p:any)=>ok(await db.from('gmail_hub_config').update({...p,updated_at:new Date().toISOString()}).eq('id',true).eq('lease_owner',owner));try{
  const deadline=Date.now()+65000;
  const c=await config();if(!c?.refresh_secret_id)return {pending:'AUTORIZACAO_SERVIDOR_PENDENTE'};const t=await token(c),profile=await api(t,'/profile');if(profile.emailAddress.toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
@@ -70,6 +90,8 @@ async function worker(target?:{empresa:string,queries:string[]}){const owner=cry
  let query=db.from('gmail_hub_messages').select('*').eq('email',CENTRAL_EMAIL).in('status',['PENDENTE','ERRO']).lt('attempts',8);if(selected&&selected.ids.length)query=query.in('message_id',selected.ids);const pending=selected&&!selected.ids.length?[]:ok(await query.order('received_at').limit(20));let imported=0,processed=0;
  for(const m of pending){if(Date.now()>deadline)break;try{
  const full=await api(t,'/messages/'+m.message_id+'?format=full');const headers=Object.fromEntries((full.payload?.headers||[]).map((h:any)=>[h.name.toLowerCase(),h.value]));
+ const ciplanConfirmation=target?null:readCiplanPortalMail(full);
+ if(ciplanConfirmation)await stageCiplanOrders(c.empresa_id,[ciplanConfirmation]);
  await linkPalletEmail(c.empresa_id,full);
  const parts=partsOf(full.payload).sort((a:any,b:any)=>Number(/\.xml$/i.test(b.filename))-Number(/\.xml$/i.test(a.filename)));const failures=[];
  for(const p of parts){if(Date.now()>deadline){failures.push('PROCESSAMENTO_CONTINUARA');break;}try{
@@ -139,6 +161,23 @@ Deno.serve(async req=>{
  if(!c)throw Error('Configure o Client ID da conta central.');
  if(source.app==='financeiro'&&['CONNECT','SYNC'].includes(body.action))return reply({error:'Ação exige administrador Vendas'},403);
  if(body.action==='CONNECT'){const s=await secrets();if(!s.client_secret&&!env('GOOGLE_CLIENT_SECRET'))throw Error('Salve a chave secreta Google no campo protegido da integração.');const state=crypto.randomUUID()+crypto.randomUUID(),verifier=crypto.randomUUID()+crypto.randomUUID(),challenge=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');ok(await db.from('gmail_hub_oauth').insert({state,empresa_id:empresa,actor,origin,verifier,expires_at:new Date(Date.now()+10*60000).toISOString()}));const q=new URLSearchParams({client_id:c.client_id,redirect_uri:callback,response_type:'code',scope:'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send',access_type:'offline',prompt:'consent',login_hint:CENTRAL_EMAIL,state,code_challenge:challenge,code_challenge_method:'S256'});return reply({url:'https://accounts.google.com/o/oauth2/v2/auth?'+q});}
+ if(body.action==='SYNC_CIPLAN_PORTAL'){
+  if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Importação restrita à administração de Vendas.'},403);
+  const scoped=createClient(url,env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:auth}}});
+  const permission=await scoped.rpc('fc_operacao_autorizada');
+  if(permission.error||permission.data!==true)return reply({error:'Acesso operacional não autorizado.'},403);
+  const t=await token(c),profile=await api(t,'/profile');
+  if(String(profile.emailAddress).toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
+  const list=await api(t,'/messages?'+new URLSearchParams({q:ciplanMailQuery+' newer_than:1d',maxResults:'50'}));
+  const messages=list.messages||[],confirmations=[];
+  for(let i=0;i<messages.length;i+=5){
+   const batch=await Promise.all(messages.slice(i,i+5).map(async(m:any)=>readCiplanPortalMail(
+    await api(t,'/messages/'+encodeURIComponent(m.id)+'?format=full'))));
+   confirmations.push(...batch.filter(Boolean));
+  }
+  confirmations.sort((a:any,b:any)=>a.receivedAt.localeCompare(b.receivedAt));
+  return reply({imported:await stageCiplanOrders(empresa,confirmations),incomplete:Boolean(list.nextPageToken)});
+ }
  if(['SEARCH_ORDER_CONFIRMATION','LINK_ORDER_CONFIRMATION'].includes(body.action)){
   if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Conferência restrita à administração de Vendas.'},403);
   const scoped=createClient(url,env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:auth}}});
