@@ -1,5 +1,6 @@
 import {BILLING_WHATSAPP,INTERNAL_OS_CANCELLED} from '../../../supabase/functions/orders-workflow/internal-os-cancellation.mjs';
 import {canEditPurchase} from '../../../supabase/functions/orders-workflow/complements.mjs';
+import {customerDisplayName} from './customer-search.mjs';
 import {ordersForUnit} from './orders-unit-scope.mjs';
 import {GESTAO_ICON,PURCHASES_TITLE} from './gestao-brand.js';
 import FtActionIcon from './FtActionIcon.jsx';
@@ -399,6 +400,8 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
  ]));
  const buyerUnit=(data.unidades||[]).find(unit=>unit.id===c.unidadeId);
  const buyerName=buyerUnit?.nome||c.unidade;
+ const destinationCustomers=c.destinoTipo==='VENDA DIRETA'?(c.clientesDestinoIds||[]).map(id=>
+  (data.clientes||[]).find(customer=>customer.id===id)).filter(Boolean).map(customerDisplayName):[];
  const stockUnit=(data.unidades||[]).find(unit=>unit.id===c.destinoEstoqueUnidadeId&&unit.ativo!==false);
  const destinationLocked=!!(c.finalizadaEm||c.estoqueConsolidado||c.status==='CANCELADA');
  const documentActionsLocked=busy||!!c.finalizadaEm||c.status==='CANCELADA';
@@ -475,6 +478,7 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
   <Panel part title="3. Distribuição" showTitle={false} aside={(!c.destinacaoExclusiva||c.destinoTipo==="VENDA DIRETA")&&<button type="button" className="ft-text-button" onClick={()=>go('venda',3)}>Adicionar cliente</button>}>
    <LoadDestination key={c.id} load={c} buyerName={buyerName} clients={clients} disabled={busy||destinationLocked||!onSetDestination}
     onSave={(type,address)=>onSetDestination(c.id,type,address)}/>
+   {destinationCustomers.length>0&&<Field label="Clientes previstos para entrega" value={destinationCustomers.join(' / ')}/>}
    {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&<Field label="Destino interno" value="Forte Atacarejo Ltda. — sem faturamento ao cliente"/>}
    {c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!c.estoqueConsolidado&&c.status!=='CANCELADA'&&<div className="ft-client">
     <Pill tone="warn">Entrada no estoque pendente</Pill>

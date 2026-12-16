@@ -432,3 +432,22 @@ test('revisões sucessivas preservam a OS e somente MASTER pode anulá-la',()=>{
  const next=execute(state,supplier);
  assert.notEqual(next.result.numero,order.numero);
 });
+
+test('clientes planejados são gravados na compra e na OS como destinos, sem gerar vendas',()=>{
+ const state=base();
+ state.clientes.push({id:'outro',nome:'Outro cliente'});
+ const input={...supplier,destinacaoExclusiva:true,destinoTipo:'VENDA DIRETA',destino:'Fazenda Romeu',clientesDestinoIds:['c','outro','c']};
+ const out=execute(state,input);
+ assert.deepEqual(out.state.comprasFornecedor[0].clientesDestinoIds,['c','outro']);
+ assert.deepEqual(out.state.cargas[0].clientesDestinoIds,['c','outro']);
+ assert.deepEqual(out.state.cargas[0].vendaIds,[]);
+ assert.deepEqual(out.state.vendas,[]);
+ assert.throws(()=>execute(state,{...input,clientesDestinoIds:['desconhecido']}),/Cliente da entrega/);
+ const edited=execute(out.state,{...input,action:'SUPPLIER_EDIT',id:out.result.id,destino:'Fazenda Romeu, portão 2',clientesDestinoIds:['outro']});
+ assert.equal(edited.result.numero,out.result.numero);
+ assert.equal(edited.state.cargas[0].destino,'Fazenda Romeu, portão 2');
+ assert.deepEqual(edited.state.cargas[0].clientesDestinoIds,['outro']);
+ const changed=execute(edited.state,{action:'LOAD_DESTINATION',cargaId:edited.result.cargaId,destinoTipo:'A DEFINIR',destino:'Filial'});
+ assert.equal(changed.state.cargas[0].clientesDestinoIds,undefined);
+ assert.equal(changed.state.comprasFornecedor[0].clientesDestinoIds,undefined);
+});
