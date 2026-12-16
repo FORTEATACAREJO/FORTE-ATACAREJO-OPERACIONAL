@@ -132,12 +132,12 @@ export function SupplierSendPicker({order,email,phone,busy,blocked,onEmail,onPre
   </button>}
   {draft&&<div className="ow-actions ow-whatsapp-draft">
    {canShare&&<button type="button" onClick={async()=>{
-    try{await navigator.share(shareData);setStatus('Confira a conversa no WhatsApp para confirmar o envio.');}
+    try{await navigator.share(shareData);setStatus('Confira se o PDF e o link chegaram ao fornecedor. O PDF também contém o botão CONFIRMAR PEDIDO. Se faltar o texto, use Abrir conversa com o link.');}
     catch(error){if(error.name!=='AbortError')setStatus('Use Baixar PDF e Abrir conversa para enviar.');}
    }}>Compartilhar PDF e link</button>}
    <a className="ow-portal-link" href={draft.url} download={draft.file.name}>Baixar PDF</a>
    <a className="ow-portal-link" href={'https://wa.me/'+draft.phone+'?text='+encodeURIComponent(draft.message)} target="_blank" rel="noopener noreferrer">Abrir conversa com o link</a>
-   <p className="ow-hint">Se abrir a conversa diretamente, anexe o PDF antes de enviar.</p>
+   <p className="ow-hint">O PDF contém o botão de confirmação. Se o WhatsApp enviar somente o arquivo, use Abrir conversa com o link para enviar também a mensagem. Se ainda não enviou o PDF, anexe-o antes de enviar.</p>
   </div>}
   {status&&<p role="status">{status}</p>}
  </div>;
