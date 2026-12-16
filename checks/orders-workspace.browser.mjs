@@ -295,7 +295,7 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await page.getByRole('button',{name:/Voltar a Compras/}).click();
  const firstLoad=await page.evaluate(()=>window.fixtureState.cargas[0].id);
  await page.getByLabel('Selecionar carga do Forte Gestão').selectOption(firstLoad);
- await page.getByRole('button',{name:'Adicionar cliente',exact:true}).click();
+ await page.locator('#ft-campo-3').getByRole('button',{name:'Adicionar cliente',exact:true}).first().click();
  const directCustomer=page.getByRole('combobox',{name:'Cliente, fantasia ou CPF/CNPJ',exact:true});
  await directCustomer.selectOption('cad-romeu-central');
  await page.getByRole('combobox',{name:'Vendedor',exact:true}).selectOption('v');
