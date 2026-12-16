@@ -15,3 +15,19 @@ const approved={name:'forte_ordem_carregamento_pdf',status:'APPROVED',language:'
 test('requires an approved document template; never substitutes an invitation template',async()=>{assert(compatibleDocumentTemplate(approved));for(const patch of [{status:'PENDING'},{parameter_format:'NAMED'},{components:[{type:'BODY',text:'Convite {{1}} {{2}}'}]}])assert(!compatibleDocumentTemplate({...approved,...patch}));const fetcher=async()=>({ok:true,json:async()=>({data:[approved]})});assert.equal(await requireDocumentTemplate({token:'secret',phone:'phone',waba:'account',version:'v26.0'},'ORDEM_MOTORISTA',()=>'',fetcher),approved.name);await assert.rejects(()=>requireDocumentTemplate({token:'secret',phone:'phone',waba:'account',version:'v26.0'},'ORDEM_MOTORISTA',()=>'',async()=>({ok:true,json:async()=>({data:[]})})),/modelo de convite é separado/);});
 
 test('the PDF template definitions match the sender parameters and driver wording contains no financial data',()=>{const defs=documentTemplateDefinitions('sample-handle');assert.equal(defs.length,3);const v2=defs.find(d=>d.name==='forte_pedido_compra_fornecedor_pdf_v2');assert.deepEqual(v2.components[1].example.body_text,[['OS-000001','000123456']]);for(const d of defs)assert(compatibleDocumentTemplate({...d,status:'APPROVED'}));const driver=defs.find(d=>d.name.includes('ordem'));assert(!/frete|pix|valor|pagamento/i.test(JSON.stringify(driver)));});
+
+
+test('supplier PDF embeds the signed confirmation URL only for official unconfirmed orders',()=>{
+ const url='https://forte-vendas.onrender.com/confirmar-pedido.html#t=sample.signature';
+ const order={numero:'OS-000006',fornecedor:'CIPLAN',itens:[{produto:'Cimento CP II',qtd:40,pesoKg:2000,custoUnitario:25}],modalidadeFrete:'CIF'};
+ const render=(o,options={})=>purchaseDocument(jsPDF,o,false,options).output();
+ const pdf=render(order,{confirmationUrl:url});
+ assert(pdf.includes('CONFIRMAR PEDIDO'));
+ assert(pdf.includes('/Subtype /Link'));
+ assert(pdf.includes(url));
+ assert(!render(order).includes(url));
+ assert(!render(order,{internal:true,confirmationUrl:url}).includes(url));
+ assert(!render({...order,previaInterna:true},{confirmationUrl:url}).includes(url));
+ assert(!render({...order,numeroPedidoFornecedor:'123'},{confirmationUrl:url}).includes(url));
+ assert(!render(order,{confirmationUrl:'https://example.org/evil'}).includes('example.org'));
+});
