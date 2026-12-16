@@ -57,10 +57,28 @@ function SearchSelect({label,value,onChange,options,placeholder='Selecione...',s
 function Input({label,value,onChange,type='text',...props}){return <label>{label}<input aria-label={label} type={type} value={value??''} onChange={e=>onChange(e.target.value)} {...props}/></label>;}
 async function pdf(order,data,driver=false,internal=false){purchaseReport(order,driver,{internal}).save((driver?(order.numeroOS||order.codigo||order.id):(order.numero||order.id))+(driver?'-ORDEM-CARREGAMENTO.pdf':internal?'-PEDIDO-COPIA-INTERNA.pdf':'-PEDIDO-FORNECEDOR.pdf'));}
 export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='fornecedor',onNavigate,onBilling,onRefresh,embedded=false,standalone=false,onSaveRegistry,onManageUsers,focusCargaId='',saleIds=[],extraActions,homeLink,onOpenPurchases,dossierNavigation,directOrder=false}){
+ const auth=getAuthContext()?.profile;
+ const draftOwner=auth?.user_id||currentUser?.authUserId||currentUser?.user_id||currentUser?.id;
+ const draftScope=draftOwner?JSON.stringify([auth?.empresa_id||currentUser?.empresaId||'',draftOwner]):'';
+ const newPurchaseKey=JSON.stringify([...saleIds].sort());
+ const draftKey=(orderId)=>draftScope?'forte:pedido-rascunho:'+draftScope+':'+(orderId||newPurchaseKey):'';
+ function recoverPurchase(base){
+  const key=draftKey(base.id);
+  if(!key)return base;
+  try{
+   const saved=JSON.parse(localStorage.getItem(key)||'null');
+   if(saved?.revision===(base.revisao||0)&&Array.isArray(saved.fields?.itens))return {...base,...saved.fields};
+  }catch{}
+  return base;
+ }
+ function clearPurchaseDraft(orderId){
+  const key=draftKey(orderId);
+  if(key)try{localStorage.removeItem(key);}catch{}
+ }
  const [unitFilter,setUnitFilter]=useState('');
  const selectedUnit=(data.unidades||[]).some(unit=>unit.id===unitFilter)?unitFilter:'';
  const [dossierFocus,setDossierFocus]=useState(focusCargaId);
- const [tab,setTab]=useForteTabs((standalone?'pedidos-ft-':'orders-')+(focusCargaId||initialTab),initialTab,(standalone||initialTab==='dossie')?['fornecedor','venda','ordem','cargas','dossie']:['fornecedor','venda','ordem','cargas'],{resetOnMount:standalone||directOrder}),[supplier,setSupplier]=useState(()=>saleIds.length?{...blank(),...purchaseSeed(data,saleIds)}:blank()),[loading,setLoading]=useState(()=>{const c=(data.cargas||[]).find(c=>c.id===focusCargaId);return c?{...blank(),...c,cargaId:c.id,codigoClienteFornecedor:c.codigoFornecedor||supplierBuyerCode((data.fornecedores||[]).find(f=>f.id===c.fornecedorId),(data.unidades||[]).find(u=>u.id===c.unidadeId)),pagamento:c.condicaoFornecedor||'',origem:c.localCarregamento||c.origem||'',evidencia:c.evidenciaPedido||c.numeroPedidoFornecedor||''}:blank();}),[sale,setSale]=useState({clienteId:'',ordemCompraCliente:'',vendedorId:'',destino:'',formaPagamento:'',condicaoPagamento:'',fretePorTon:0,freteIncluso:false,itens:[blankItem()]}),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[preview,setPreview]=useState(null),[expanded,setExpanded]=useState(focusCargaId),[filters,setFilters]=useForteViewState('order-filters',{query:'',status:'',from:'',to:''},currentUser?.authUserId||currentUser?.id||'');const lock=useRef(false),pending=useRef(new Map());
+ const [tab,setTab]=useForteTabs((standalone?'pedidos-ft-':'orders-')+(focusCargaId||initialTab),initialTab,(standalone||initialTab==='dossie')?['fornecedor','venda','ordem','cargas','dossie']:['fornecedor','venda','ordem','cargas'],{resetOnMount:standalone||directOrder||initialTab==='dossie'}),[supplier,setSupplier]=useState(()=>initialTab==='fornecedor'?recoverPurchase(saleIds.length?{...blank(),...purchaseSeed(data,saleIds)}:blank()):blank()),[loading,setLoading]=useState(()=>{const c=(data.cargas||[]).find(c=>c.id===focusCargaId);return c?{...blank(),...c,cargaId:c.id,codigoClienteFornecedor:c.codigoFornecedor||supplierBuyerCode((data.fornecedores||[]).find(f=>f.id===c.fornecedorId),(data.unidades||[]).find(u=>u.id===c.unidadeId)),pagamento:c.condicaoFornecedor||'',origem:c.localCarregamento||c.origem||'',evidencia:c.evidenciaPedido||c.numeroPedidoFornecedor||''}:blank();}),[sale,setSale]=useState({clienteId:'',ordemCompraCliente:'',vendedorId:'',destino:'',formaPagamento:'',condicaoPagamento:'',fretePorTon:0,freteIncluso:false,itens:[blankItem()]}),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[preview,setPreview]=useState(null),[expanded,setExpanded]=useState(focusCargaId),[filters,setFilters]=useForteViewState('order-filters',{query:'',status:'',from:'',to:''},currentUser?.authUserId||currentUser?.id||'');const lock=useRef(false),pending=useRef(new Map());
  const [quickRegistry,setQuickRegistry]=useState(null);
  useForteLayer('pedidos-ft-cadastro-'+(standalone?'standalone':'embedded'),quickRegistry,setQuickRegistry);
  const [purchaseContext,setPurchaseContext]=useState('');
@@ -78,6 +96,18 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const [returnField,setReturnField]=useState(0);
  const [operationFilter,setOperationFilter]=useState('Pendentes');
  const editorBaseline=useRef(standalone&&initialTab==='fornecedor'?{tab:initialTab,value:JSON.stringify(supplier)}:null);
+ useEffect(()=>{
+  if(tab!=='fornecedor'||(!supplier.id&&(purchaseContext||generatedPurchase)))return;
+  const key=draftKey(supplier.id);
+  if(!key)return;
+  const fields=Object.fromEntries([...Object.keys(blank()),'destinoEstoqueUnidadeId','destinoOutro','veiculoId','placaVeiculo','freteMotoristaId','gmailInvoiceSourceId','origemPreenchimento','codigoClienteFornecedor','numeroPedidoFornecedor'].filter(field=>field in supplier).map(field=>[field,supplier[field]]));
+  try {
+   const prior=localStorage.getItem(key);
+   const unchanged=editorBaseline.current?.value===JSON.stringify(supplier);
+   if(!prior&&(unchanged||JSON.stringify(fields)===JSON.stringify(blank())))return;
+   localStorage.setItem(key,JSON.stringify({revision:supplier.revisao||0,fields}));
+  }catch{}
+ },[tab,supplier,purchaseContext,generatedPurchase,draftScope,newPurchaseKey]);
  const [fleetLinks,setFleetLinks]=useState([]),[fleetVehicles,setFleetVehicles]=useState([]);
  const [fleetLoaded,setFleetLoaded]=useState(false),[fleetError,setFleetError]=useState('');
  const [capacityDraft,setCapacityDraft]=useState(null),[capacitySaving,setCapacitySaving]=useState(false);
@@ -119,7 +149,32 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   }
  }
  async function run(body){if(capacityLock.current)throw new Error("Conclua a confirmação de capacidade.");capacityLock.current=true;try{return await commit(await checkBeforeContinue(body));}catch(e){setError(e.message);throw e;}finally{capacityLock.current=false;}}
- async function commit(body){if(lock.current)throw new Error('Aguarde a operação atual.');lock.current=true;setBusy(true);setError('');setMessage('');const signature=JSON.stringify(body);let requestId=pending.current.get(signature);if(!requestId){requestId=crypto.randomUUID();pending.current.set(signature,requestId);}try{const out=await onCommit({...body,requestId});pending.current.delete(signature);setMessage(out.warning||(body.action==='SUPPLIER_CREATE'&&out.numero?'Nossa OS '+out.numero+' gerada e gravada. '+(String(body.numeroPedidoFornecedor||'').trim()?'Número do fornecedor vinculado.':'Pedido ainda não enviado.'):'Gravação confirmada no servidor.'));return out;}catch(e){setError(e.message);throw e;}finally{lock.current=false;setBusy(false);}}
+ async function commit(body){
+  if(lock.current)throw new Error('Aguarde a operação atual.');
+  lock.current=true;
+  setBusy(true);setError('');setMessage('');
+  const signature=JSON.stringify(body);
+  const key=body.action==='SUPPLIER_CREATE'&&draftKey();
+  const requestKey=key?key+':request':'';
+  let requestId=pending.current.get(signature);
+  if(!requestId&&requestKey)try{
+   const saved=JSON.parse(localStorage.getItem(requestKey)||'null');
+   if(saved?.signature===signature&&typeof saved.requestId==='string')requestId=saved.requestId;
+  }catch{}
+  if(!requestId)requestId=crypto.randomUUID();
+  pending.current.set(signature,requestId);
+  if(requestKey)try{localStorage.setItem(requestKey,JSON.stringify({signature,requestId}));}catch{}
+  try{
+   const out=await onCommit({...body,requestId});
+   pending.current.delete(signature);
+   if(requestKey)try{localStorage.removeItem(requestKey);}catch{}
+   setMessage(out.warning||(body.action==='SUPPLIER_CREATE'&&out.numero?
+    'Nossa OS '+out.numero+' gerada e gravada. '+(String(body.numeroPedidoFornecedor||'').trim()?'Número do fornecedor vinculado.':'Pedido ainda não enviado.'):
+    'Gravação confirmada no servidor.'));
+   return out;
+  }catch(e){setError(e.message);throw e;}
+  finally{lock.current=false;setBusy(false);}
+ }
  const action=body=>run(body).catch(()=>{});
  async function cancelPurchase(order){
   if(!isCreditMaster||busy||!order?.id||order.status==='CANCELADO')return;
@@ -127,7 +182,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   if(!motivo||!confirm('Excluir o pedido e anular a '+order.numero+'? O histórico e os anexos serão preservados.'))return;
   try{
    await run({action:'SUPPLIER_CANCEL',id:order.id,motivo});
-   if(supplier.id===order.id){editorBaseline.current=null;setSupplier(blank());}
+   clearPurchaseDraft(order.id);if(supplier.id===order.id){editorBaseline.current=null;setSupplier(blank());}
   }catch{}
  }
  const activeVehicleFor=(motoristaId)=>activeVehicleForDriver({links:fleetLinks,vehicles:fleetVehicles,driverId:motoristaId});
@@ -428,6 +483,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     itens:supplier.itens.map(i=>({...i,custoUnitario:supplier.gmailInvoiceSourceId?i.custoUnitario:
      supplierCost(data,supplier.fornecedorId,i.produtoId,supplier.modalidadeCompra,supplier.origem,supplier.unidadeId)}))});
   }catch{return;}
+  clearPurchaseDraft(supplier.id);
   setSupplier(blank());
   setInvoicePreview(null);
   if(out.id){
@@ -448,7 +504,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  function editPurchase(order){
   const next={...blank(),...order,itens:structuredClone(order.itens||[])};
   editorBaseline.current={tab:'fornecedor',value:JSON.stringify(next)};
-  setSupplier(next);
+  setSupplier(recoverPurchase(next));
   window.scrollTo({top:0,behavior:'smooth'});
  }
  function billingForLoad(load){
@@ -522,7 +578,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  }
  function openFTSection(target,cargaId,field=0){
   setReturnField(field);setError('');setMessage('');setPreview(null);
-  if(target==='novo-fornecedor'){setGeneratedPurchase(null);const next=blank();editorBaseline.current={tab:'fornecedor',value:JSON.stringify(next)};setPurchaseContext('');setSupplier(next);setFilters({...filters,query:'',status:'',from:'',to:''});setTab('fornecedor');window.scrollTo({top:0,behavior:'instant'});return;}
+  if(target==='novo-fornecedor'){setGeneratedPurchase(null);const next=blank();editorBaseline.current={tab:'fornecedor',value:JSON.stringify(next)};setPurchaseContext('');setSupplier(recoverPurchase(next));setFilters({...filters,query:'',status:'',from:'',to:''});setTab('fornecedor');window.scrollTo({top:0,behavior:'instant'});return;}
   if(target==='venda'){const next={...sale,osVendaId:cargaId||'',clienteId:'',ordemCompraCliente:'',destino:'',condicaoPagamento:'',formaPagamento:'',itens:[blankItem()]};setSale(next);editorBaseline.current={tab:'venda',value:JSON.stringify(next)};}
   if(cargaId){setDossierFocus(cargaId);setExpanded(cargaId);}
   const c=(data.cargas||[]).find(x=>x.id===cargaId);
@@ -535,7 +591,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   }
   if(c&&target==='fornecedor'){
    const o=(data.comprasFornecedor||[]).find(x=>x.id===c.compraFornecedorId||x.cargaId===c.id);
-   if(o){setGeneratedPurchase(null);if(field===1&&canEditPurchase(data,o)){const next={...blank(),...o,itens:structuredClone(o.itens||[])};editorBaseline.current={tab:'fornecedor',value:JSON.stringify(next)};setSupplier(next);}else{editorBaseline.current=null;setSupplier(blank());}setPurchaseContext(o.id);setFilters({...filters,query:o.numero||c.codigo||'',status:'',from:'',to:''});}else {setError('Esta carga não possui pedido de compra registrado. Confira a origem da operação.');return;}
+   if(o){setGeneratedPurchase(null);if(field===1&&canEditPurchase(data,o)){const next={...blank(),...o,itens:structuredClone(o.itens||[])};editorBaseline.current={tab:'fornecedor',value:JSON.stringify(next)};setSupplier(recoverPurchase(next));}else{editorBaseline.current=null;setSupplier(blank());}setPurchaseContext(o.id);setFilters({...filters,query:o.numero||c.codigo||'',status:'',from:'',to:''});}else {setError('Esta carga não possui pedido de compra registrado. Confira a origem da operação.');return;}
   }
   setTab(target);
   window.scrollTo({top:0,behavior:'instant'});
