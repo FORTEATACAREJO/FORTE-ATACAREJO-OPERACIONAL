@@ -51,7 +51,7 @@ async function driverPDFDetails(db:any,empresa:string,state:any,c:any){
  const amount=c.freteValor!=null&&c.freteValor!==''&&Number.isFinite(Number(c.freteValor))&&Number(c.freteValor)>=0&&(mode!=='CIF'||Number(c.freteValor)>0)?Number(c.freteValor):null;
  return {order,freightPayment:{mode,amount,pix}};
 }
-function supplierPDF(j:any){return new Uint8Array(purchaseDocument(jsPDF,j.order,j.audience==='MOTORISTA',{freightPayment:j.driverFreightPayment}).output('arraybuffer'));}
+function supplierPDF(j:any,confirmationUrl=''){return new Uint8Array(purchaseDocument(jsPDF,j.order,j.audience==='MOTORISTA',{freightPayment:j.driverFreightPayment,confirmationUrl}).output('arraybuffer'));}
 async function supplierMailboxToken(db:any){
  const {data,error}=await db.rpc('integration_vault_read',{p_provider:'other',p_reference:'hostinger_pedidos'});
  if(error)throw Error('Não foi possível consultar a autorização da caixa de pedidos.');
@@ -74,16 +74,17 @@ async function sendJob(j:any,business?:any,template?:string){
  if(j.audience==='FORNECEDOR'&&j.canal!=='EMAIL')throw Error('Pedidos ao fornecedor são enviados apenas por e-mail.');
  if(j.canal==='EMAIL'&&j.audience==='FORNECEDOR'){
   const db=admin(),session=await supplierMailSession(db);
-  const bytes=j.supplierPurpose==='CANCELAMENTO'?(()=>{
+  const confirmationUrl=j.supplierPurpose==='CANCELAMENTO'?'':'https://forte-vendas.onrender.com/confirmar-pedido.html#t='+await makeConfirmationToken(j,session.secret);
+   const bytes=j.supplierPurpose==='CANCELAMENTO'?(()=>{
    const pdf=new jsPDF();
    pdf.setFontSize(16);pdf.text('Solicitação de cancelamento',15,20);
    pdf.setFontSize(11);pdf.text(pdf.splitTextToSize(j.message,175),15,34);
    return new Uint8Array(pdf.output('arraybuffer'));
-  })():supplierPDF(j);
+  })():supplierPDF(j,confirmationUrl);
   const path=session.company+'/email-fornecedor/enviados/'+encodeURIComponent(j.id)+'.pdf';
   const stored=await db.storage.from('forte-vendas-dossies').upload(path,bytes,{contentType:'application/pdf',upsert:true});
   if(stored.error)throw Error('Falha ao arquivar PDF antes do envio.');
-  const confirmationUrl=j.supplierPurpose==='CANCELAMENTO'?'':'https://forte-vendas.onrender.com/confirmar-pedido.html#t='+await makeConfirmationToken(j,session.secret);
+  
   return await sendSupplierEmailHostinger(await supplierMailboxToken(db),{...j,confirmationUrl},bytes);
  }
  if(j.canal==='EMAIL'&&j.kind===INTERNAL_OS_CANCELLED){
@@ -193,9 +194,10 @@ Deno.serve(async req=>{
    const job=prepareSupplierWhatsapp(row.estado,String(body.id||''),user.id,new Date().toISOString(),selection);
    supplierDispatchCapacity(row.estado,job,await supplierDispatchVehicle(db,p.empresa_id,row.estado,job));
    const token=await makeSupplierWhatsappToken(job,session.secret);
-   const pdf=supplierPDF(job);
+   
    const confirmationUrl='https://forte-vendas.onrender.com/confirmar-pedido.html#t='+token;
-   return Response.json({phone:job.to,message:job.message+'\n\n'+confirmationUrl,pdf:Array.from(pdf)},
+   const pdf=supplierPDF(job,confirmationUrl);
+   return Response.json({phone:job.to,message:job.message+'\n\nConfirme o número do pedido pelo botão CONFIRMAR PEDIDO no PDF ou pelo link:\n'+confirmationUrl,pdf:Array.from(pdf)},
     {headers:{...cors,'Cache-Control':'no-store'}});
   }
   if(body.action==='DRIVER_PDF_PREVIEW'){

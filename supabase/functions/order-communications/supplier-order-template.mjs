@@ -29,7 +29,7 @@ const supplierPhone=o=>missing(supplierInfo(o).telefone);
 const totalPrice=order=>order.itens.reduce((sum,i)=>sum+(hasPrice(i)?Number(i.total)||itemQty(i)*Number(i.custoUnitario):0),0);
 const allPriced=order=>order.itens.length>0&&order.itens.every(hasPrice);
 const copy={navy:[25,48,67],red:[174,18,54],slate:[78,96,111],pale:[244,246,248],line:[219,225,231],amber:[255,243,229],brown:[148,80,15]};
-export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
+export function supplierOrderDocument(jsPDF,order,{internal=false,confirmationUrl=''}={}){
  const doc=new jsPDF({format:'a4',unit:'mm',orientation:'portrait'});
  const showRntrc=internal||safe(order.modalidadeFrete).toUpperCase()!=='CIF'||!/CIPLAN/i.test([order.fornecedorId,order.fornecedor,supplierName(order)].join(' '));
  const items=Array.isArray(order?.itens)?order.itens:[];
@@ -163,6 +163,10 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  txt('Nº do pedido na indústria:',16,y+4,{size:8.5,bold:true});
  if(safe(order.numeroPedidoFornecedor)){
   txt(order.numeroPedidoFornecedor,91,y+4,{size:9,bold:true,max:100});
+ }else if(!internal&&order.previaInterna!==true&&/^https:\/\/forte-vendas\.onrender\.com\/confirmar-pedido\.html#t=[\w.-]+$/.test(confirmationUrl)){
+  rect(88,y-1,106,9,[22,128,60],1.5);
+  txt('CONFIRMAR PEDIDO',141,y+5,{size:9,bold:true,color:[255,255,255],align:'center'});
+  doc.link(88,y-1,106,9,{url:confirmationUrl});
  }else{
   doc.setDrawColor(...copy.line);doc.roundedRect(88,y-1,106,9,1.5,1.5,'S');
  }
