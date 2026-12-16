@@ -1,3 +1,4 @@
+import {verifyCiplanPortalOrder} from '../gmail-central/ciplan-portal-evidence.mjs';
 import { supplierWhatsappCandidates } from './communications.mjs';
 import {registryPreview,nextDocument,cachedLookup,fetchRegistryDocument,applyRegistryBatch,reverseRegistryBatch} from './registry-cleanup.mjs';
 import {lookupCustomerDirectory} from './customer-directory.mjs';
@@ -263,6 +264,11 @@ Deno.serve(async(req)=>{
    if(b.itens?.length!==preview.items.length||preview.items.some(x=>!b.itens.some(i=>i.produtoId===x.produtoId&&Number(i.qtd)===x.qtd)))throw Error('Os produtos ou quantidades mudaram. Consulte a NF novamente ou use preenchimento manual.');
    b.numeroPedidoFornecedor=preview.supplierOrderNumber;
    b.internalSupplierInvoice=preview;
+  }
+  if(b.action==='SUPPLIER_CREATE'&&b.ciplanPortalNumber){
+   const staged=(row.estado.ciplanPortalOrders||[]).find((entry:any)=>entry.numero===b.ciplanPortalNumber);
+   if(staged&&!await verifyCiplanPortalOrder(Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!,p.empresa_id,staged))
+    throw Error('A confirmação da Ciplan perdeu a validação. Confira o retorno original no Gmail.');
   }
   const out=applyWorkflow(row.estado,b,p,{id:crypto.randomUUID(),at:new Date().toISOString()});
   if(!out.replayed){const {data:saved,error}=await stateClient.rpc('fc_gravar_workflow',{p_empresa:p.empresa_id,p_actor:user.id,p_versao:row.versao,p_estado:out.state});if(error||saved!==row.versao+1){if(!error||error.code==='40001')return Response.json({error:'Outra pessoa atualizou os dados. Atualize e tente novamente.'},{status:409,headers:cors});throw new Error(error.message);}}

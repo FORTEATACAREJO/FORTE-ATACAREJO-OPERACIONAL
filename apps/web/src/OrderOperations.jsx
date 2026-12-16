@@ -92,9 +92,9 @@ export function CustomerQuote({sales,reference,initiallyOpen=false}){
  </>;
 }
 
-export function SupplierSendPicker({order,email,phone,busy,blocked,onEmail,onPrepareWhatsapp,onPreview}){
+export function SupplierSendPicker({order,email,phone,busy,blocked,onEmail,onPrepareWhatsapp,onPreview,emailOnly=false}){
  const name=useId();
- const [channel,setChannel]=useState(email?'EMAIL':'WHATSAPP');
+ const [channel,setChannel]=useState(email||emailOnly?'EMAIL':'WHATSAPP');
  const [working,setWorking]=useState(false);
  const [status,setStatus]=useState('');
  const [draft,setDraft]=useState(null);
@@ -114,12 +114,12 @@ export function SupplierSendPicker({order,email,phone,busy,blocked,onEmail,onPre
  const shareData=draft?{files:[draft.file],text:draft.message}:null;
  const canShare=shareData&&navigator.share&&navigator.canShare?.(shareData);
  return <div className="ow-supplier-send">
-  <fieldset disabled={busy||working}><legend>Como deseja enviar?</legend>
+  {!emailOnly&&<fieldset disabled={busy||working}><legend>Como deseja enviar?</legend>
    <label><input type="radio" name={name} checked={channel==='EMAIL'} disabled={!email}
     onChange={()=>{setChannel('EMAIL');setDraft(null);setStatus('');}}/>E-mail</label>
    <label><input type="radio" name={name} checked={channel==='WHATSAPP'} disabled={!phone}
     onChange={()=>{setChannel('WHATSAPP');setStatus('');}}/>WhatsApp</label>
-  </fieldset>
+  </fieldset>}
   <p className="ow-hint">{order.numero} · {order.fornecedor} · {(channel==='EMAIL'?email:phone)||'Contato não cadastrado'}</p>
   <details><summary>Prévia do pedido ao fornecedor</summary>
    <p>{order.unidade} · {order.origem} · {order.modalidadeFrete} · {order.pagamento}</p>
