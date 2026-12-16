@@ -289,16 +289,18 @@ function LoadDestination({load,buyerName,clients,disabled,onSave,onAddCustomer})
  const address=load.destino&&load.destino!=='A DEFINIR'?load.destino:buyerName||'';
  const [draft,setDraft]=useState(null);
  const selected=draft?.type||type;
- const recommended=selected==='VENDA DIRETA'?
-  [...new Set(clients.flatMap(client=>client.delivery.addresses.length?client.delivery.addresses:[client.nome]))].join(' / ')||buyerName:
-  buyerName;
+ const direct=selected==='VENDA DIRETA';
  async function saveDestination(){
   await onSave(selected,draft.address.trim());
   setDraft(null);
  }
  async function addCustomer(){
   try{
-   if(draft&&(draft.address.trim()||type==='GALPÃO'))await saveDestination();
+   if(load.destinoTipo!=='VENDA DIRETA'||!load.destinacaoExclusiva){
+    const currentAddress=load.destinoTipo==='VENDA DIRETA'&&load.destino!==buyerName&&load.destino!=='A DEFINIR'?load.destino||'':'';
+    await onSave('VENDA DIRETA',currentAddress);
+    setDraft(null);
+   }
    onAddCustomer();
   }catch{/* O formulário já apresenta a falha da gravação. */}
  }
@@ -311,12 +313,13 @@ function LoadDestination({load,buyerName,clients,disabled,onSave,onAddCustomer})
     <option value="VENDA DIRETA">Clientes vinculados</option>
    </select>
   </label>
-  {selected==='VENDA DIRETA'&&onAddCustomer&&<button type="button" className="ft-text-button"
-   disabled={disabled} onClick={addCustomer}>Adicionar cliente</button>}
-  <label>Endereço de destino<input value={draft?.address??address} placeholder={recommended||''} disabled={disabled}
-   onChange={event=>setDraft({type:selected,address:event.target.value})}/></label>
-  {draft&&<button type="button" className="ft-outline" disabled={disabled}
-   onClick={()=>saveDestination().catch(()=>{})}>Salvar destino</button>}
+  {direct?onAddCustomer&&<button type="button" className="ft-text-button"
+   disabled={disabled} onClick={addCustomer}>Adicionar cliente</button>:<>
+   <label>Endereço de destino<input value={draft?.address??address} placeholder={buyerName||''} disabled={disabled}
+    onChange={event=>setDraft({type:selected,address:event.target.value})}/></label>
+   {draft&&<button type="button" className="ft-outline" disabled={disabled}
+    onClick={()=>saveDestination().catch(()=>{})}>Salvar destino</button>}
+  </>}
  </div>;
 }
 
