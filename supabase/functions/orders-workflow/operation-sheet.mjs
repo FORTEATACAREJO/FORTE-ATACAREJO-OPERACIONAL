@@ -58,7 +58,7 @@ export function unlinkSale(s,c,saleId,p,{id,at,motivo}){
  c.vendaIds=(c.vendaIds||[]).filter(i=>!ids.has(i));
  for(const v of rows){v.cargaId='';v.destinoPainel='AGUARDANDO ROTEAMENTO';v.historicoVinculos=[...(v.historicoVinculos||[]),{id,at,actor:p.user_id,cargaId:c.id,acao:'DESVINCULAR',motivo:reason}];}
  const remaining=list(s,'vendas').filter(v=>!terminalSale(v)&&(v.cargaId===c.id||!v.cargaId&&(c.vendaIds||[]).includes(v.id)));
- if(c.destinoTipo==='VENDA DIRETA'&&!remaining.length){
+ if(c.destinoTipo==='VENDA DIRETA'&&!remaining.length&&!c.clientesDestinoIds?.length){
   Object.assign(c,{destinoTipo:'A DEFINIR',destino:list(s,'unidades').find(u=>u.id===c.unidadeId)?.nome||c.unidade||'A DEFINIR',destinoEnderecoEditado:false});
  }else if(c.destinoTipo==='VENDA DIRETA'&&!c.destinoEnderecoEditado){
   c.destino=clientDestinations(remaining)||c.unidade||c.destino;
