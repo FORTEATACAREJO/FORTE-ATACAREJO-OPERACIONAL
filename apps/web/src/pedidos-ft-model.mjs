@@ -28,9 +28,11 @@ export function quantityReconciliation(items,sales){
  return {details,comprado,distribuido,saldo:comprado-distribuido,status:over?'DIVERGENTE':complete?'CONCILIADA':'PENDENTE'};
 }
 
-function pertainsToLoad(item,c,order){
- if(item.cargaId)return item.cargaId===c.id&&(!item.compraFornecedorId||!order||item.compraFornecedorId===order.id);
- return Boolean(order&&item.compraFornecedorId===order.id);
+function pertainsToLoad(item,c,order,saleRefs){
+ if(item.cargaId&&item.cargaId!==c.id)return false;
+ if(item.compraFornecedorId&&item.compraFornecedorId!==order?.id)return false;
+ const references=[item.vendaId,...(item.vendaIds||[])].filter(Boolean);
+ return Boolean((item.cargaId||item.compraFornecedorId)&&references.every(id=>saleRefs.has(id)));
 }
 
 // O endereço de entrega vem da venda registrada, não do cadastro do comprador.
@@ -48,18 +50,25 @@ export function deliveryDestinations(sales){
 export function buildPedidosFTDossier(state,cargaId){
  const c=rows(state,'cargas').find(x=>x.id===cargaId);
  if(!c)return null;
- const order=rows(state,'comprasFornecedor').find(o=>o.id===c.compraFornecedorId||o.cargaId===c.id)||null;
+ const orders=rows(state,'comprasFornecedor').filter(order=>c.compraFornecedorId?
+  order.id===c.compraFornecedorId&&(!order.cargaId||order.cargaId===c.id):order.cargaId===c.id);
+ const order=orders.length===1?orders[0]:null;
  const supplier=rows(state,'fornecedores').find(x=>x.id===(c.fornecedorId||order?.fornecedorId))||null;
  const driver=rows(state,'motoristas').find(x=>x.id===c.motoristaId)||null;
- const sold=rows(state,'vendas').filter(v=>!isCancelled(v)&&(
-  v.cargaId===c.id||(!v.cargaId&&(c.vendaIds||[]).includes(v.id))
- ));
+ const loads=rows(state,'cargas');
+ const allSales=rows(state,'vendas');
+ const scopedSales=allSales.filter(sale=>sale.cargaId?sale.cargaId===c.id:
+  (c.vendaIds||[]).includes(sale.id)&&!loads.some(load=>load.id!==c.id&&(load.vendaIds||[]).includes(sale.id)));
+ const scopedIds=new Set(scopedSales.map(sale=>sale.id));
+ const otherGroups=new Set(allSales.filter(sale=>!scopedIds.has(sale.id)).map(sale=>sale.grupoPedidoId).filter(Boolean));
+ const saleRefs=new Set(scopedSales.flatMap(sale=>[sale.id,sale.grupoPedidoId&&!otherGroups.has(sale.grupoPedidoId)?sale.grupoPedidoId:null]).filter(Boolean));
+ const sold=scopedSales.filter(sale=>!isCancelled(sale));
  const items=order?.itens?.length?order.itens:c.itensPedido?.length?c.itensPedido:c.itens||[];
  const reconciliation=quantityReconciliation(items,c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!sold.length?items:sold);
  const finance=financialSummary({carga:c,order,sales:sold});
- const docs=rows(state,'documentos').filter(d=>pertainsToLoad(d,c,order));
- const chats=rows(state,'comunicacoes').filter(j=>pertainsToLoad(j,c,order));
- const returns=rows(state,'retornosFornecedor').filter(r=>pertainsToLoad(r,c,order));
+ const docs=rows(state,'documentos').filter(d=>pertainsToLoad(d,c,order,saleRefs));
+ const chats=rows(state,'comunicacoes').filter(j=>pertainsToLoad(j,c,order,saleRefs));
+ const returns=rows(state,'retornosFornecedor').filter(r=>pertainsToLoad(r,c,order,saleRefs));
  const clients=new Map();
  for(const v of sold){
   const id=String(v.clienteId||v.cliente||v.id);

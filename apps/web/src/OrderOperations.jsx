@@ -25,7 +25,7 @@ export function CommunicationsPanel({data,onDispatch,onOpenSupplierFile,onReview
   finally{setBusy(false);}
  };
  return <section className="ow-record"><h3>Histórico de comunicação</h3>
- <button type="button" disabled={busy} onClick={async()=>{setBusy(true);try{setStatus(await onDispatch());}catch(e){setStatus(e.message);}finally{setBusy(false);}}}>Processar envios pendentes</button>
+ {onDispatch&&<button type="button" disabled={busy} onClick={async()=>{setBusy(true);try{setStatus(await onDispatch());}catch(e){setStatus(e.message);}finally{setBusy(false);}}}>Processar envios pendentes</button>}
  {status&&<p role="status">{status}</p>}
  {outgoing.map(j=><details key={j.id} className="ow-record"><summary>{j.reference} • {j.unidade||orders.find(o=>o.id===j.compraFornecedorId)?.unidade} • {j.canal} • {labels[j.state]||j.state}</summary><p>{j.message}</p>{j.reason&&<small>{j.reason}</small>}{j.pdfPath&&onOpenSupplierFile&&<button type="button" onClick={()=>onOpenSupplierFile({storageBucket:'forte-vendas-dossies',storagePath:j.pdfPath})}>Abrir PDF enviado</button>}</details>)}
  {incoming.map(r=><details key={r.providerId} className="ow-record"><summary>{r.subject||'Confirmação de pedido'} • {r.unidade||'Unidade a conferir'} • {r.state}</summary><p>{r.from}</p><p>{r.analysis?.summary}</p><p style={{whiteSpace:'pre-wrap'}}>{r.text}</p>{r.analysis?.number&&<p>Número sugerido para conferência: {r.analysis.number}</p>}<p>{r.reason}</p>
