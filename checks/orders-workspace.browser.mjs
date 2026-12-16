@@ -86,8 +86,9 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  page.once('dialog',dialog=>dialog.accept());
  await page.getByRole('button',{name:/Voltar a Compras/}).click();
  await page.getByRole('region',{name:'FORTE GESTÃO — Compras'}).waitFor();
- assert.equal(await page.getByRole('combobox',{name:'Vincular venda à OS',exact:true}).locator('option').count(),2);
- assert.equal(await page.getByRole('button',{name:'Vincular venda selecionada',exact:true}).isDisabled(),true);
+ assert.equal(await page.getByRole('combobox',{name:'Vincular venda à OS',exact:true}).count(),0);
+ assert.equal(await page.getByRole('button',{name:'Vincular venda selecionada',exact:true}).count(),0);
+ assert(await addCustomer.isVisible());
  await page.getByRole('button',{name:'Abrir compra',exact:true}).click();
  await page.getByRole('heading',{name:'Compra desta OS',exact:true}).waitFor();
  await page.goBack();await page.getByRole('region',{name:'FORTE GESTÃO — Compras'}).waitFor();
