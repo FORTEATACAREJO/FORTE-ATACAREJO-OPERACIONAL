@@ -148,6 +148,15 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await page.getByRole('button',{name:'Salvar motorista e condições da carga',exact:true}).count(),1,'a ordem deve abrir vinculada a mesma carga do dossiê');
  assert.equal(await page.getByLabel('Expedição (origem da carga)',{exact:true}).inputValue(),'Arcos');assert(await page.getByLabel('Expedição (origem da carga)',{exact:true}).evaluate(e=>e.readOnly));
  assert.equal(await page.getByRole('navigation',{name:'Navegação de compras'}).count(),1);await page.getByRole('button',{name:/Voltar a Compras/}).click();
+ const history=page.getByRole('dialog',{name:'Histórico de comunicação',exact:true});
+ assert.equal(await page.getByRole('button',{name:'Processar envios pendentes',exact:true}).count(),0);
+ await page.getByLabel('Mais opções',{exact:true}).click();
+ await page.getByRole('button',{name:'Histórico de comunicação',exact:true}).click();
+ await history.waitFor();
+ assert(await history.getByRole('button',{name:'Processar envios pendentes',exact:true}).isVisible());
+ await history.getByRole('button',{name:'Fechar',exact:true}).click();
+ await history.waitFor({state:'hidden'});
+ assert.equal(await page.getByRole('button',{name:'Processar envios pendentes',exact:true}).count(),0);
  await page.getByLabel('Mais opções',{exact:true}).click();
  await page.getByRole('button',{name:'Todas as cargas',exact:true}).click();
  const operationTabs=page.getByRole('navigation',{name:'Situação das operações'});

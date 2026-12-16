@@ -159,3 +159,16 @@ button.ow-operational-save:focus-visible,button.ow-operational-cancel:focus-visi
 
 .ow-supplier-send p { margin: 0; }
 .ow-supplier-send summary { cursor: pointer; }
+
+.ow-communications-dialog {
+  width: min(640px, calc(100% - 24px));
+  max-height: min(80dvh, 720px);
+  box-sizing: border-box;
+  border: 1px solid #cfd8e3;
+  border-radius: 12px;
+  padding: 12px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.ow-communications-dialog::backdrop { background: #0008; }
+.ow-communications-dialog > form { justify-content: flex-end; }
