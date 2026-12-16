@@ -133,3 +133,21 @@ test('mudança no cadastro não oculta a exigência de liberação já registrad
 });
 
  test('paletes solicitados não bloqueiam por padrão',()=>{const data=fixture();data.fornecedores[0].condicaoPaletes='COM_PALETES_SOLICITADOS_AO_VENDEDOR';data.cargas[0].regraPallets='Solicitar pallets com liberação do vendedor';const d=buildPedidosFTDossier(data,'c1');assert.equal(d.pallets.needsRelease,false);assert(!dossierPending(d).includes('paletes'));assert.equal(d.pallets.quantity,3);});
+
+test('o dossiê recusa referências cruzadas a vendas e compras de outra OS',()=>{
+ const data=fixture();
+ data.documentos.push({id:'cruzado',cargaId:'c1',clienteId:'a',vendaId:'v3'});
+ data.comunicacoes.push({id:'envio-cruzado',cargaId:'c1',vendaIds:['v1','v3']});
+ data.retornosFornecedor.push({id:'retorno-cruzado',cargaId:'c1',compraFornecedorId:'o2'});
+ data.vendas.push({id:'legado',clienteId:'a',produtoId:'p1',qtd:5});
+ data.cargas[0].vendaIds.push('legado');data.cargas[1].vendaIds.push('legado','v1');
+ const one=buildPedidosFTDossier(data,'c1'),two=buildPedidosFTDossier(data,'c2');
+ assert.deepEqual(one.sales.map(sale=>sale.id),['v1','v2']);
+ assert.deepEqual(two.sales.map(sale=>sale.id),['v3']);
+ assert.deepEqual(one.documents.map(doc=>doc.id),['d1','d3','d6']);
+ assert.deepEqual(one.communications.map(job=>job.id),['j1']);
+ assert.deepEqual(one.returns.map(record=>record.id),['r1']);
+ data.comprasFornecedor[0].cargaId='c2';
+ assert.equal(buildPedidosFTDossier(data,'c1').order,null);
+ assert.equal(buildPedidosFTDossier(data,'c2').order.id,'o2');
+});
