@@ -9,6 +9,18 @@ const base=()=>({settings:{},unidades:[{id:'u',nome:'Filial',cnpj:'1111111100019
 const supplier={action:'SUPPLIER_CREATE',fornecedorId:'f',unidadeId:'u',pagamento:'14 DIAS',motoristaId:'m',itens:[{produtoId:'p',qtd:800}],regraPallets:'Sem pallets',palletQuantidade:0,origem:'Arcos',destino:'Galpão',destinoTipo:'GALPÃO',modalidadeFrete:'FOB'};
 let seq=0;const execute=(s,b,actor=p)=>applyWorkflow(s,{...b,requestId:b.requestId||'r'+(++seq)},actor,{id:'id'+seq,at:'2026-10-09T02:00:00Z'});
 function confirmed(){let o=execute(base(),supplier),s=o.state;const id=s.comprasFornecedor[0].id;s=execute(s,{action:'OFFICIAL_CONFIRM',id,numeroPedidoFornecedor:'123',evidencia:'Pedido portal 123'}).state;return s;}
+test('pedido vindo do Gmail usa sua OS reservada e confere fornecedor, CNPJ e quantidade',()=>{
+ const state={...base(),supplierIntake:[{id:'mail:1',os:'OS-000045',numero:'0009230171',fornecedorId:'f',
+  cnpjComprador:'11111111000191',qtd:800,channel:'Gmail',contact:'vendas@example.com',messageId:'mail'}]};
+ const body={...supplier,intakeId:'mail:1',numeroPedidoFornecedor:'0009230171'};
+ assert.throws(()=>execute(state,{...body,numeroPedidoFornecedor:'0009230178'}),/pedido original/);
+ assert.throws(()=>execute(state,{...body,itens:[{produtoId:'p',qtd:760}]}),/quantidade informada/);
+ const out=execute(state,body);
+ assert.equal(out.state.cargas[0].numeroOS,'OS-000045');
+ assert.equal(out.state.cargas[0].numeroPedidoFornecedor,'0009230171');
+ assert.throws(()=>execute(out.state,body),/pedido original/);
+ assert.equal(execute(state,supplier).state.cargas[0].numeroOS,'OS-000046');
+});
 test('a OS avança uma etapa por vez e o carregamento exige motorista, ordem e nota da própria OS',()=>{
  const original={...base(),cargas:[
   {id:'os-a',numeroOS:'OS-000007',fase:'AGUARDANDO NOTAS FISCAIS'},

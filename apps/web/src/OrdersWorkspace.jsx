@@ -133,7 +133,7 @@ function SaleCustomerSearch({customers,empresaId,value,onSelect,onSelectCentral}
 }
 function Input({label,value,onChange,type='text',...props}){return <label>{label}<input aria-label={label} type={type} value={value??''} onChange={e=>onChange(e.target.value)} {...props}/></label>;}
 async function pdf(order,data,driver=false,internal=false){purchaseReport(order,driver,{internal}).save((driver?(order.numeroOS||order.codigo||order.id):(order.numero||order.id))+(driver?'-ORDEM-CARREGAMENTO.pdf':internal?'-PEDIDO-COPIA-INTERNA.pdf':'-PEDIDO-FORNECEDOR.pdf'));}
-export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='fornecedor',onNavigate,onBilling,onRefresh,embedded=false,standalone=false,onSaveRegistry,onManageUsers,focusCargaId='',saleIds=[],extraActions,homeLink,onOpenPurchases,dossierNavigation,directOrder=false,allowSaleAttachment=false,renderLoadAudit,initialPurchaseEdit=false,showScopedSupplier=false,operationStage=''}){
+export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='fornecedor',onNavigate,onBilling,onRefresh,embedded=false,standalone=false,onSaveRegistry,onManageUsers,focusCargaId='',saleIds=[],extraActions,homeLink,onOpenPurchases,dossierNavigation,directOrder=false,allowSaleAttachment=false,renderLoadAudit,initialPurchaseEdit=false,showScopedSupplier=false,operationStage='',initialSupplierIntakeId=''}){
  const auth=getAuthContext()?.profile;
  const scopedEditor=embedded&&!!focusCargaId;
  const directScopedPanel=scopedEditor&&(showScopedSupplier||initialTab==='ordem');
@@ -144,7 +144,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const newPurchaseKey=JSON.stringify([...saleIds].sort());
  const draftKey=(orderId)=>draftScope?'forte:pedido-rascunho:'+draftScope+':'+(orderId||newPurchaseKey):'';
  function recoverPurchase(base){
-  const key=draftKey(base.id);
+  const key=draftKey(base.id||base.intakeId);
   if(!key)return base;
   try{
    const saved=JSON.parse(localStorage.getItem(key)||'null');
@@ -181,7 +181,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const editorBaseline=useRef(standalone&&initialTab==='fornecedor'?{tab:initialTab,value:JSON.stringify(supplier)}:null);
  useEffect(()=>{
   if(tab!=='fornecedor'||(!supplier.id&&(purchaseContext||generatedPurchase)))return;
-  const key=draftKey(supplier.id);
+  const key=draftKey(supplier.id||supplier.intakeId);
   if(!key)return;
   const fields=Object.fromEntries([...Object.keys(blank()),'destinoEstoqueUnidadeId','destinoOutro','veiculoId','placaVeiculo','freteMotoristaId','gmailInvoiceSourceId','origemPreenchimento','codigoClienteFornecedor','numeroPedidoFornecedor'].filter(field=>field in supplier).map(field=>[field,supplier[field]]));
   try {
@@ -737,7 +737,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     itens:supplier.itens.map(i=>({...i,custoUnitario:supplier.gmailInvoiceSourceId?i.custoUnitario:
      supplierCost(data,supplier.fornecedorId,i.produtoId,supplier.modalidadeCompra,supplier.origem,supplier.unidadeId)}))});
   }catch{return;}
-  clearPurchaseDraft(supplier.id);
+  clearPurchaseDraft(supplier.id||supplier.intakeId);
   setSupplier(blank());
   setInvoicePreview(null);
   if(out.id){
@@ -873,7 +873,11 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
      !confirm('Abrir outro pedido e sair da edição atual?'))return;
   const buyers=(data.unidades||[]).filter(u=>u.ativo!==false&&row.cnpjComprador&&String(u.cnpj||'').replace(/\D/g,'')===row.cnpjComprador);
   const origins=supplierExpeditions(data,row.fornecedorId);
-  const next={...blank(),fornecedorId:row.fornecedorId,unidadeId:buyers.length===1?buyers[0].id:'',
+  const driver=(data.motoristas||[]).find(m=>m.id===row.motoristaRecebidoId);
+  const pickable=driver&&isDriverDraftSelectable(driver);
+  const next={...blank(),numero:row.os||'',intakeId:row.os?row.id:'',fornecedorId:row.fornecedorId,unidadeId:buyers.length===1?buyers[0].id:'',
+   motoristaId:pickable?driver.id:'',veiculoId:pickable?row.veiculoRecebidoId||'':'',
+   placaVeiculo:pickable?row.placa||'':'',
    numeroPedidoFornecedor:row.numero||'',origem:origins.length===1?origins[0].nome:'',
    origemPreenchimento:row.channel+' — '+row.contact+' — '+row.messageId,
    modalidadeFrete:supplierFreightMode(supplierRecord),destinoTipo:'A DEFINIR',
@@ -881,9 +885,15 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    itens:[{...blankItem(),qtd:row.qtd?String(row.qtd):''}]};
   setError('');setMessage('Confira o produto, o prazo e o destino antes de gravar a OS.');
   setPreview(null);setInvoicePreview(null);setGeneratedPurchase(null);setPurchaseContext('');setDossierFocus('');setExpanded('');
-  setSupplier(next);editorBaseline.current={tab:'fornecedor',value:JSON.stringify(next)};
+  const draft=recoverPurchase(next);
+  setSupplier(draft);editorBaseline.current={tab:'fornecedor',value:JSON.stringify(draft)};
   setTab('fornecedor');window.scrollTo({top:0,behavior:'instant'});
  }
+ useEffect(()=>{
+  if(!initialSupplierIntakeId)return;
+  const entry=(data.supplierIntake||[]).find(row=>row.id===initialSupplierIntakeId);
+  if(entry)openSupplierIntake(entry);
+ },[initialSupplierIntakeId]);
  function continueAgentPurchase(draft){
   setGeneratedPurchase(null);
   const registered=(data.fornecedores||[]).find(f=>f.id===draft.fornecedorId);
@@ -1033,8 +1043,8 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    const loadId=order?.cargaId||row.cargaId;
    const linkedLoad=loadId&&(data.cargas||[]).find(c=>c.id===loadId);
    return <article key={row.id} className="ow-record">
-    <strong>{row.fornecedor}{row.numero?' · '+row.numero:''}{row.portal&&!existing.length?' · '+row.os:''}</strong>
-    <p>{row.channel}{row.qtd?' · '+row.qtd+' sacos':''}{linkedLoad?' · '+(linkedLoad.numeroOS||linkedLoad.codigo):''}</p>
+    <strong>{row.fornecedor}{row.numero?' · '+row.numero:''}{row.os&&(!row.portal||!existing.length)?' · '+row.os:''}</strong>
+    <p>{row.channel}{row.placa?' · '+row.placa+' · '+(row.motoristaRecebidoNome||row.motoristaInformado||'Motorista a conferir'):''}{row.qtd?' · '+row.qtd+' sacos':''}{linkedLoad?' · '+(linkedLoad.numeroOS||linkedLoad.codigo):''}</p>
     {row.portal?<p>{row.itens.map(item=>item.qtd+' × '+item.produto).join(' · ')} · {row.frete} · {row.prazo} dias</p>:
      <details><summary>Ver retorno</summary><p>{row.subject}</p><p style={{whiteSpace:'pre-wrap'}}>{row.excerpt}</p>
       {row.channel==='Gmail'&&/^[a-f0-9]+$/i.test(row.messageId)&&<a href={'https://mail.google.com/mail/u/?authuser=fiscalforteatacarejo%40gmail.com#all/'+row.messageId} target="_blank" rel="noreferrer">Abrir no Gmail fiscal</a>}
@@ -1097,6 +1107,14 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  <h4>Fornecedor e unidade compradora</h4>
  {purchaseIdentity(supplier,setSupplier,true)}
  </section>}
+ {supplier.intakeId&&(()=>{
+  const intake=(data.supplierIntake||[]).find(row=>row.id===supplier.intakeId);
+  return intake&&<aside className="ow-preview" aria-label="Dados recebidos do fornecedor">
+   <h4>{intake.os} · Pedido {intake.numero}</h4>
+   <p>{intake.qtd?intake.qtd+' sacos · ':''}{intake.placa||'Placa a informar'} · {intake.motoristaRecebidoNome||intake.motoristaInformado||'Motorista a informar'}</p>
+   {intake.motoristaRecebidoId&&!supplier.motoristaId&&<p>Motorista identificado pela placa. Confira a situação do cadastro antes de habilitar a ordem de carregamento.</p>}
+  </aside>;
+ })()}
  {activeCiplan?<aside className="ow-preview">
   <h4>Confirmação do portal CIPLAN · {activeCiplan.numero}</h4>
   <p>{activeCiplan.itens.map(item=>item.codigo+' · '+item.produto+' × '+item.qtd).join(' • ')}</p>

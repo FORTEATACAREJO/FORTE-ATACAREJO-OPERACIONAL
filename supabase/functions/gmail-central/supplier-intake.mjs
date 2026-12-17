@@ -6,6 +6,7 @@ const addresses=value=>String(value||'').toLowerCase().match(/[\w.+-]+@[\w.-]+\.
 const relevant=/\bpedido[s]?\b|\borde(?:m|ns)\b|\bcarregamento\b|\bplaca[s]?\b|nota fiscal|\bdanfe\b|\bcnpj\b|\bpalet|\bboleto\b|\.xml\b/i;
 const ciplanSender='br_svc_relaysap@ciplan.com.br';
 const blocked=['SENT','SPAM','TRASH','DRAFT'];
+export const intakePlate=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 
 export function supplierContacts(state){
  return (state.fornecedores||[]).filter(f=>f.ativo!==false).map(f=>({
@@ -71,6 +72,43 @@ export function readSupplierIntakeMail(message,contacts){
   at:new Date(at).toISOString(),supplier:supplier[0],contact:from[0]});
 }
 
+export function readBuyerTransport(orders,messages,centralEmail){
+ const found=new Map();
+ for(const message of messages){
+  const from=addresses(message.payload?.headers?.find(h=>h.name.toLowerCase()==='from')?.value);
+  if(!message.labelIds?.includes('SENT')||from.length!==1||from[0]!==centralEmail)continue;
+  const text=plainBody(message.payload).split(/\r?\n\s*(?:De:|From:|Em .+ escreveu:|On .+ wrote:|>)/i)[0];
+  for(const line of text.split(/\r?\n/)){
+   const match=line.match(/^\s*(\d{1,20})\s*(?:[-:–]\s*)?placa\s*[:\s]*([a-z]{3}[ -]?\d[a-z0-9]\d{2})\b\s*[-:–]?\s*(.*)$/i);
+   if(!match)continue;
+   const exact=orders.filter(order=>order.numero===match[1]);
+   const candidates=exact.length?exact:orders.filter(order=>order.qtd===Number(match[1]));
+   if(candidates.length!==1)continue;
+   const order=candidates[0];
+   if(Number(message.internalDate)<Date.parse(order.recebidoEm))continue;
+   const tail=match[3].trim();
+   const contact=tail.match(/\b(?:whatsapp|telefone|celular|tel\.?)[:\s]*([+\d() -]{10,})/i);
+   const transport={placa:intakePlate(match[2]),motoristaInformado:(contact?tail.slice(0,contact.index):tail).trim().slice(0,100),
+    telefoneInformado:phone(contact?.[1]),mensagemMotoristaId:message.id};
+   const previous=found.get(order.id);
+   if(!previous)found.set(order.id,transport);
+   else if(previous.placa!==transport.placa||previous.motoristaInformado!==transport.motoristaInformado)found.set(order.id,{});
+  }
+ }
+ return orders.map(order=>({...order,...found.get(order.id)}));
+}
+
+export function matchIntakeDriver(entry,fleet,drivers){
+ const links= fleet.filter(row=>row.placa===entry.placa);
+ if(!entry.placa||links.length!==1)return {};
+ const driver=drivers.find(d=>d.id===links[0].motoristaId);
+ const words=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().match(/[a-z]+/g)||[];
+ const expected=words(entry.motoristaInformado),registered=words(driver?.nome);
+ if(!driver||expected.length&&!expected.every(word=>registered.includes(word))||
+  entry.telefoneInformado&&entry.telefoneInformado!==phone(driver.whatsapp||driver.telefone))return {};
+ return {motoristaRecebidoId:driver.id,motoristaRecebidoNome:driver.nome,veiculoRecebidoId:links[0].veiculoId};
+}
+
 export function supplierWhatsappIntake(inbox,contacts){
  const threads=new Map((inbox.whatsappInboxThreads||[]).map(thread=>[thread.id,phone(thread.phone)]));
  return (inbox.whatsappInboxMessages||[]).filter(m=>m.direction==='IN'&&m.id&&Number.isFinite(Date.parse(m.at))).flatMap(m=>{
@@ -103,4 +141,8 @@ export function resolveSupplierIntake(state,row){
   ((number&&officialNumberKey(order.numeroPedidoFornecedor)===number)||
    (refs.length===1&&refs[0]===order.numero&&(!number||!order.numeroPedidoFornecedor||officialNumberKey(order.numeroPedidoFornecedor)===number))));
  return exact.length===1?exact[0]:null;
+}
+
+export function pendingIntakeOrders(state){
+ return (state.supplierIntake||[]).filter(entry=>entry.os&&entry.numero&&!resolveSupplierIntake(state,entry));
 }
