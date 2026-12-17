@@ -18,11 +18,11 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
  const lock=useRef(false),pending=useRef(new Map());
  const rows=useMemo(()=>operationRows(data).filter(row=>!loadsOnly||row.load),[data,loadsOnly]);const shown=rows.filter(r=>(view==='history'?r.history:!r.history)&&norm([label(r),r.load?.motorista,r.load?.numeroNotaFiscal,r.load?.numeroPedidoFornecedor,r.external?.cliente,...r.sales.flatMap(v=>[v.cliente,v.produto,v.numeroVenda])].join(' ')).includes(norm(query)));
  const picked=rows.filter(r=>!r.history&&selected.includes(r.id)),saleIds=picked.flatMap(r=>r.sales.map(v=>v.id));
- const [deleteSale,setDeleteSale]=useState(null);
+ const [deletion,setDeletion]=useState(null);
  const deleteDialog=useRef(null);
  useEffect(()=>{
-  if(deleteSale)deleteDialog.current?.showModal();
- },[deleteSale]);
+  if(deletion)deleteDialog.current?.showModal();
+ },[deletion]);
  const admin=currentUser?.master||currentUser?.admin||['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil||currentUser?.tipo||currentUser?.role);
  const canExcludeOS=!loadsOnly&&canEdit&&norm(currentUser?.perfil)==='MASTER';
  async function run(body){if(lock.current)throw Error('Aguarde a gravação atual.');lock.current=true;setBusy(true);setError('');setMessage('');const signature=JSON.stringify(body);let requestId=pending.current.get(signature);if(!requestId){requestId=crypto.randomUUID();pending.current.set(signature,requestId);}try{const out=await onCommit({...body,requestId});pending.current.delete(signature);setMessage(out.warning||'Operação gravada no servidor.');return out;}catch(e){setError(e.message);throw e;}finally{setBusy(false);lock.current=false;}}
@@ -30,34 +30,32 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
  function deleteButton(row){
   if(row.load){
    if(!canExcludeOS||row.history||row.load.status==='CANCELADA')return null;
-   return <button type="button" className="sheet-delete" disabled={busy} onClick={()=>cancelLoad(row.load)}>Excluir OS</button>;
+   return <button type="button" className="sheet-delete" disabled={busy} onClick={()=>{
+    setError('');
+    setDeletion({cargaId:row.load.id,number:label(row),rowId:row.id});
+   }}>Excluir OS</button>;
   }
   const sale=row.sales[0];
   if(!admin||!canEdit||loadsOnly||row.history||!sale)return null;
   return <button type="button" className="sheet-delete" disabled={busy} onClick={()=>{
    setError('');
-   setDeleteSale({id:sale.grupoPedidoId||sale.id,number:sale.numeroVenda||label(row),customer:sale.cliente,rowId:row.id});
+   setDeletion({vendaId:sale.grupoPedidoId||sale.id,number:sale.numeroVenda||label(row),customer:sale.cliente,rowId:row.id});
   }}>Excluir venda</button>;
  }
- async function confirmSaleDeletion(){
-  if(!deleteSale)return;
+ async function confirmDeletion(){
+  if(!deletion||busy)return;
   try{
-   await run({action:'SALE_CANCEL',vendaId:deleteSale.id,motivo:'Exclusão confirmada no painel de Vendas'});
-   setSelected(old=>old.filter(id=>id!==deleteSale.rowId));
-   setEditor(old=>old?.rowId===deleteSale.rowId?null:old);
-   setDeleteSale(null);
+   const target=deletion.cargaId?{action:'LOAD_CANCEL',cargaId:deletion.cargaId}:{action:'SALE_CANCEL',vendaId:deletion.vendaId};
+   await run({...target,motivo:'Exclusão confirmada no painel de Vendas'});
+   setSelected(old=>old.filter(id=>id!==deletion.rowId));
+   setEditor(old=>old&&(old.rowId===deletion.rowId||(deletion.cargaId&&old.cargaId===deletion.cargaId))?null:old);
+   setDeletion(null);
   }catch{}
  }
  function workspace(tab,row){
   const cargaId=row?.load?.id;
   if((tab==='dossie'||tab==='cargas')&&cargaId&&onOpenOS?.(cargaId))return;
   setEditor({kind:'workflow',tab:tab==='dossie'?'cargas':tab,cargaId:row?.load?.id||'',saleIds:row?row.sales.map(v=>v.id):saleIds});}
- function cancelLoad(load) {
-  if(!canExcludeOS||busy||load.status==='CANCELADA')return;
-  const motivo=prompt('Motivo da anulação da OS:')?.trim();
-  if(!motivo||!confirm('Excluir a OS '+(load.numeroOS||load.codigo)+'? O histórico e os anexos serão preservados.'))return;
-  action({ action: 'LOAD_CANCEL', cargaId: load.id, motivo });
- }
  async function upload(file,row){if(!file)return;try{if(file.size>10*1024*1024)throw Error('Anexe arquivo de até 10 MB.');if(!/\.(pdf|xml|jpg|jpeg|png|webp)$/i.test(file.name))throw Error('Use PDF, XML ou imagem.');const company=getAuthContext()?.profile?.empresa_id;if(!company)throw Error('Entre no sistema.');const hash=await hashBlob(file),path=company+'/'+crypto.randomUUID()+'/'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_');const {error}=await supabase.storage.from('forte-vendas-dossies').upload(path,file);if(error)throw error;await run({action:'DOCUMENT_ADD',cargaId:row.load?.id,vendaId:row.sales[0]?.grupoPedidoId||row.sales[0]?.id,categoria:'ANEXO DA VENDA',path,hash,filename:file.name});}catch(e){setError(e.message);}}
  async function openDocument(d){try{if(d.storagePath){const {data:out,error}=await supabase.storage.from(d.storageBucket||'forte-vendas-dossies').createSignedUrl(d.storagePath,120);if(error)throw error;window.open(out.signedUrl,'_blank','noopener,noreferrer');}else await openFile(d.fileId||d.id);}catch(e){setError(e.message);}}
  const files=row=>(data.documentos||[]).filter(d=>row.load&&d.cargaId===row.load.id||row.sales.some(v=>d.vendaId===v.id||v.grupoPedidoId&&d.vendaId===v.grupoPedidoId));
@@ -83,7 +81,7 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
   </details>
  </div>
  <input className="sheet-search" type="search" aria-label="Buscar na planilha" placeholder={loadsOnly?'Buscar carga ou motorista':'Buscar venda ou cliente'} value={query} onChange={e=>setQuery(e.target.value)}/>
- {error&&!deleteSale&&<p role="alert" className="sheet-error">{error}</p>}
+ {error&&!deletion&&<p role="alert" className="sheet-error">{error}</p>}
  {message&&<p role="status">{message}</p>}
  {!loadsOnly&&saleIds.length>0&&<div className="sheet-toolbar sheet-selection">
   <b>{picked.length} {picked.length===1?'operação selecionada':'operações selecionadas'}</b>
@@ -107,15 +105,15 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
  {editor.kind==='details'&&(()=>{const row=rows.find(r=>r.id===editor.rowId);if(!row)return <p>Atualize a seleção.</p>;const ext=row.external;return <><h3>{label(row)}</h3>{ext&&!row.history&&<><p>{ext.cliente} • {money(ext.total)} • {ext.status}</p><ExternalReview key={ext.id} external={ext} busy={busy||!canEdit} run={run}/></>}{row.sales.map(v=><p key={v.id}>{v.numeroVenda} • {v.cliente} • {v.qtd} {v.produto} • {v.status}</p>)}{!row.history&&row.sales.length>0&&<div className="sheet-toolbar"><button type="button" disabled={!canEdit} onClick={()=>workspace(row.load?'cargas':'fornecedor',row)}>Abrir OS completa</button><button type="button" disabled={!canEdit||!!row.load} onClick={()=>setEditor({kind:'edit',rowId:row.id})}>Editar venda</button><label>Anexar documento<input type="file" accept=".pdf,.xml,.jpg,.jpeg,.png,.webp" disabled={!canEdit||busy} onChange={e=>{upload(e.target.files?.[0],row);e.target.value='';}}/></label></div>}<h4>Anexos da venda / carga</h4>{files(row).map(d=><p key={d.id}><button type="button" className="secondary" onClick={()=>openDocument(d)}>{d.categoria||'Documento'}</button> <span>{d.validationStatus||'Recebido'}</span><small className="sheet-file-name">{d.filename||d.nome}</small></p>)}{row.load&&<>{row.load.cancelamento&&<p>Motivo do cancelamento: {row.load.cancelamento.motivo}</p>}<p>{row.load.modalidadeFrete==='CIF'?'CIF: sem cobrança ou comprovante de frete separado.':'FOB: informar o frete combinado; comprovante no dossiê quando houver pagamento de frete.'}</p><button type="button" disabled={!canEdit} onClick={()=>workspace('cargas',row)}>Abrir dossiê nesta tela</button></>}<details><summary>Histórico e auditoria</summary>{(data.workflowEvents||[]).filter(e=>row.sales.some(v=>e.request?.includes(v.id)||v.grupoPedidoId&&e.request?.includes(v.grupoPedidoId))||row.load&&e.request?.includes(row.load.id)||ext&&e.request?.includes(ext.id)).map(e=><p key={e.requestId}>{e.at} • {e.action}</p>)}</details></>;})()}
  {editor.kind==='edit'&&<SaleEditor key={editor.rowId} row={rows.find(r=>r.id===editor.rowId)} run={run} busy={busy||!canEdit} onSaved={()=>setEditor({kind:'details',rowId:editor.rowId})}/>}
  </section>}
- {deleteSale&&<dialog ref={deleteDialog} className="sheet-delete-dialog" aria-labelledby="sheet-delete-title"
-  onCancel={event=>{event.preventDefault();if(!busy)setDeleteSale(null);}}>
-  <h3 id="sheet-delete-title">Excluir venda {deleteSale.number}?</h3>
-  {deleteSale.customer&&<p>{deleteSale.customer}</p>}
-  <p>A venda sairá de Em operação e ficará no Histórico com os anexos.</p>
+ {deletion&&<dialog ref={deleteDialog} className="sheet-delete-dialog" aria-labelledby="sheet-delete-title"
+  onCancel={event=>{event.preventDefault();if(!busy)setDeletion(null);}}>
+  <h3 id="sheet-delete-title">Excluir {deletion.cargaId?'OS '+deletion.number.replace(/^OS[-\s]+/i,''):'venda '+deletion.number}?</h3>
+  {deletion.customer&&<p>{deletion.customer}</p>}
+  <p>{deletion.cargaId?'A OS será cancelada e ficará no Histórico com os anexos.':'A venda sairá de Em operação e ficará no Histórico com os anexos.'}</p>
   {error&&<p role="alert" className="sheet-error">{error}</p>}
   <div className="sheet-delete-actions">
-   <button type="button" autoFocus disabled={busy} onClick={()=>setDeleteSale(null)}>Voltar</button>
-   <button type="button" className="sheet-delete sheet-delete-confirm" disabled={busy} onClick={confirmSaleDeletion}>{busy?'Excluindo…':'Confirmar exclusão'}</button>
+   <button type="button" autoFocus disabled={busy} onClick={()=>setDeletion(null)}>Voltar</button>
+   <button type="button" className="sheet-delete sheet-delete-confirm" disabled={busy} onClick={confirmDeletion}>{busy?'Excluindo…':'Confirmar exclusão'}</button>
   </div>
  </dialog>}
  </section>;
