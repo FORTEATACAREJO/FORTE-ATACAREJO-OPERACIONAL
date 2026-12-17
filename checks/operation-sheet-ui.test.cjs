@@ -33,6 +33,17 @@ test('spreadsheet groups rows, opens workflow inline, selects sales for invoice 
  await wait(supplier);
  assert.match(supplier().textContent,/pedidos@example.test/);
  assert.equal(supplier().querySelectorAll('input[type=radio]').length,2);
+ cardButtons.find(b=>b.textContent==='Motorista').click();
+ const cif=()=>w.document.querySelector('[aria-label="Motorista da carga CIF"]');
+ await wait(cif);
+ assert.match(cif().textContent,/Motorista indicado pela fábrica/);
+ assert.doesNotMatch(cif().textContent,/Pallets desta carga|Gravar ordem conferida|Condições desta carga/);
+ const cifButton=name=>[...cif().querySelectorAll('button')].find(b=>b.textContent===name);
+ assert.ok(cifButton('Salvar motorista na OS'));
+ cifButton('Enviar ordem de carregamento').click();
+ await wait(()=>cifButton('Confirmar e enviar por WhatsApp'));
+ assert.equal(cifButton('Confirmar e enviar por WhatsApp').disabled,true);
+
 
  assert.equal(cardButtons.some(b=>b.textContent==='Abrir ficha'),false);
  assert.equal(w.document.querySelectorAll('.sheet-desktop-table tbody button').length>0,true);

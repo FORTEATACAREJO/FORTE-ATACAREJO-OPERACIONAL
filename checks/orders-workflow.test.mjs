@@ -461,3 +461,28 @@ test('changing payment in an open OS changes only the selected sale group',()=>{
  assert.throws(()=>execute({...s,boletosClientes:[{vendaId}]},action),/documento fiscal ou cobrança/);
  assert.throws(()=>execute({...s,clientes:[{...s.clientes[0],limiteCredito:1}]},action),/crédito/);
 });
+
+test('registro CIF guarda o motorista na OS e só prepara a ordem mediante conferência',()=>{
+ const initial=confirmed();
+ const c=initial.cargas[0];
+ c.modalidadeFrete='CIF';
+ c.dataCarregamento='2026-10-10';
+ c.motoristaId='';
+ c.motorista='';
+ c.placas=[];
+ const order=structuredClone(initial.comprasFornecedor);
+ const change={action:'CIF_DRIVER_UPDATE',cargaId:c.id,motoristaId:'m'};
+ const saved=execute(initial,change).state;
+ assert.deepEqual(saved.comprasFornecedor,order);
+ assert.equal(saved.cargas[0].motorista,'Motorista');
+ assert.deepEqual(saved.cargas[0].placas,['ABC1D23']);
+ assert.equal(saved.cargas[0].ordemRevisadaEm,null);
+ assert.deepEqual(saved.comunicacoes,initial.comunicacoes);
+ const revised=execute(saved,{...change,conferir:true}).state;
+ assert.ok(revised.cargas[0].ordemRevisadaEm);
+ assert.deepEqual(revised.comprasFornecedor,order);
+ assert.deepEqual(revised.comunicacoes,initial.comunicacoes);
+ const dispatched=execute(revised,{action:'DRIVER_SEND',cargaId:c.id}).state;
+ assert.equal(dispatched.comunicacoes.at(-1).audience,'MOTORISTA');
+ assert.throws(()=>execute(confirmed(),{...change,cargaId:confirmed().cargas[0].id}),/não localizada|CIF/);
+});

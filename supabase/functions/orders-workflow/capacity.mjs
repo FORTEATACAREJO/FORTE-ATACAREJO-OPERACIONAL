@@ -33,7 +33,7 @@ export function workflowCapacityCheck(state,body) {
  if(['SUPPLIER_SEND','SUPPLIER_RECEIPT','SUPPLIER_EXTERNAL_SEND'].includes(body.action)){
   const order=orders.find(o=>o.id===body.id);if(!order||order.modalidadeFrete==='CIF'||body.action==='SUPPLIER_SEND'&&body.semMotorista===true||isProvisionalCommercialOrder(state,order))return null;
   driverId=order.motoristaId;weight=order.pesoKg;
- }else if(body.action==='LOAD_ASSIGN'){
+ }else if(body.action==='LOAD_ASSIGN'||body.action==='CIF_DRIVER_UPDATE'&&body.conferir===true){
   const load=loads.find(c=>c.id===body.cargaId);if(!load)return null;weight=load.pesoKg;
  }else if(['LOAD_ADJUST','LOAD_SHIPMENT'].includes(body.action)){
   const load=loads.find(c=>c.id===body.cargaId);if(!load)return null;
