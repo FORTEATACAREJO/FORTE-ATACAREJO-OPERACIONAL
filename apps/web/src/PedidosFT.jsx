@@ -174,6 +174,19 @@ function Field({label,value}){return <div className="ft-field"><span>{label}</sp
 function Pill({children,tone='neutral'}){return <span className={'ft-pill ft-'+tone}>{children}</span>;}
 function DocList({docs,sales,onOpenDocument,onValidate}){return docs.length?<ul className="ft-doc-list">{docs.map((d,i)=>{const sale=sales.get(d.vendaId);const validated=d.validationStatus==='VALIDADO'&&(d.categoria!=='COMPROVANTE FRETE'||d.validadoFinanceiroPor);const status=d.validationStatus==='VALIDADO'&&!validated?'Validação financeira pendente':d.validationStatus||'Pendente de validação';return <li key={d.id||i}><div><b>{d.categoria||'Documento'}</b>{sale&&<small>{sale}</small>}<small>{d.filename||'Arquivo sem nome'} • <Pill tone={validated?'good':status==='NÃO SE APLICA'?'neutral':'warn'}>{status}</Pill></small></div>{onOpenDocument&&(d.gmailSourceId||d.fileId||(d.storagePath&&d.storageBucket))&&<button type="button" className="ft-outline" onClick={()=>onOpenDocument(d)}>Abrir</button>}{onValidate&&(d.categoria==='COMPROVANTE FRETE'?!d.validadoFinanceiroPor:d.validationStatus!=='VALIDADO')&&<button type="button" className="ft-outline ft-warning-action" onClick={()=>onValidate(d)}>Validar</button>}</li>;})}</ul>:<p className="ft-hint">Nenhum documento vinculado com segurança a esta carga.</p>;}
 
+export function LoadFinancialSummary({finance,reconciled}){
+ return <div className="ft-subsection"><div className="ft-subsection-heading"><h4>Resumo financeiro da carga</h4><Pill tone={finance.completo&&reconciled?'good':'warn'}>{finance.modalidadeFrete}</Pill></div>
+   <Field label="Vendas de mercadorias" value={finance.receitaVendas===null?'Pendente':money(finance.receitaVendas)}/>
+   <Field label="Compra do fornecedor" value={finance.custoFornecedor===null?'Pendente':money(finance.custoFornecedor)}/>
+   <Field label="Diferença antes do frete" value={finance.diferencaAntesFrete===null?'Pendente':money(finance.diferencaAntesFrete)}/>
+   <Field label={finance.modalidadeFrete==='FOB'?'(-) Frete FOB da carga':finance.modalidadeFrete==='CIF'?'Frete CIF incluído na compra':'Modalidade do frete'} value={finance.statusFrete==='MODALIDADE_PENDENTE'?'Pendente':finance.freteDescontado===null?'Frete pendente de registro':money(finance.freteDescontado)}/>
+   <div className={'ft-financial-result ft-'+(finance.resultadoAposFrete===null?'warn':finance.resultadoAposFrete<0?'bad':'good')}><span>RESULTADO COMERCIAL APÓS FRETE</span><strong>{finance.resultadoAposFrete===null?'PENDENTE':money(finance.resultadoAposFrete)}</strong></div>
+   {finance.statusFrete==='FRETE_PENDENTE'&&<p className="ft-warning" role="status">Carga FOB: registre e confira o valor do frete da carga para calcular o resultado. Não considerar frete ausente como zero.</p>}
+   {finance.statusFrete==='MODALIDADE_PENDENTE'&&<p className="ft-warning">Modalidade do frete ainda não definida; resultado pendente.</p>}
+   <p className="ft-hint">Estimativa comercial antes de impostos, despesas e conciliação de pagamentos. Não equivale a lucro líquido.</p>
+   </div>;
+}
+
 function InternalPackage({d,role,readDocument}){
  const [busy,setBusy]=useState(false),[status,setStatus]=useState('');
  const os=d.order?.numero||d.carga.numeroOS||'OS-NAO-VINCULADA';
@@ -557,16 +570,7 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
 
   <Panel part title="4. Conciliação da carga" aside={<Pill tone={conciliada?'good':'bad'}>Conciliação comercial: {conciliada?'Sim':'Não'}</Pill>}>
    <Pill tone={invoiceMatchesLoad?'good':'warn'}>{invoiceMatchesLoad?'NF-e conferida com a carga':'Conciliação documental pendente'}</Pill>
-   <div className="ft-subsection"><div className="ft-subsection-heading"><h4>Resumo financeiro da carga</h4><Pill tone={finance.completo&&r.status==='CONCILIADA'?'good':'warn'}>{finance.modalidadeFrete}</Pill></div>
-   <Field label="Vendas de mercadorias" value={finance.receitaVendas===null?'Pendente':money(finance.receitaVendas)}/>
-   <Field label="Compra do fornecedor" value={finance.custoFornecedor===null?'Pendente':money(finance.custoFornecedor)}/>
-   <Field label="Diferença antes do frete" value={finance.diferencaAntesFrete===null?'Pendente':money(finance.diferencaAntesFrete)}/>
-   <Field label={finance.modalidadeFrete==='FOB'?'(-) Frete FOB da carga':finance.modalidadeFrete==='CIF'?'Frete CIF incluído na compra':'Modalidade do frete'} value={finance.statusFrete==='MODALIDADE_PENDENTE'?'Pendente':finance.freteDescontado===null?'Frete pendente de registro':money(finance.freteDescontado)}/>
-   <div className={'ft-financial-result ft-'+(finance.resultadoAposFrete===null?'warn':finance.resultadoAposFrete<0?'bad':'good')}><span>RESULTADO COMERCIAL APÓS FRETE</span><strong>{finance.resultadoAposFrete===null?'PENDENTE':money(finance.resultadoAposFrete)}</strong></div>
-   {finance.statusFrete==='FRETE_PENDENTE'&&<p className="ft-warning" role="status">Carga FOB: registre e confira o valor do frete da carga para calcular o resultado. Não considerar frete ausente como zero.</p>}
-   {finance.statusFrete==='MODALIDADE_PENDENTE'&&<p className="ft-warning">Modalidade do frete ainda não definida; resultado pendente.</p>}
-   <p className="ft-hint">Estimativa comercial antes de impostos, despesas e conciliação de pagamentos. Não equivale a lucro líquido.</p>
-   </div>
+   <LoadFinancialSummary finance={finance} reconciled={r.status==='CONCILIADA'}/>
   </Panel>
 
   </Panel>
