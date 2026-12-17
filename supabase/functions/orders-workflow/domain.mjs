@@ -442,6 +442,47 @@ export function applyWorkflow(original,b,p,{id,at}){
   }
  }
   if(external){rows.forEach(v=>Object.assign(v,{origemComercial:'VX',vendaExternaId:external.id}));Object.assign(external,{status:'EM ATENDIMENTO',vendaInternaId:group,destinoPainel:'CARGA DIRETA',aprovadaEm:at,aprovadaPor:p.user_id});}s.vendas=[...arr(s,'vendas'),...rows];if(b.osVendaId&&!external){const c=arr(s,'cargas').find(c=>c.id===b.osVendaId);if(c?.destinacaoExclusiva)linkSales(s,c,[group]);}queueCustomer(s,rows,'PEDIDO',id,at);result={id:group,numero:number};
+ }else if(b.action==='CIF_DRIVER_UPDATE'){
+  const c=load();
+  if(c.modalidadeFrete!=='CIF'||c.finalizadaEm||c.fretePublicadaId)fail('Registro disponível para carga CIF em andamento.');
+  const driver=byId(s,'motoristas',b.motoristaId,'Motorista');
+  if(driver.ativo===false||driver.bloqueadoGestor||/INATIVO|BLOQUEAD|RECUSAD|REPROVAD/.test(norm(driver.statusCadastro)))fail('Motorista indisponível.');
+  const linked=b.internalFleetVehicle?.motoristaId===driver.id?b.internalFleetVehicle:null;
+  const m=linked?{...driver,...linkedTransport(linked)}:driver;
+  const placas=[m.placa1,m.placa2,m.placa3,m.placa4].filter(Boolean);
+  const changed=c.motoristaId!==m.id||c.motorista!==m.nome||String(c.veiculoId||'')!==String(m.veiculoId||'')||String(c.vinculoFrotaId||'')!==String(m.vinculoFrotaId||'')||
+   JSON.stringify(c.placas||[])!==JSON.stringify(placas);
+  const jobs=arr(s,'comunicacoes').filter(j=>j.cargaId===c.id&&j.kind==='ORDEM_MOTORISTA');
+  if(changed&&jobs.some(j=>['SENDING','UNCERTAIN'].includes(j.state)))fail('Confira o envio em andamento antes de trocar o motorista.');
+  if(b.conferir===true){
+   if(changed)fail('Salve o motorista e as placas antes de enviar.');
+   if(!c.numeroPedidoFornecedor)fail('Registre primeiro o número oficial do pedido do fornecedor.');
+   if(palletReleaseNeeded(c,s))fail('Carregamento bloqueado: registre a liberação de pallets pelo fornecedor.');
+   const date=text(b.dataCarregamento||c.dataCarregamento,'data do carregamento');
+   const parsed=Date.parse(date+'T12:00:00Z');
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(parsed)||new Date(parsed).toISOString().slice(0,10)!==date)fail('Data inválida.');
+   if(c.ordemRevisadaEm&&date===c.dataCarregamento){result={id:c.id,cargaId:c.id};}
+   else{
+    const approved=operationDriver(m.id,c.pesoKg);
+    confirmCapacity(approved,c.pesoKg);
+    assignOrderProtocol(s,null,c,m,at);
+    Object.assign(c,{dataCarregamento:date,motoristaSnapshot:driverSnapshot(approved),confirmacaoCapacidade:capacityDecision,ordemRevisadaEm:at,ordemRevisadaPor:p.nome});
+    result={id:c.id,cargaId:c.id};
+   }
+  }else{
+   if(changed){
+    const antes={motoristaId:c.motoristaId,motorista:c.motorista,veiculoId:c.veiculoId,placas:c.placas};
+    if(c.protocolo)c.protocoloHistorico=[...(c.protocoloHistorico||[]),{valor:c.protocolo,motoristaId:c.protocoloMotoristaId,substituidoEm:at}];
+    Object.assign(c,{motoristaId:m.id,motorista:m.nome,motoristaSnapshot:driverSnapshot(m),
+     veiculoId:m.veiculoId||'',vinculoFrotaId:m.vinculoFrotaId||'',transportadoraNome:m.transportadoraNome||'',
+     placas,placa:placas[0]||'',ordemRevisadaEm:null,ordemRevisadaPor:null,confirmacaoCapacidade:null,
+     ordemEnviadaEm:null,ordemMotoristaEnviada:false,protocolo:'',protocoloMotoristaId:'',protocoloGeradoEm:'',protocoloDataReferencia:''});
+    c.historicoOperacao=[...(c.historicoOperacao||[]),{id,at,actor:p.user_id,antes,depois:{motoristaId:m.id,motorista:m.nome,placas}}];
+    for(const j of jobs.filter(j=>['QUEUED','BLOCKED','FAILED'].includes(j.state)))
+     Object.assign(j,{state:'CANCELLED',reason:'MOTORISTA OU PLACAS ATUALIZADOS'});
+   }
+   result={id:c.id,cargaId:c.id,warning:'Motorista registrado na OS.'};
+  }
  }else if(b.action==='LOAD_ASSIGN'){
   const c=load(),troca=b.revisarMotorista===true;
   if(c.finalizadaEm||c.fretePublicadaId||c.ordemEnviadaEm&&!troca)fail('Carga já enviada ou finalizada: revise a operação antes de alterar motorista e condições.');
