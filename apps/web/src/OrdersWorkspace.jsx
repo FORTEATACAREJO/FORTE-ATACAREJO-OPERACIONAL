@@ -830,7 +830,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     try{detail||=(await error?.context?.json())?.error;}catch{}
     throw Error(detail||error?.message||'Falha ao consultar o Gmail fiscal.');
    }
-   if(out.imported&&onRefresh)await onRefresh();
+   if(onRefresh)await onRefresh();
    if(out.imported||!automatic||out.warnings?.length)setMessage([
     out.imported?out.imported+' novo(s) retorno(s) recebido(s).':'Consulta concluída. Nenhum novo retorno.',
     ...(out.warnings||[]),out.incomplete?'A consulta de e-mails foi parcial.':''
