@@ -110,19 +110,30 @@ export function supplierOrderDocument(jsPDF,order,{internal=false,confirmationUr
  };
  header();
  const offset=link?14:0;
- if(link){
-  rect(margin,37,186,21,copy.red,2);
-  txt('CLIQUE AQUI E INFORME O NÚMERO DO PEDIDO',margin+6,45,{size:13,bold:true,color:[255,255,255],max:174});
-  txt('Digite o número gerado na indústria e toque em Enviar à Forte Atacarejo.',margin+6,53,{size:10,color:[255,255,255],max:174});
-  doc.link(margin,37,186,21,{url:link});
- }else{
+ if(!link){
   rect(margin,37,186,7,copy.amber,2);txt(stateBadge(order),margin+3,42,{size:7.6,bold:true,color:copy.brown});
  }
- txt('NOSSA OS',margin,51+offset,{size:8,bold:true,color:copy.slate});
- txt(missing(order.numero,'A gerar após gravar no PEDIDOS FT'),margin,59+offset,{size:12.5,bold:true,max:115});
- txt('DATA DO PEDIDO',198,51+offset,{size:7.5,bold:true,color:copy.slate,align:'right'});
- txt(date(order.criadaEm||order.dataPedido),198,58.5+offset,{size:10,bold:true,align:'right'});
- doc.setDrawColor(...copy.line);doc.line(margin,63+offset,maxX,63+offset);
+ const referenceY=link?42:51;
+ txt('NOSSA OS',margin,referenceY,{size:8,bold:true,color:copy.slate});
+ txt(missing(order.numero,'A gerar após gravar no PEDIDOS FT'),margin,referenceY+8,{size:12.5,bold:true,max:115});
+ txt('DATA DO PEDIDO',198,referenceY,{size:7.5,bold:true,color:copy.slate,align:'right'});
+ txt(date(order.criadaEm||order.dataPedido),198,referenceY+7.5,{size:10,bold:true,align:'right'});
+ doc.setDrawColor(...copy.line);doc.line(margin,referenceY+12,maxX,referenceY+12);
+ if(link){
+  const button={x:16,y:64,width:78,height:11};
+  const white=[255,255,255];
+  rect(margin,56,186,22,[255,243,245],2);stroke(margin,56,186,22);
+  txt('FORNECEDOR: CONFIRME O NÚMERO DO PEDIDO',button.x,61.6,{size:10,bold:true,color:copy.red});
+  rect(button.x,button.y,button.width,button.height,copy.red,2);
+  txt('1. TOQUE AQUI PARA ABRIR',button.x+4,71.1,{size:11,bold:true,color:white});
+  doc.setDrawColor(...white);doc.setLineWidth(.55);
+  doc.line(85,69.6,90,69.6);
+  doc.line(88,67.6,90,69.6);
+  doc.line(90,69.6,88,71.6);
+  doc.link(button.x,button.y,button.width,button.height,{url:link});
+  txt('2. Digite o número gerado na indústria.',100,67.7,{size:9.6,bold:true,max:93});
+  txt('3. Toque em Enviar à Forte Atacarejo.',100,73.4,{size:9.6,bold:true,max:93});
+ }
  drawCards(66+offset);
  let y=section('Produtos solicitados',107+offset);
  y=tableHeader(y);

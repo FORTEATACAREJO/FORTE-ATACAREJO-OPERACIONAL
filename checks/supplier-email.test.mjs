@@ -124,8 +124,10 @@ test('o PDF enviado contém o mesmo link clicável da confirmação do fornecedo
  const confirmationUrl='https://forte-vendas.onrender.com/confirmar-pedido.html#t='+token;
  const order={...fixture().comprasFornecedor[0],itens:[{produto:'Cimento',qtd:40,pesoKg:2000,custoUnitario:25}]};
  const pdf=supplierOrderDocument(jsPDF,order,{confirmationUrl}).output();
- assert.match(pdf,/CLIQUE AQUI E INFORME O N/);
- assert.match(pdf,/Digite o n.* na ind.* toque em Enviar/);
+ assert.match(pdf,/FORNECEDOR: CONFIRME O N/);
+ assert.match(pdf,/1\. TOQUE AQUI PARA ABRIR/);
+ assert.match(pdf,/2\. Digite o n.* na ind/);
+ assert.match(pdf,/3\. Toque em Enviar/);
  assert.match(pdf,/\/Subtype \/Link/);
  assert.ok(pdf.includes('/URI ('+confirmationUrl+')'));
  for(const [input,options] of [
