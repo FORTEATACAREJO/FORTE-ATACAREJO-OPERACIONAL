@@ -202,10 +202,11 @@ function SalePicker({sales,value,disabled,onSelect}){
   {sales.map(sale=><option value={sale.id} key={sale.id}>{sale.label}</option>)}
  </select></label>;
 }
-export function LoadAttachment({data,load,clients=[],disabled,renderInput,label='Anexar documentos da carga'}){
+export function LoadAttachment({data,load,clients=[],disabled,renderInput,allowSaleAttachment=false,label='Anexar documentos da carga'}){
  const [category,setCategory]=useState(''),[saleId,setSaleId]=useState('');
  const sales=billingSales(clients);
  const clientTypes=sales.length?billingCategories.filter(([id])=>id!=='BOLETO CLIENTE'||sales.some(usesBoleto)):[];
+ if(sales.length&&allowSaleAttachment)clientTypes.push(['ANEXO DA VENDA','Outro anexo da venda']);
  const supplierTypes=supplierAttachmentTypes.filter(([id])=>id!=='NF PALLETS'||documentStatus(data,load,id)!=='NÃO SE APLICA');
  const driverTypes=load.motoristaId&&load.modalidadeFrete==='FOB'?[['COMPROVANTE FRETE','Comprovante de pagamento do frete']]:[];
  const isClient=clientTypes.some(([id])=>id===category);
