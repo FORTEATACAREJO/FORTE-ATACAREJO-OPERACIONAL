@@ -13,3 +13,20 @@ function b64urlToBlob(data,mime='application/octet-stream'){const norm=String(da
 export async function downloadGmailAttachment(token,item){if(!item?.messageId||!item?.attachmentId)throw new Error('ANEXO SEM IDENTIFICADOR PARA DOWNLOAD.');const r=await apiFetch(`/messages/${item.messageId}/attachments/${item.attachmentId}`,token);return b64urlToBlob(r.data,item.mimeType)}
 
 export async function hashBlob(blob){const buf=await blob.arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',buf);return Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('')}
+
+
+export async function importSupplierDocuments(client,cargaId){
+ async function invoke(name,action){
+  const {data,error}=await client.functions.invoke(name,{body:{action,cargaId}});
+  if(error||data?.error){
+   let detail=data?.error;
+   try{if(!detail&&error?.context?.json)detail=(await error.context.json()).error;}catch{}
+   if(detail==='REAUTORIZACAO_GOOGLE_NECESSARIA')detail='Autorize novamente a conta Google na Central Gmail da FORTE.';
+   throw Error(detail||error?.message||'Importação indisponível.');
+  }
+  return data;
+ }
+ const search=await invoke('gmail-central','IMPORT_ORDER_DOCUMENTS');
+ const linked=await invoke('orders-workflow','SUPPLIER_DOCS_SYNC');
+ return {count:linked?.count||0,found:search?.found||0,incomplete:!!search?.incomplete};
+}
