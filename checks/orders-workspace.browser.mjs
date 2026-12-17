@@ -47,11 +47,12 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await loadDocuments.locator('input[type=file]').count(),0);
  await loadDocuments.getByText('Anexar manualmente',{exact:true}).click();
  const attachmentType=loadDocuments.getByRole('combobox',{name:'Tipo de documento da carga',exact:true});
- await attachmentType.selectOption('XML NF');
- assert.equal(await loadDocuments.getByLabel('Anexar XML NF',{exact:true}).count(),1);
- await attachmentType.selectOption('PDF NF');
+ await attachmentType.selectOption('NF FORNECEDOR');
+ const supplierInvoice=loadDocuments.getByLabel('Anexar Nota fiscal do fornecedor (PDF ou XML)',{exact:true});
+ assert.equal(await supplierInvoice.getAttribute('accept'),'.xml,.pdf');
+ await attachmentType.selectOption('BOLETO FORNECEDOR');
  assert.equal(await loadDocuments.locator('input[type=file]').count(),1);
- assert.equal(await loadDocuments.getByLabel('Anexar PDF NF',{exact:true}).count(),1);
+ assert.equal(await loadDocuments.getByLabel('Anexar Boleto do fornecedor',{exact:true}).count(),1);
  await loadDocuments.getByText('Anexar manualmente',{exact:true}).click();
  const shortButtons=await shortActions.getByRole('button').evaluateAll(buttons=>buttons.map(button=>{
   const {top,width}=button.getBoundingClientRect();
@@ -83,6 +84,14 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
   window.restoreData(state);
  },unassigned.id);
  await loadCard.getByText('VEN-BOLETO • '+unassigned.cliente+' • APROVADO • BOLETO',{exact:true}).waitFor();
+ await loadDocuments.getByText('Anexar manualmente',{exact:true}).click();
+ const customerOptions=attachmentType.locator('optgroup[label="Clientes"] option');
+ assert.deepEqual(await customerOptions.allTextContents(),['Nota fiscal emitida pela Forte Atacarejo','Boleto do cliente','Comprovante de pagamento do cliente']);
+ await attachmentType.selectOption('BOLETO CLIENTE');
+ const clientPicker=loadDocuments.getByRole('combobox',{name:'Venda',exact:true});
+ assert.deepEqual(await clientPicker.locator('option').allTextContents(),['Selecione a venda','Loja Teste · VEN-BOLETO']);
+ assert.equal(await clientPicker.inputValue(),'sale-boleto');
+ assert.equal(await loadDocuments.locator('input[type=file]').count(),1);
  assert.equal(await boletoButton.count(),1);
  await boletoButton.click();
  assert.equal(await page.evaluate(()=>window.billingSaleId),'sale-boleto');
@@ -204,9 +213,11 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  assert.equal(await invoice.count(),1);
  assert.equal(await documentPanel.getByText('nota-teste.pdf • RECEBIDO',{exact:true}).count(),1);
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Anexar documentos da carga$/}).click();
- const freightUpload=page.locator('#ft-campo-2').getByLabel('Anexar comprovante de frete do motorista',{exact:true});
- await freightUpload.waitFor({state:'attached'});
+ const documentType=documentPanel.getByRole('combobox',{name:'Tipo de documento da carga',exact:true});
+ await documentType.selectOption('COMPROVANTE FRETE');
+ const freightUpload=documentPanel.getByLabel('Anexar Comprovante de pagamento do frete',{exact:true});
  assert(await freightUpload.isEnabled());
+ assert.equal(await documentPanel.locator('input[type=file]:visible').count(),1);
  assert.equal(await documentPanel.getByText('Dossiê de faturamento — Juliana',{exact:true}).count(),0);
  await documentPanel.locator('> details > summary:visible').filter({hasText:/^Dossiê de fechamento — Pedro$/}).click();
  assert.equal(await page.getByText('Envios da carga',{exact:true}).count(),0);

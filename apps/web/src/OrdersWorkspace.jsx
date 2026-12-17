@@ -1,6 +1,7 @@
 import {INTERNAL_OS_CANCELLED} from '../../../supabase/functions/orders-workflow/internal-os-cancellation.mjs';
 import {parseMoneyInput} from './financial.js';
 import {buildPedidosFTDossier} from './pedidos-ft-model.mjs';
+import {CLIENT_BILLING_ACCEPT,prepareBillingFile} from './pedidos-ft-internal-package.mjs';
 import {searchCentralCustomers} from './CentralCustomers.jsx';
 import {centralCustomerDraft,customerDocumentDigits} from './central-customer.js';
 import {customerAddressError} from './customer-address.js';
@@ -26,7 +27,7 @@ import {useRef,useState,useEffect} from 'react';
 import {supabase,getAuthContext} from './supabase';
 import {hashBlob,importSupplierDocuments,readCustomerBillingDocument,searchCustomerBillingDocuments} from './gmail';
 import {DEFAULT_SUPPLIER_PURCHASE_TERM,paymentDays} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
-import {PALLETS,DOCUMENTS,norm,isResaleProduct,supplierProducts,supplierTerms,supplierCost,supplierLocationPrices,supplierExpeditions,palletQuantity,salePrice} from '../../../supabase/functions/orders-workflow/domain.mjs';
+import {PALLETS,norm,isResaleProduct,supplierProducts,supplierTerms,supplierCost,supplierLocationPrices,supplierExpeditions,palletQuantity,salePrice} from '../../../supabase/functions/orders-workflow/domain.mjs';
 import {PURCHASE_MODES,searchKey,filterOrders,canEditPurchase,palletReleaseNeeded} from '../../../supabase/functions/orders-workflow/complements.mjs';
 import './orders-workspace.css';
 import PedidosFTQuickRegistry from './PedidosFTQuickRegistry.jsx';
@@ -40,7 +41,6 @@ import {purchaseReport,sharedLoadPreviewReport} from './orders-reports';
 import {phone,purchaseSnapshot,supplierOrderWithoutDriver} from '../../../supabase/functions/orders-workflow/communications.mjs';
 import {driverOrderSnapshot} from '../../../supabase/functions/orders-workflow/driver-dispatch.mjs';
 import {internalPurchaseSnapshot} from '../../../supabase/functions/order-communications/order-document.mjs';
-const loadDocumentTypes=DOCUMENTS.filter(type=>!['ANEXO DA VENDA','BOLETO CLIENTE','COMPROVANTE PAGAMENTO CLIENTE','RECIBO A RECEBER','NF VENDA PDF'].includes(type)&&!type.startsWith('COMPROVANTE ENVIO'));
 
 const money=v=>Number(v||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 const br=v=>v?new Date(v.length===10?v+'T12:00:00':v).toLocaleString('pt-BR'):'—';
@@ -427,7 +427,20 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   return <p className="ow-hint">Comprovante de frete validado e vinculado internamente.
    {receipt?.status==='DISTRIBUÍDO'&&' O histórico registra distribuição ao antigo Forte Frete.'}</p>;
  }
- function fileInput(label,body,disabled=false){return <label className="ow-upload">{label}<input aria-label={label} type="file" disabled={disabled} accept=".xml,.pdf,image/png,image/jpeg,image/webp" onChange={e=>{const file=e.target.files?.[0];e.target.value='';upload(file,body);}}/></label>;}
+ function fileInput(label,body,disabled=false){
+  const supplierInvoice=body.categoria==='NF FORNECEDOR';
+  const accept=supplierInvoice?'.xml,.pdf':body.vendaId?CLIENT_BILLING_ACCEPT:'.xml,.pdf,image/png,image/jpeg,image/webp';
+  return <label className="ow-upload">{label}<input aria-label={label} type="file" disabled={disabled} accept={accept} onChange={async e=>{
+   const file=e.target.files?.[0];e.target.value='';
+   if(!file)return;
+   try{
+    if(supplierInvoice&&!/\.(xml|pdf)$/i.test(file.name))throw Error('Selecione a nota fiscal em PDF ou XML.');
+    const categoria=supplierInvoice?(/\.xml$/i.test(file.name)?'XML NF':'PDF NF'):body.categoria;
+    const prepared=body.vendaId?await prepareBillingFile(file):file;
+    await upload(prepared,{...body,categoria});
+   }catch(error){setError(error.message);}
+  }}/></label>;
+ }
  const [aiUploads,setAiUploads]=useState({});
  const aiUploadLock=useRef(false);
  async function readAI(files,target){const selected=Array.from(files||[]);if(!selected.length||aiUploadLock.current)return;const names=selected.map(file=>file.name);const report=(status,error='')=>setAiUploads(old=>({...old,[target]:{names,status,error}}));setPreview(null);if(selected.length>4||selected.reduce((n,f)=>n+f.size,0)>5*1024*1024){report('error','Anexe até 4 arquivos, total máximo de 5 MB.');return;}aiUploadLock.current=true;report('reading');setBusy(true);setError('');try{const attachments=await Promise.all(selected.map(async file=>({filename:file.name,mimeType:file.type,contentBase64:await new Promise((resolve,reject)=>{const r=new FileReader();r.onload=()=>resolve(String(r.result).split(',')[1]);r.onerror=reject;r.readAsDataURL(file);})})));const {data:out,error}=await supabase.functions.invoke('orders-workflow',{body:{action:'AI_EXTRACT',attachments}});if(error||out?.error)throw new Error(out?.error||'Não foi possível ler o documento por IA.');setPreview({...out,target,filename:names.join(', ')});report('ready');}catch(e){report('error',e.message||'Não foi possível abrir os arquivos selecionados.');}finally{aiUploadLock.current=false;setBusy(false);}}
@@ -867,7 +880,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const {data:r,error}=await supabase.functions.invoke('orders-workflow',{body:{action:'SUPPLIER_WHATSAPP_SEARCH',id}});
  if(error||r?.error){let detail=r?.error;try{detail||=(await error?.context?.json())?.error;}catch{}throw Error(detail||error?.message||'Retorno indisponível.');}
  return r.candidates||[];
- }:undefined} onConfirmSupplierOrder={(id,numeroPedidoFornecedor,evidencia)=>run({action:'OFFICIAL_CONFIRM',id,numeroPedidoFornecedor,evidencia})} extraActions={purchaseMenu} data={data} fleetLinks={fleetLinks} fleetVehicles={fleetVehicles} currentUser={currentUser} onGo={openFTSection} onOpenDocument={d=>d.fileId&&!d.storagePath&&!d.gmailSourceId?openFile(d.fileId).catch(e=>setError(e.message)):openDoc(d)} renderLoadAttachment={fileInput} renderFreightReceiptStatus={c=><>{freightReceiptStatus(c)}{c.motoristaId&&c.modalidadeFrete==='FOB'&&fileInput('Anexar comprovante de frete do motorista',{cargaId:c.id,categoria:'COMPROVANTE FRETE'},!!c.finalizadaEm||c.status==='CANCELADA')}</>} onReadInternalDocument={readInternalDocument} onInternalRecipients={supabase?async(body)=>{const {data:r,error}=await supabase.functions.invoke('order-communications',{body});if(error||r?.error){let detail=r?.error;try{if(!detail&&error?.context?.json)detail=(await error.context.json()).error;}catch{}throw Error(detail||error?.message||'Configuração indisponível.');}return r.config;}:undefined} onAttachClientBoletos={async(files,body)=>{const receipts=[];for(const file of files){if(file.type!=='application/pdf')throw Error('Anexe um PDF de faturamento válido.');const result=await upload(file,body,true);if(!result?.id)throw Error('O servidor não confirmou o anexo. Atualize a OS antes de tentar novamente.');receipts.push(result.id);}return receipts;}} onSearchClientDocs={supabase?(cargaId,vendaId)=>searchCustomerBillingDocuments(supabase,cargaId,vendaId):undefined}
+ }:undefined} onConfirmSupplierOrder={(id,numeroPedidoFornecedor,evidencia)=>run({action:'OFFICIAL_CONFIRM',id,numeroPedidoFornecedor,evidencia})} extraActions={purchaseMenu} data={data} fleetLinks={fleetLinks} fleetVehicles={fleetVehicles} currentUser={currentUser} onGo={openFTSection} onOpenDocument={d=>d.fileId&&!d.storagePath&&!d.gmailSourceId?openFile(d.fileId).catch(e=>setError(e.message)):openDoc(d)} renderLoadAttachment={fileInput} renderFreightReceiptStatus={freightReceiptStatus} onReadInternalDocument={readInternalDocument} onInternalRecipients={supabase?async(body)=>{const {data:r,error}=await supabase.functions.invoke('order-communications',{body});if(error||r?.error){let detail=r?.error;try{if(!detail&&error?.context?.json)detail=(await error.context.json()).error;}catch{}throw Error(detail||error?.message||'Configuração indisponível.');}return r.config;}:undefined} onSearchClientDocs={supabase?(cargaId,vendaId)=>searchCustomerBillingDocuments(supabase,cargaId,vendaId):undefined}
   onLinkClientDoc={supabase?async(cargaId,vendaId,candidate)=>{
    const {file,categoria}=await readCustomerBillingDocument(supabase,cargaId,vendaId,candidate);
    const saved=await upload(file,{cargaId,vendaId,categoria},true);
@@ -937,7 +950,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
      if(evidencia)action({action:'DOCUMENT_VALIDATE',cargaId:c.id,documentoId:d.id,evidencia});
     }}>Validar documento</button>
    </div>)}
-  <LoadAttachment data={data} load={c} types={loadDocumentTypes} label="Anexar manualmente" disabled={busy||!!c.finalizadaEm||c.status==='CANCELADA'} renderInput={fileInput}/>
+  <LoadAttachment data={data} load={c} clients={buildPedidosFTDossier(data,c.id)?.clients} label="Anexar manualmente" disabled={busy||!!c.finalizadaEm||c.status==='CANCELADA'} renderInput={fileInput}/>
  </section>}
  {c.ordemRevisadaEm&&receipts(c,true,true,!standalone)}{!standalone&&<LoadReportButton data={data} load={c}/>}<button type="button" className="secondary" disabled={!!c.finalizadaEm} onClick={()=>{const itens=(c.itens||[]).map(i=>{const qtd=prompt("Quantidade final de "+i.produto,String(i.qtd));return {...i,qtd};});if(itens.some(i=>i.qtd===null))return;const motivo=prompt("Motivo do ajuste da compra/carga:","Adequação à capacidade do carregamento");if(motivo)action({action:"LOAD_ADJUST",cargaId:c.id,itens,motivo});}}>Ajustar quantidade da carga antes do envio</button><h4>Vendas vinculadas</h4>
  {salesGroups.filter(g=>g.rows.some(v=>v.cargaId?v.cargaId===c.id:(c.vendaIds||[]).includes(v.id))).map(g=>{
