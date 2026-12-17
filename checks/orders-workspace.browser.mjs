@@ -40,6 +40,19 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  if(await loadCard.getAttribute('open')===null)await loadCard.locator(':scope > summary').click();
  const shortActions=loadCard.getByRole('group',{name:'Ações da carga'});
  await shortActions.waitFor();
+ await page.evaluate(()=>window.addLoadDocument());
+ const loadDocuments=loadCard.getByRole('region',{name:'Documentos da OS'});
+ await loadDocuments.getByText(/nota-teste\.pdf • RECEBIDO/).waitFor();
+ assert.equal(await loadDocuments.getByRole('button',{name:'Validar documento',exact:true}).count(),1);
+ assert.equal(await loadDocuments.locator('input[type=file]').count(),0);
+ await loadDocuments.getByText('Anexar manualmente',{exact:true}).click();
+ const attachmentType=loadDocuments.getByRole('combobox',{name:'Tipo de documento da carga',exact:true});
+ await attachmentType.selectOption('XML NF');
+ assert.equal(await loadDocuments.getByLabel('Anexar XML NF',{exact:true}).count(),1);
+ await attachmentType.selectOption('PDF NF');
+ assert.equal(await loadDocuments.locator('input[type=file]').count(),1);
+ assert.equal(await loadDocuments.getByLabel('Anexar PDF NF',{exact:true}).count(),1);
+ await loadDocuments.getByText('Anexar manualmente',{exact:true}).click();
  const shortButtons=await shortActions.getByRole('button').evaluateAll(buttons=>buttons.map(button=>{
   const {top,width}=button.getBoundingClientRect();
   return {top,width,wordBreak:getComputedStyle(button).wordBreak};
