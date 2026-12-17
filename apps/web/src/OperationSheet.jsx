@@ -107,7 +107,7 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
  </section>}
  {deletion&&<dialog ref={deleteDialog} className="sheet-delete-dialog" aria-labelledby="sheet-delete-title"
   onCancel={event=>{event.preventDefault();if(!busy)setDeletion(null);}}>
-  <h3 id="sheet-delete-title">Excluir {deletion.cargaId?'OS':'venda'} {deletion.number}?</h3>
+  <h3 id="sheet-delete-title">Excluir {deletion.cargaId?'OS '+deletion.number.replace(/^OS[-\s]+/i,''):'venda '+deletion.number}?</h3>
   {deletion.customer&&<p>{deletion.customer}</p>}
   <p>{deletion.cargaId?'A OS será cancelada e ficará no Histórico com os anexos.':'A venda sairá de Em operação e ficará no Histórico com os anexos.'}</p>
   {error&&<p role="alert" className="sheet-error">{error}</p>}
