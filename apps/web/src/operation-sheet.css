@@ -47,3 +47,6 @@
  .sheet-sales .sheet-mobile-status {justify-self:start;border-radius:6px;padding:4px 7px;background:#edf4fc;color:#22466c;font-size:.75rem}
  .sheet-sales .sheet-mobile-actions button {min-height:44px;font-size:.875rem;border-radius:8px;text-transform:none}
 }
+
+.sheet-editor > .sheet-toolbar > h3 {scroll-margin-top:16px}
+.sheet-editor .sheet-mobile-actions button[aria-pressed="true"] {background:#103451}
