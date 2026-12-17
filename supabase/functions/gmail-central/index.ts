@@ -102,7 +102,8 @@ async function worker(target?:{empresa:string,queries:string[]}){const owner=cry
  }
  }
  const rules=ok(await db.from('gmail_hub_supplier_rules').select('*').eq('empresa_id',c.empresa_id));
- const intakeContacts=target?[]:supplierContacts(ok(await db.from('fc_app_state').select('estado').eq('empresa_id',c.empresa_id).single()).estado);
+ const intakeState=target?null:await db.from('fc_app_state').select('estado').eq('empresa_id',c.empresa_id).maybeSingle();
+ const intakeContacts=intakeState?.data?.estado?supplierContacts(intakeState.data.estado):[];
  const recipients=ok(await db.from('gmail_hub_recipient_rules').select('cnpj').eq('empresa_id',c.empresa_id)).map((r:any)=>r.cnpj);
  let query=db.from('gmail_hub_messages').select('*').eq('email',CENTRAL_EMAIL).in('status',['PENDENTE','ERRO']).lt('attempts',8);if(selected&&selected.ids.length)query=query.in('message_id',selected.ids);const pending=selected&&!selected.ids.length?[]:ok(await query.order('received_at').limit(20));let imported=0,processed=0;
  for(const m of pending){if(Date.now()>deadline)break;try{
