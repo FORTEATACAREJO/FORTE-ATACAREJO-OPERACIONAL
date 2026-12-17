@@ -36,6 +36,29 @@
 .forte-vendas .forte-drawer.is-open{transform:none}
 .forte-home{text-transform:none}
 
+.forte-home .home-order-stages {
+ display:grid;
+ grid-template-columns:repeat(5,minmax(0,1fr));
+ gap:6px;
+ margin-bottom:12px;
+}
+.forte-home .home-order-stages button {
+ min-height:44px;
+ padding:6px 3px;
+ font-size:12px;
+ white-space:normal;
+ text-transform:none;
+}
+.forte-home .home-order-stages button[aria-expanded=true] {background:#163d72}
+.forte-home .home-stage-panel {min-width:0;margin-bottom:12px}
+.forte-home .home-stage-panel ul {display:grid;gap:6px;padding:0;list-style:none}
+.forte-home .home-stage-panel li button {width:100%;text-align:left;text-transform:none}
+.forte-home .home-stage-panel li small {display:block;margin-top:4px}
+.forte-home .home-stage-panel .home-stage-complete {background:#18643e;margin-top:10px}
+@media(max-width:480px) {
+ .forte-home .home-order-stages {grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+
 /* Os diálogos administrativos mantêm sua própria superfície dentro do menu. */
 .forte-vendas .drawer-system-actions :is(.fa-admin-panel,.forte-notification-panel){color:#172b45;text-transform:none}
 .forte-vendas .drawer-system-actions :is(.fa-admin-panel,.forte-notification-panel) button{background:#1455a3!important;color:#fff!important}

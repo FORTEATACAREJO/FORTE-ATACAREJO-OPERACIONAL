@@ -31,6 +31,7 @@ import PalletsPanel from "./PalletsPanel.jsx";
 import PaymentSettingsV47 from "./PaymentSettingsV47.jsx";
 import {GESTAO_NAME} from "./gestao-brand.js";
 import HomeCompactV47 from "./HomeCompactV47.jsx";
+import HomeOrderStages from "./HomeOrderStages.jsx";
 import EmployeesV654 from "./EmployeesV654.jsx";
 import PreConferenciaBoletos from "./PreConferenciaBoletos.jsx";
 import ItauPagamentos from "./ItauPagamentos.jsx";
@@ -2363,6 +2364,7 @@ export default function App() {
         {tab === "home" && (
           <HomeCompactV47
             data={data}
+            orderStages={canAccessTab("painelUnicoVendas")&&<HomeOrderStages data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas","editar")} onCommit={commitPurchaseWorkflow} onRefresh={refreshPurchases}/>}
             onSale={()=>{setWorkflowInitialTab("venda");setTab("comprasFornecedor");}}
             onPurchase={()=>{setPurchaseLoadId("");setWorkflowInitialTab("fornecedor");setTab("comprasFornecedor");}}
             canAccess={canAccessTab}

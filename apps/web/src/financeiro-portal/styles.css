@@ -10,3 +10,8 @@
 .login form label{display:block;margin-top:12px;font-size:14px;font-weight:600}
 .login form label input{font-size:16px;min-height:48px;margin:6px 0 0}
 .login a{display:block;margin-top:12px;font-size:13px;color:#526963}
+
+@media (max-width: 700px) {
+  .cards article > small,
+  .login a { font-size: .875rem; }
+}
