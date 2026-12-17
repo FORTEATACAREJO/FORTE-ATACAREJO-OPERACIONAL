@@ -149,11 +149,27 @@ export function applyWorkflow(original,b,p,{id,at}){
  const key=text(b.requestId,'identificador da operação');if(key.length>100)fail('Identificador inválido.');
  const prior=arr(original,'workflowEvents').find(e=>e.requestId===key);if(prior){if(prior.actor!==p.user_id||prior.action!==b.action||prior.request!==request)fail('Identificador já utilizado por outra operação.');return {state:original,result:prior.result,replayed:true};}
  const s=structuredClone(original);let result={},capacityDecision=null;
+ function record(){
+  s.auditoria=[...arr(s,'auditoria'),{id:id+'-aud',acao:requestedAction,detalhe:JSON.stringify(result),usuario:p.nome,userId:p.user_id,dataHora:at}];
+  s.workflowEvents=[...arr(s,'workflowEvents'),{requestId:key,request,actor:p.user_id,action:requestedAction,result,at}];
+  return {state:s,result};
+ }
  const operationDriver=(id,weight,pedido=false)=>validDriver(s,id,weight,pedido,
    b.internalFleetVehicle?.motoristaId===id?b.internalFleetVehicle:null);
  const confirmCapacity=(m,weight)=>{const check=requireCapacity(m,weight,b.capacityConfirmation,{request:b.action.startsWith('SUPPLIER_')});capacityDecision={...check,actor:p.user_id,at};return capacityDecision;};
  const purchase=()=>arr(s,'comprasFornecedor').find(x=>x.id===b.id&&(b.action==='SUPPLIER_CANCEL'||x.status!=='CANCELADO'))||fail('Pedido não localizado.');
  const load=()=>arr(s,'cargas').find(x=>x.id===b.cargaId&&x.status!=='CANCELADA')||fail('Carga não localizada.');
+ if(b.action==='OS_STAGE_COMPLETE'){
+  if(!['implantacao','carregamento','faturamento','conferencia','protocolo'].includes(b.stage))fail('Etapa inválida.');
+  const c=load();
+  if(!c.numeroOS)fail('Esta carga ainda não tem uma OS.');
+  const completed=c.etapasConcluidas?.[b.stage];
+  const completion=completed||{em:at,usuario:p.nome,usuarioId:p.user_id};
+  result={cargaId:c.id,stage:b.stage,completion};
+  if(completed)return {state:original,result,replayed:true};
+  c.etapasConcluidas={...c.etapasConcluidas,[b.stage]:completion};
+  return record();
+ }
  const creditRequest=b.action==='SALE_CREATE'&&b.creditRequestId?arr(s,'solicitacoesCredito').find(r=>r.id===b.creditRequestId&&r.status==='PENDENTE'):null;
  if(b.action==='SALE_CREATE'&&b.creditRequestId){
   if(p.perfil!=='MASTER'||!creditRequest||b.novoLimiteCredito==null)fail('Solicitação de crédito indisponível para aprovação.');
@@ -635,7 +651,7 @@ export function applyWorkflow(original,b,p,{id,at}){
  if(capacityDecision)result.capacidade=capacityDecision;
  // Delivery is recomputed only from a real finalization, delivery receipt and actual billing receipts.
  s.vendas=arr(s,'vendas').map(v=>{const c=arr(s,'cargas').find(c=>c.id===v.cargaId);if(v.status==='CANCELADA'||c?.status==='CANCELADA'||!c?.finalizadaEm||documentStatus(s,c,'COMPROVANTE ENTREGA')!=='VALIDADO')return v;const group=arr(s,'vendas').filter(x=>(x.grupoPedidoId||x.id)===(v.grupoPedidoId||v.id));const ids=group.map(x=>x.id);const total=group.reduce((a,x)=>a+Number(x.totalGeral||x.totalVenda||Number(x.qtd)*Number(x.precoUnitario)),0);const issued=arr(s,'boletosClientes').filter(t=>(ids.includes(t.vendaId)||t.vendaId===v.grupoPedidoId)&&(t.nossoNumero||t.idCobranca)&&['EMITIDO','REGISTRADO','LIQUIDADO','PAGO'].includes(norm(t.status)));const billing=v.formaPagamento!=='BOLETO'||(issued.length>0&&cents(issued.reduce((a,t)=>a+Number(t.valor||0),0))>=cents(total));return billing?{...v,status:'ENTREGUE',entregueEm:v.entregueEm||at}:v;});
- s.auditoria=[...arr(s,'auditoria'),{id:id+'-aud',acao:requestedAction,detalhe:JSON.stringify(result),usuario:p.nome,userId:p.user_id,dataHora:at}];s.workflowEvents=[...arr(s,'workflowEvents'),{requestId:key,request,actor:p.user_id,action:requestedAction,result,at}];return {state:s,result};
+ return record();
 }
 
 export function matchingSupplierInvoices(state,cargaId,xmlSources){

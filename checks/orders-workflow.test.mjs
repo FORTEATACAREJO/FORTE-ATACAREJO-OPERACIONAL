@@ -7,6 +7,24 @@ const base=()=>({settings:{},unidades:[{id:'u',nome:'Filial',cnpj:'1111111100019
 const supplier={action:'SUPPLIER_CREATE',fornecedorId:'f',unidadeId:'u',pagamento:'14 DIAS',motoristaId:'m',itens:[{produtoId:'p',qtd:800}],regraPallets:'Sem pallets',palletQuantidade:0,origem:'Arcos',destino:'Galpão',destinoTipo:'GALPÃO',modalidadeFrete:'FOB'};
 let seq=0;const execute=(s,b,actor=p)=>applyWorkflow(s,{...b,requestId:b.requestId||'r'+(++seq)},actor,{id:'id'+seq,at:'2026-10-09T02:00:00Z'});
 function confirmed(){let o=execute(base(),supplier),s=o.state;const id=s.comprasFornecedor[0].id;s=execute(s,{action:'OFFICIAL_CONFIRM',id,numeroPedidoFornecedor:'123',evidencia:'Pedido portal 123'}).state;return s;}
+test('conclusões das cinco etapas ficam somente na OS selecionada e são idempotentes',()=>{
+ const original={...base(),cargas:[
+  {id:'os-a',numeroOS:'OS-000007',fase:'AGUARDANDO NOTAS FISCAIS'},
+  {id:'os-b',numeroOS:'OS-000008'},
+  {id:'os-c',numeroOS:'OS-000009',status:'CANCELADA'}
+ ]};
+ const command={action:'OS_STAGE_COMPLETE',cargaId:'os-a'};
+ const stages=['implantacao','carregamento','faturamento','conferencia','protocolo'];
+ const state=stages.reduce((state,stage)=>execute(state,{...command,stage}).state,original);
+ assert.deepEqual(Object.keys(state.cargas[0].etapasConcluidas),stages);
+ assert.equal(state.cargas[0].etapasConcluidas.conferencia.usuarioId,p.user_id);
+ assert.equal(state.cargas[0].fase,original.cargas[0].fase);
+ assert.deepEqual(state.cargas.slice(1),original.cargas.slice(1));
+ assert.equal(state.workflowEvents.length,stages.length);
+ assert.equal(execute(state,{...command,stage:'conferencia'}).state,state);
+ assert.throws(()=>execute(state,{...command,stage:'conferencia',cargaId:'os-c'}),/Carga não localizada/);
+ assert.throws(()=>execute(state,{...command,stage:'desconhecida'}),/Etapa inválida/);
+});
 test('fornecedor só exibe produtos vinculados, nunca de outra marca',()=>assert.deepEqual(supplierProducts(base(),'f').map(p=>p.id),['p']));
 test('finalidade, classificação, inatividade e revenda falsa bloqueiam compra e venda comercial',()=>{
  for(const patch of [{finalidade:'USO E CONSUMO'},{purpose:'IMOBILIZADO'},{classificacao:'USO E CONSUMO'},{destinacao:'IMOBILIZADO'},{ativo:false},{revenda:false}]){

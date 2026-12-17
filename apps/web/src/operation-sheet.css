@@ -41,10 +41,10 @@
  .sheet-sales .sheet-views {flex:1}
  .operation-sheet.sheet-sales .sheet-views button {flex:1;min-width:0}
  .sheet-sales .sheet-mobile-card {gap:8px;padding:12px}
- .sheet-sales .sheet-mobile-heading {font-size:1rem;overflow-wrap:anywhere}
- .sheet-sales .sheet-mobile-item {font-size:.875rem}
+ .sheet-sales .sheet-mobile-heading {font-size:1.0625rem;overflow-wrap:anywhere}
+ .sheet-sales .sheet-mobile-item {font-size:.9375rem}
  .sheet-sales .sheet-mobile-total {font-size:1.1rem}
- .sheet-sales .sheet-mobile-status {justify-self:start;border-radius:6px;padding:4px 7px;background:#edf4fc;color:#22466c;font-size:.75rem}
+ .sheet-sales .sheet-mobile-status {justify-self:start;border-radius:6px;padding:4px 7px;background:#edf4fc;color:#22466c;font-size:.8125rem}
  .sheet-sales .sheet-mobile-actions button {min-height:44px;font-size:.875rem;border-radius:8px;text-transform:none}
 }
 
