@@ -33,6 +33,8 @@ export function supplierOrderDocument(jsPDF,order,{internal=false,confirmationUr
  const doc=new jsPDF({format:'a4',unit:'mm',orientation:'portrait'});
  const showRntrc=internal||safe(order.modalidadeFrete).toUpperCase()!=='CIF'||!/CIPLAN/i.test([order.fornecedorId,order.fornecedor,supplierName(order)].join(' '));
  const items=Array.isArray(order?.itens)?order.itens:[];
+ const link=!internal&&order.previaInterna!==true&&/^https:\/\/forte-vendas\.onrender\.com\/confirmar-pedido\.html#t=[\w-]+\.[0-9a-f]{64}$/.test(confirmationUrl)?confirmationUrl:'';
+
  const width=210,margin=12,maxX=198;
  const rect=(x,y,w,h,c,r=0)=>{
   doc.setFillColor(...c);r?doc.roundedRect(x,y,w,h,r,r,'F'):doc.rect(x,y,w,h,'F');
@@ -107,14 +109,22 @@ export function supplierOrderDocument(jsPDF,order,{internal=false,confirmationUr
   return y+height;
  };
  header();
- const badge=stateBadge(order);rect(margin,37,186,7,copy.amber,2);txt(badge,margin+3,42,{size:7.6,bold:true,color:copy.brown});
- txt('NOSSA OS',margin,51,{size:8,bold:true,color:copy.slate});
- txt(missing(order.numero,'A gerar após gravar no PEDIDOS FT'),margin,59,{size:12.5,bold:true,max:115});
- txt('DATA DO PEDIDO',198,51,{size:7.5,bold:true,color:copy.slate,align:'right'});
- txt(date(order.criadaEm||order.dataPedido),198,58.5,{size:10,bold:true,align:'right'});
- doc.setDrawColor(...copy.line);doc.line(margin,63,maxX,63);
- drawCards(66);
- let y=section('Produtos solicitados',107);
+ const offset=link?14:0;
+ if(link){
+  rect(margin,37,186,21,copy.red,2);
+  txt('CLIQUE AQUI E INFORME O NÚMERO DO PEDIDO',margin+6,45,{size:13,bold:true,color:[255,255,255],max:174});
+  txt('Digite o número gerado na indústria e toque em Enviar à Forte Atacarejo.',margin+6,53,{size:10,color:[255,255,255],max:174});
+  doc.link(margin,37,186,21,{url:link});
+ }else{
+  rect(margin,37,186,7,copy.amber,2);txt(stateBadge(order),margin+3,42,{size:7.6,bold:true,color:copy.brown});
+ }
+ txt('NOSSA OS',margin,51+offset,{size:8,bold:true,color:copy.slate});
+ txt(missing(order.numero,'A gerar após gravar no PEDIDOS FT'),margin,59+offset,{size:12.5,bold:true,max:115});
+ txt('DATA DO PEDIDO',198,51+offset,{size:7.5,bold:true,color:copy.slate,align:'right'});
+ txt(date(order.criadaEm||order.dataPedido),198,58.5+offset,{size:10,bold:true,align:'right'});
+ doc.setDrawColor(...copy.line);doc.line(margin,63+offset,maxX,63+offset);
+ drawCards(66+offset);
+ let y=section('Produtos solicitados',107+offset);
  y=tableHeader(y);
  for(let i=0;i<items.length;i++){
   const item=items[i],rowHeight=doc.splitTextToSize(missing(item.produto||item.descricao),95).length>1?16.5:13.7;
@@ -132,9 +142,7 @@ export function supplierOrderDocument(jsPDF,order,{internal=false,confirmationUr
  const fieldRows=3+(showTransport?3:purchaseMode?1:0);
  const confirmationY=16+10.8+fieldRows*10+3+10.8;
  const invoiceNote=internal?'':invoiceOrderNote(order.numero);
- const link=!internal&&order.previaInterna!==true&&/^https:\/\/forte-vendas\.onrender\.com\/confirmar-pedido\.html#t=[\w-]+\.[0-9a-f]{64}$/.test(confirmationUrl)?confirmationUrl:'';
-
- const lastContentY=confirmationY+(showWarning?25:8)+(link?14:0);
+ const lastContentY=confirmationY+(showWarning?25:8);
  if(y+lastContentY>278){doc.addPage();header();y=section('Resumo e condições do pedido',38);}
  rect(margin,y+2,186,11,[235,239,242],1.5);
  txt('TOTAL DOS PRODUTOS',margin+4,y+9.4,{size:8.7,bold:true});
@@ -170,12 +178,6 @@ export function supplierOrderDocument(jsPDF,order,{internal=false,confirmationUr
  }
  if(invoiceNote)txt(invoiceNote,16,y+12,{size:8,bold:true,max:178});
  y+=14;
- if(link){
-  rect(margin,y,186,10,copy.navy,1.5);
-  txt('ABRIR LINK PARA CONFIRMAR O PEDIDO',margin+4,y+6.6,{size:9,bold:true,color:[255,255,255]});
-  doc.link(margin,y,186,10,{url:link});
-  y+=14;
- }
  if(showWarning){
   rect(margin,y,186,11,copy.amber,1.5);
   txt('CONFERIR PREÇOS ANTES DE ENVIAR O PEDIDO.',margin+4,y+7,{size:8,bold:true,color:copy.brown});

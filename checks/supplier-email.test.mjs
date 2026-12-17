@@ -124,7 +124,8 @@ test('o PDF enviado contém o mesmo link clicável da confirmação do fornecedo
  const confirmationUrl='https://forte-vendas.onrender.com/confirmar-pedido.html#t='+token;
  const order={...fixture().comprasFornecedor[0],itens:[{produto:'Cimento',qtd:40,pesoKg:2000,custoUnitario:25}]};
  const pdf=supplierOrderDocument(jsPDF,order,{confirmationUrl}).output();
- assert.match(pdf,/ABRIR LINK PARA CONFIRMAR O PEDIDO/);
+ assert.match(pdf,/CLIQUE AQUI E INFORME O N/);
+ assert.match(pdf,/Digite o n.* na ind.* toque em Enviar/);
  assert.match(pdf,/\/Subtype \/Link/);
  assert.ok(pdf.includes('/URI ('+confirmationUrl+')'));
  for(const [input,options] of [
@@ -135,4 +136,20 @@ test('o PDF enviado contém o mesmo link clicável da confirmação do fornecedo
  ]){
   assert.doesNotMatch(supplierOrderDocument(jsPDF,input,options).output(),/\/Subtype \/Link/);
  }
+});
+
+
+test('a primeira resposta com o número já registrado entra no histórico sem alterar a OS',()=>{
+ const state=fixture();
+ const previous='2026-12-09T14:00:00Z';
+ Object.assign(state.comprasFornecedor[0],{numeroPedidoFornecedor:'000123',confirmadoEm:previous,confirmadoPor:'Cadastro interno'});
+ Object.assign(state.cargas[0],{numeroPedidoFornecedor:'000123',fase:'EM ENTREGA'});
+ const before=structuredClone(state.cargas[0]);
+ assert.equal(confirmSupplierNumber(state,'envio:1','000123',at),true);
+ assert.equal(state.retornosFornecedor[0].receivedAt,at);
+ assert.equal(state.comprasFornecedor[0].confirmadoEm,previous);
+ assert.deepEqual(state.cargas[0],before);
+ assert.equal(confirmSupplierNumber(state,'envio:1','000123',at),false);
+ assert.equal(state.retornosFornecedor.length,1);
+ assert.throws(()=>confirmSupplierNumber(state,'envio:1','000124',at),/divergente/);
 });

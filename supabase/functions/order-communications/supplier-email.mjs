@@ -93,17 +93,21 @@ export function confirmSupplierNumber(state, jobId, number, at, whatsappJob) {
   if (job.canal === 'WHATSAPP' && job.snapshot !== purchaseSnapshot(order)) throw Error('Versão do pedido indisponível. Solicite o link do pedido mais recente.');
   if (!allowedNumber(number)) throw Error('Informe um número de pedido válido.');
   const existing = [order.numeroPedidoFornecedor, load.numeroPedidoFornecedor].filter(Boolean);
-  if (existing.length && existing.every(n => officialNumberKey(n) === officialNumberKey(number))) return false;
+  const sameNumber = existing.length>0 && existing.every(n => officialNumberKey(n) === officialNumberKey(number));
   const used = (state.retornosFornecedor || []).some(r => r.providerId === 'confirmacao:'+job.id ||
     r.compraFornecedorId === order.id && r.confirmationRevision === (order.revisao || 0));
-  if (used || existing.length || officialNumberConflict(state, number, { cargaId: load.id, orderId: order.id })) throw Error('Número divergente ou já usado. Responda à mensagem para conferência.');
+  if (sameNumber && used) return false;
+  if (!sameNumber && (used || existing.length || officialNumberConflict(state, number, { cargaId: load.id, orderId: order.id }))) throw Error('Número divergente ou já usado. Responda à mensagem para conferência.');
   const channel = job.canal === 'WHATSAPP' ? 'WHATSAPP' : 'EMAIL';
   const evidence = (channel === 'EMAIL' ? 'E-mail corporativo' : 'Link compartilhado no WhatsApp')+' · '+job.id;
-  const stage = 'AGUARDANDO NOTAS FISCAIS';
-  Object.assign(order, { numeroPedidoFornecedor: number, status: stage, pedidoRegistradoExternamente: true, evidenciaRetorno: evidence, confirmadoEm: at, confirmadoPor: channel === 'EMAIL' ? 'CONFIRMAÇÃO DO FORNECEDOR POR E-MAIL' : 'CONFIRMAÇÃO DO FORNECEDOR PELO LINK DO WHATSAPP' });
-  Object.assign(load, { numeroPedidoFornecedor: number, fase: stage, pedidoConfirmadoEm: at, pedidoConfirmadoPor: order.confirmadoPor, evidenciaPedido: evidence });
-  order.historico = [...(order.historico || []), { acao: order.confirmadoPor, at, numeroPedidoFornecedor: number, evidencia: evidence }];
-  state.retornosFornecedor = [...(state.retornosFornecedor || []), { providerId: 'confirmacao:'+job.id, confirmationRevision: order.revisao || 0, channel, from: job.to, receivedAt: at, text: 'Número confirmado pelo fornecedor: '+number, state: 'VINCULADO', compraFornecedorId: order.id, cargaId: load.id, unidadeId: order.unidadeId }];
+  const actor = channel === 'EMAIL' ? 'CONFIRMAÇÃO DO FORNECEDOR POR E-MAIL' : 'CONFIRMAÇÃO DO FORNECEDOR PELO LINK DO WHATSAPP';
+  if (!sameNumber) {
+    const stage = 'AGUARDANDO NOTAS FISCAIS';
+    Object.assign(order, { numeroPedidoFornecedor: number, status: stage, pedidoRegistradoExternamente: true, evidenciaRetorno: evidence, confirmadoEm: at, confirmadoPor: actor });
+    Object.assign(load, { numeroPedidoFornecedor: number, fase: stage, pedidoConfirmadoEm: at, pedidoConfirmadoPor: actor, evidenciaPedido: evidence });
+  }
+  order.historico = [...(order.historico || []), { acao: actor, at, numeroPedidoFornecedor: number, evidencia: evidence }];
+  state.retornosFornecedor = [...(state.retornosFornecedor || []), { providerId: 'confirmacao:'+job.id, confirmationRevision: order.revisao || 0, channel, from: job.to, receivedAt: at, text: 'Número confirmado pelo fornecedor: '+number, state: 'VINCULADO', compraFornecedorId: order.id, unidadeId: order.unidadeId, cargaId: load.id }];
   return true;
 }
 
