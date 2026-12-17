@@ -15,6 +15,7 @@ import {discoverSupplierInvoice,supplierInvoiceReferences,loadSupplierInvoiceSou
 import {applyPalletReturn,palletDecision} from '../orders-workflow/pallet-return.mjs';
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
 import {classifyCustomerPdf,customerDocumentQueries,customerDocumentScope} from './customer-documents.mjs';
+import {readSupplierIntakeMail,supplierContacts,supplierIntakeQueries,supplierRecordedReturns,supplierWhatsappIntake} from './supplier-intake.mjs';
 const env=(s:string)=>Deno.env.get(s)||'',url=env('SUPABASE_URL'),callback=url+'/functions/v1/gmail-central/callback',pushURL=url+'/functions/v1/gmail-central/push';
 const origins:Record<string,{project:string,app:string}>={'https://pedidos-ft.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas-app.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-fiscal.onrender.com':{project:'xmfpvvmvdkepmnvtdoio',app:'fiscal'},'https://forte-financeiro.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'financeiro'},'https://forte-frete.onrender.com':{project:'nkynfboqwfxhhxcsrawl',app:'frete'}};
 const db=createClient(url,env('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false}}),jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
@@ -74,6 +75,20 @@ async function stageCiplanOrders(empresa:string,confirmations:any[]){
  }
  throw Error('Os dados do Gestão mudaram durante a importação. Tente novamente.');
 }
+async function stageSupplierIntake(empresa:string,entries:any[]){
+ for(let attempt=0;attempt<3;attempt++){
+  const row=ok(await db.from('fc_app_state').select('estado,versao').eq('empresa_id',empresa).single());
+  const known=new Map((row.estado.supplierIntake||[]).map((entry:any)=>[entry.id,entry]));
+  const previous=known.size;
+  for(const entry of entries)if(!known.has(entry.id))known.set(entry.id,entry);
+  if(previous===known.size)return 0;
+  row.estado.supplierIntake=Array.from(known.values()).sort((a:any,b:any)=>b.recebidoEm.localeCompare(a.recebidoEm)).slice(0,1000);
+  const saved=ok(await db.from('fc_app_state').update({estado:row.estado,versao:row.versao+1})
+   .eq('empresa_id',empresa).eq('versao',row.versao).select('versao'));
+  if(saved.length===1)return known.size-previous;
+ }
+ throw Error('Os dados do Gestão mudaram durante a consulta. Tente novamente.');
+}
 async function worker(target?:{empresa:string,queries:string[]}){const owner=crypto.randomUUID();if(!ok(await db.rpc('gmail_hub_claim',{p_owner:owner})))return {busy:true};const workerPatch=async(p:any)=>ok(await db.from('gmail_hub_config').update({...p,updated_at:new Date().toISOString()}).eq('id',true).eq('lease_owner',owner));try{
  const deadline=Date.now()+65000;
  const c=await config();if(!c?.refresh_secret_id)return {pending:'AUTORIZACAO_SERVIDOR_PENDENTE'};const t=await token(c),profile=await api(t,'/profile');if(profile.emailAddress.toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
@@ -87,12 +102,17 @@ async function worker(target?:{empresa:string,queries:string[]}){const owner=cry
  }
  }
  const rules=ok(await db.from('gmail_hub_supplier_rules').select('*').eq('empresa_id',c.empresa_id));
+ const intakeContacts=target?[]:supplierContacts(ok(await db.from('fc_app_state').select('estado').eq('empresa_id',c.empresa_id).single()).estado);
  const recipients=ok(await db.from('gmail_hub_recipient_rules').select('cnpj').eq('empresa_id',c.empresa_id)).map((r:any)=>r.cnpj);
  let query=db.from('gmail_hub_messages').select('*').eq('email',CENTRAL_EMAIL).in('status',['PENDENTE','ERRO']).lt('attempts',8);if(selected&&selected.ids.length)query=query.in('message_id',selected.ids);const pending=selected&&!selected.ids.length?[]:ok(await query.order('received_at').limit(20));let imported=0,processed=0;
  for(const m of pending){if(Date.now()>deadline)break;try{
  const full=await api(t,'/messages/'+m.message_id+'?format=full');const headers=Object.fromEntries((full.payload?.headers||[]).map((h:any)=>[h.name.toLowerCase(),h.value]));
  const ciplanConfirmation=target?null:readCiplanPortalMail(full);
  if(ciplanConfirmation)await stageCiplanOrders(c.empresa_id,[ciplanConfirmation]);
+ else if(!target){
+  const intake=readSupplierIntakeMail(full,intakeContacts);
+  if(intake.length)await stageSupplierIntake(c.empresa_id,intake);
+ }
  await linkPalletEmail(c.empresa_id,full);
  const parts=partsOf(full.payload).sort((a:any,b:any)=>Number(/\.xml$/i.test(b.filename))-Number(/\.xml$/i.test(a.filename)));const failures=[];
  for(const p of parts){if(Date.now()>deadline){failures.push('PROCESSAMENTO_CONTINUARA');break;}try{
@@ -162,11 +182,40 @@ Deno.serve(async req=>{
  if(!c)throw Error('Configure o Client ID da conta central.');
  if(source.app==='financeiro'&&['CONNECT','SYNC'].includes(body.action))return reply({error:'Ação exige administrador Vendas'},403);
  if(body.action==='CONNECT'){const s=await secrets();if(!s.client_secret&&!env('GOOGLE_CLIENT_SECRET'))throw Error('Salve a chave secreta Google no campo protegido da integração.');const state=crypto.randomUUID()+crypto.randomUUID(),verifier=crypto.randomUUID()+crypto.randomUUID(),challenge=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');ok(await db.from('gmail_hub_oauth').insert({state,empresa_id:empresa,actor,origin,verifier,expires_at:new Date(Date.now()+10*60000).toISOString()}));const q=new URLSearchParams({client_id:c.client_id,redirect_uri:callback,response_type:'code',scope:'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send',access_type:'offline',prompt:'consent',login_hint:CENTRAL_EMAIL,state,code_challenge:challenge,code_challenge_method:'S256'});return reply({url:'https://accounts.google.com/o/oauth2/v2/auth?'+q});}
- if(body.action==='SYNC_CIPLAN_PORTAL'){
+ if(['SYNC_CIPLAN_PORTAL','SYNC_SUPPLIER_INTAKE'].includes(body.action)){
   if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Importação restrita à administração de Vendas.'},403);
   const scoped=createClient(url,env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:auth}}});
   const permission=await scoped.rpc('fc_operacao_autorizada');
   if(permission.error||permission.data!==true)return reply({error:'Acesso operacional não autorizado.'},403);
+  if(body.action==='SYNC_SUPPLIER_INTAKE'){
+   const row=ok(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single());
+   const contacts=supplierContacts(row.estado);
+   const errors:string[]=[];
+   let entries=supplierRecordedReturns(row.estado,contacts), confirmations:any[]=[],incomplete=false;
+   const inbox=await db.from('whatsapp_inbox_state').select('estado').eq('empresa_id',empresa).maybeSingle();
+   if(inbox.error)errors.push('WhatsApp Business indisponível.');
+   else entries=entries.concat(supplierWhatsappIntake(inbox.data?.estado||{},contacts));
+   try{
+    const t=await token(c),profile=await api(t,'/profile');
+    if(String(profile.emailAddress).toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
+    const queries=[ciplanMailQuery+' newer_than:1d',...supplierIntakeQueries(contacts)];
+    const pages=await Promise.allSettled(queries.map(q=>api(t,'/messages?'+new URLSearchParams({q,maxResults:'30'}))));
+    const ids=[...new Set(pages.flatMap(page=>page.status==='fulfilled'?(page.value.messages||[]).map((m:any)=>String(m.id)):[]))];
+    incomplete=ids.length>75||pages.some(page=>page.status==='rejected'||page.value.nextPageToken);
+    for(let start=0;start<Math.min(ids.length,75);start+=8){
+     const batch=await Promise.allSettled(ids.slice(start,Math.min(start+8,75)).map(id=>api(t,'/messages/'+encodeURIComponent(id)+'?format=full')));
+     for(const item of batch){
+      if(item.status==='rejected'){incomplete=true;continue;}
+      const ciplan=readCiplanPortalMail(item.value);
+      if(ciplan)confirmations.push(ciplan);
+      else entries.push(...readSupplierIntakeMail(item.value,contacts));
+     }
+    }
+   }catch{errors.push('Gmail fiscal indisponível.');}
+   confirmations.sort((a,b)=>a.receivedAt.localeCompare(b.receivedAt));
+   const ciplanCount=await stageCiplanOrders(empresa,confirmations);
+   return reply({imported:ciplanCount+await stageSupplierIntake(empresa,entries),incomplete,warnings:errors});
+  }
   const t=await token(c),profile=await api(t,'/profile');
   if(String(profile.emailAddress).toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
   const list=await api(t,'/messages?'+new URLSearchParams({q:ciplanMailQuery+' newer_than:1d',maxResults:'50'}));
