@@ -857,6 +857,11 @@ export default function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const workflowBusy = useRef(false);
   const [workflowInitialTab,setWorkflowInitialTab]=useState("dossie");
+  const [openImplantation,setOpenImplantation]=useState(false);
+  function goToImplantation(){
+    setOpenImplantation(true);
+    setTab("home");
+  }
   const [purchaseLoadId,setPurchaseLoadId]=useState("");
   const [counterInitialMode,setCounterInitialMode]=useState("VENDA");
   useEffect(() => {
@@ -992,6 +997,9 @@ export default function App() {
     supabase.from("fc_clientes").select("id",{count:"exact",head:true}).eq("empresa_id",centralEmpresaId).abortSignal(controller.signal).then(({count,error})=>{if(active&&!error&&Number.isInteger(count))setCentralCustomerCount(count);},()=>{});
     return()=>{active=false;controller.abort();};
   },[tab,centralEmpresaId]);
+  useEffect(()=>{
+    if(tab!=="home"&&openImplantation)setOpenImplantation(false);
+  },[tab]);
   const salesArea=salesAreaFor(tab);
   const salesPanel=tab==="painelUnicoVendas";
   const integratedPurchases=tab==="comprasFornecedor"&&isMaster&&workflowInitialTab!=="venda";
@@ -2364,7 +2372,7 @@ export default function App() {
         {tab === "home" && (
           <HomeCompactV47
             data={data}
-            orderStages={canAccessTab("painelUnicoVendas")&&<HomeOrderStages data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas","editar")} onCommit={commitPurchaseWorkflow} onRefresh={refreshPurchases}/>}
+            orderStages={canAccessTab("painelUnicoVendas")&&<HomeOrderStages openImplantation={openImplantation} data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas","editar")} onCommit={commitPurchaseWorkflow} onRefresh={refreshPurchases}/>}
             onSale={()=>{setWorkflowInitialTab("venda");setTab("comprasFornecedor");}}
             onPurchase={()=>{setPurchaseLoadId("");setWorkflowInitialTab("fornecedor");setTab("comprasFornecedor");}}
             canAccess={canAccessTab}
@@ -3127,12 +3135,12 @@ export default function App() {
         )}
         {tab === "painelUnicoVendas" && <OperationSheet key="vendas" salesNavigation={<OperationContextNav compact screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>} data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas", "editar")} onCommit={commitOrderWorkflow} onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})} onRefresh={async()=>{const remote=await loadCloudState();if(remote)setData(applyAuthUser(remote));}} renderInvoiceFiles={()=> <BancoNotasFiscais data={data} onChange={setData} currentUser={currentUser} onWorkflow={commitOrderWorkflow} onDireta={cargaId=>{setActiveLoadId(cargaId);setTab("painelCargas");}} />} /> }
         {tab==="comprasFornecedor"&&(integratedPurchases?
-          <PedidosFTApp key={workflowInitialTab+":"+purchaseLoadId} focusCargaId={purchaseLoadId} data={cloudReady.current?data:null} profile={getAuthContext()?.profile||currentUser}
+          <PedidosFTApp onOpenImplantation={goToImplantation} key={workflowInitialTab+":"+purchaseLoadId} focusCargaId={purchaseLoadId} data={cloudReady.current?data:null} profile={getAuthContext()?.profile||currentUser}
             dossierNavigation={<OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>}
             initialTab={workflowInitialTab} onRefresh={refreshPurchases} onCommit={commitPurchaseWorkflow}
             onStateChange={displayCloudState} onNavigate={setTab}
             onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})}/>
-          :<OrdersWorkspace key={workflowInitialTab} data={data} currentUser={currentUser} directOrder={directOrder}
+          :<OrdersWorkspace onOpenImplantation={goToImplantation} key={workflowInitialTab} data={data} currentUser={currentUser} directOrder={directOrder}
             initialTab={workflowInitialTab==="venda"?"venda":"fornecedor"} onRefresh={refreshPurchases} onCommit={workflowInitialTab==="venda"?commitOrderWorkflow:commitPurchaseWorkflow}
             onOpenPurchases={isMaster?setWorkflowInitialTab:undefined} onNavigate={setTab}
             onBilling={v=>setModal({type:"emissorBoletos",canal:"CARGA DIRETA",vendaId:v.id})}/>)}

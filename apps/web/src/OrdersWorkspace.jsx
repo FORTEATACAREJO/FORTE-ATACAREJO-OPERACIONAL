@@ -5,7 +5,7 @@ import {CLIENT_BILLING_ACCEPT,prepareBillingFile} from './pedidos-ft-internal-pa
 import {searchCentralCustomers} from './CentralCustomers.jsx';
 import {centralCustomerDraft,customerDocumentDigits} from './central-customer.js';
 import {customerAddressError} from './customer-address.js';
-import {ciplanPortalBuyer,ciplanPortalFreight,ciplanPortalItems,ciplanPortalPayment,existingCiplanOrders} from '../../../supabase/functions/gmail-central/ciplan-portal.mjs';
+import {ciplanPortalBuyer,ciplanPortalFreight,ciplanPortalItems,ciplanPortalPayment} from '../../../supabase/functions/gmail-central/ciplan-portal.mjs';
 import {officialNumberConflict} from '../../../supabase/functions/orders-workflow/official-number.mjs';
 import {GESTAO_NAME} from './gestao-brand.js';
 import {ordersForUnit} from './orders-unit-scope.mjs';
@@ -133,7 +133,7 @@ function SaleCustomerSearch({customers,empresaId,value,onSelect,onSelectCentral}
 }
 function Input({label,value,onChange,type='text',...props}){return <label>{label}<input aria-label={label} type={type} value={value??''} onChange={e=>onChange(e.target.value)} {...props}/></label>;}
 async function pdf(order,data,driver=false,internal=false){purchaseReport(order,driver,{internal}).save((driver?(order.numeroOS||order.codigo||order.id):(order.numero||order.id))+(driver?'-ORDEM-CARREGAMENTO.pdf':internal?'-PEDIDO-COPIA-INTERNA.pdf':'-PEDIDO-FORNECEDOR.pdf'));}
-export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='fornecedor',onNavigate,onBilling,onRefresh,embedded=false,standalone=false,onSaveRegistry,onManageUsers,focusCargaId='',saleIds=[],extraActions,homeLink,onOpenPurchases,dossierNavigation,directOrder=false,allowSaleAttachment=false,renderLoadAudit,initialPurchaseEdit=false,showScopedSupplier=false,operationStage='',initialSupplierIntakeId=''}){
+export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='fornecedor',onNavigate,onBilling,onRefresh,embedded=false,standalone=false,onSaveRegistry,onManageUsers,focusCargaId='',saleIds=[],extraActions,homeLink,onOpenPurchases,dossierNavigation,directOrder=false,allowSaleAttachment=false,renderLoadAudit,initialPurchaseEdit=false,showScopedSupplier=false,operationStage='',initialSupplierIntakeId='',onOpenImplantation}){
  const auth=getAuthContext()?.profile;
  const scopedEditor=embedded&&!!focusCargaId;
  const directScopedPanel=scopedEditor&&(showScopedSupplier||initialTab==='ordem');
@@ -234,10 +234,6 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const creditPromptRef=useRef(null);
  useEffect(()=>{if(visibleCreditPrompt)creditPromptRef.current?.scrollIntoView?.({block:'center'});},[visibleCreditPrompt]);
  const isCreditMaster=String(currentUser?.perfil||'').toUpperCase()==='MASTER';
- const canImportCiplan=['MASTER','ADMINISTRADOR'].includes(String(currentUser?.perfil||'').toUpperCase());
- const [ciplanSyncing,setCiplanSyncing]=useState(false);
- const [intakeLimit,setIntakeLimit]=useState(20);
- const ciplanSyncLock=useRef(false);
  const ciplanPending=(data.ciplanPortalOrders||[]).filter(row=>!officialNumberConflict(data,row.numero));
  const activeCiplan=ciplanPending.find(row=>row.numero===supplier.ciplanPortalNumber);
  const centralCustomerLock=useRef(false);
@@ -819,28 +815,6 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    {stage==='conference'&&canSendInternal&&conferenceForLoad(load)}
   </>;
  }
- async function syncSupplierIntake(automatic=false){
-  if(ciplanSyncLock.current)return;
-  ciplanSyncLock.current=true;
-  setCiplanSyncing(true);setError('');setMessage('');
-  try{
-   const {data:out,error}=await supabase.functions.invoke('gmail-central',{body:{action:'SYNC_SUPPLIER_INTAKE'}});
-   if(error||out?.error){
-    let detail=out?.error;
-    try{detail||=(await error?.context?.json())?.error;}catch{}
-    throw Error(detail||error?.message||'Falha ao consultar o Gmail fiscal.');
-   }
-   if(onRefresh)await onRefresh();
-   if(out.imported||!automatic||out.warnings?.length)setMessage([
-    out.imported?out.imported+' novo(s) retorno(s) recebido(s).':'Consulta concluída. Nenhum novo retorno.',
-    ...(out.warnings||[]),out.incomplete?'A consulta de e-mails foi parcial.':''
-   ].filter(Boolean).join(' '));
-  }catch(e){setError(e.message);}
-  finally{ciplanSyncLock.current=false;setCiplanSyncing(false);}
- }
- useEffect(()=>{
-  if(tab==='dossie'&&canImportCiplan&&supabase&&!focusCargaId)syncSupplierIntake(true);
- },[tab,canImportCiplan,focusCargaId]);
  function openCiplanPortal(confirmation){
   if(supplier.ciplanPortalNumber===confirmation.numero&&tab==='fornecedor')return;
   const baseline=editorBaseline.current;
@@ -891,6 +865,12 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  }
  useEffect(()=>{
   if(!initialSupplierIntakeId)return;
+  if(initialSupplierIntakeId.startsWith('ciplan:')){
+   const entry=ciplanPending.find(row=>'ciplan:'+row.numero===initialSupplierIntakeId);
+   if(entry&&entry.frete===ciplanPortalFreight)openCiplanPortal(entry);
+   else if(entry)setError('Confira no portal o frete informado neste pedido.');
+   return;
+  }
   const entry=(data.supplierIntake||[]).find(row=>row.id===initialSupplierIntakeId);
   if(entry)openSupplierIntake(entry);
  },[initialSupplierIntakeId]);
@@ -1024,47 +1004,8 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  {stageLoad&&operationStage==='carregamento'&&stageDocuments(stageLoad,{invoiceOnly:true})}
  {standalone&&tab==='dossie'&&!quickRegistry&&!busy&&homeLink&&<nav className="ow-standalone-navigation" aria-label="Forte Gestão">{homeLink}</nav>}
  {tab==='dossie'&&dossierNavigation}
- {canImportCiplan&&!focusCargaId&&!purchaseContext&&(tab==='dossie'||tab==='fornecedor')&&<section className="ow-record" aria-label="Entrada de pedidos e cargas">
-  <h3>Entrada de pedidos e cargas</h3>
-  <button type="button" className="secondary" disabled={ciplanSyncing||busy||!supabase} onClick={()=>syncSupplierIntake()}>
-   {ciplanSyncing?'Consultando Gmail e WhatsApp…':'Buscar pedidos e retornos'}
-  </button>
-  {tab==='dossie'&&<label>Trabalhar em uma OS
-   <select aria-label="Trabalhar em uma OS" value={dossierFocus} onChange={e=>{if(e.target.value)openFTSection('dossie',e.target.value);}}>
-    <option value="">Selecione a OS</option>
-    {ordersForUnit(data.cargas,selectedUnit).filter(c=>c.status!=='CANCELADA'&&c.id).slice().reverse().map(c=>
-     <option key={c.id} value={c.id}>{c.numeroOS||c.codigo} · {c.fornecedor||'Fornecedor a definir'}</option>)}
-   </select>
-  </label>}
-  {[...ciplanPending.map(row=>({...row,id:'ciplan:'+row.numero,recebidoEm:row.receivedAt,fornecedor:'CIPLAN',channel:'Gmail',portal:true})),
-   ...(data.supplierIntake||[])].sort((a,b)=>String(b.recebidoEm||'').localeCompare(String(a.recebidoEm||''))).slice(0,intakeLimit).map(row=>{
-   const order=row.portal?null:resolveSupplierIntake(data,row);
-   const existing=row.portal?existingCiplanOrders(data,row):[];
-   const loadId=order?.cargaId||row.cargaId;
-   const linkedLoad=loadId&&(data.cargas||[]).find(c=>c.id===loadId);
-   return <article key={row.id} className="ow-record">
-    <strong>{row.fornecedor}{row.numero?' · '+row.numero:''}{row.os&&(!row.portal||!existing.length)?' · '+row.os:''}</strong>
-    <p>{row.channel}{row.placa?' · '+row.placa+' · '+(row.motoristaRecebidoNome||row.motoristaInformado||'Motorista a conferir'):''}{row.qtd?' · '+row.qtd+' sacos':''}{linkedLoad?' · '+(linkedLoad.numeroOS||linkedLoad.codigo):''}</p>
-    {row.portal?<p>{row.itens.map(item=>item.qtd+' × '+item.produto).join(' · ')} · {row.frete} · {row.prazo} dias</p>:
-     <details><summary>Ver retorno</summary><p>{row.subject}</p><p style={{whiteSpace:'pre-wrap'}}>{row.excerpt}</p>
-      {row.channel==='Gmail'&&/^[a-f0-9]+$/i.test(row.messageId)&&<a href={'https://mail.google.com/mail/u/?authuser=fiscalforteatacarejo%40gmail.com#all/'+row.messageId} target="_blank" rel="noreferrer">Abrir no Gmail fiscal</a>}
-     </details>}
-    {row.portal?(row.frete!==ciplanPortalFreight?<p role="status">Confira no portal o frete informado neste pedido.</p>:
-     existing.length?existing.map(item=><button type="button" key={item.id} className="secondary" disabled={busy||!item.cargaId}
-      onClick={()=>openFTSection('dossie',item.cargaId,2)}>Abrir {item.numero}</button>):
-      <button type="button" className="secondary" disabled={busy} onClick={()=>openCiplanPortal(row)}>Conferir e gravar</button>):
-     linkedLoad?<div className="ow-actions">
-      <button type="button" className="secondary" disabled={busy} onClick={()=>openFTSection('dossie',linkedLoad.id,2)}>Abrir OS</button>
-      {row.numero&&order&&!order.numeroPedidoFornecedor&&linkedLoad.status!=='CANCELADA'&&<button type="button" disabled={busy}
-       onClick={()=>{if(confirm('Registrar pedido '+row.numero+' na '+order.numero+'?'))action({
-        action:'OFFICIAL_CONFIRM',id:order.id,numeroPedidoFornecedor:row.numero,evidencia:row.channel+' | '+row.messageId
-       });}}>Registrar número na OS</button>}
-     </div>:row.numero&&<button type="button" className="secondary" disabled={busy} onClick={()=>openSupplierIntake(row)}>Conferir e gravar</button>}
-   </article>;
-  })}
-  {ciplanPending.length+(data.supplierIntake||[]).length>intakeLimit&&<button type="button" className="secondary" onClick={()=>setIntakeLimit(n=>n+20)}>Ver mais retornos</button>}
-  {!ciplanPending.length&&!(data.supplierIntake||[]).length&&<p>Nenhum retorno disponível para conferência.</p>}
- </section>}
+ {onOpenImplantation&&!focusCargaId&&!initialSupplierIntakeId&&(tab==='dossie'||tab==='fornecedor')&&
+  <button type="button" className="secondary" onClick={onOpenImplantation}>Abrir cargas a implantar</button>}
  {isCreditMaster&&!scopedEditor&&(!standalone||tab==='dossie')&&<details className="ow-record"><summary>Regras operacionais — MASTER</summary><p>Liberação manual de paletes: {operationalRules(data).manualPalletRelease?'Obrigatória':'Dispensada'}. A alteração vale para os dois módulos.</p><button type="button" className="secondary" disabled={busy} onClick={()=>{const next=!operationalRules(data).manualPalletRelease;if(confirm(next?'Exigir liberação manual de paletes?':'Dispensar liberação manual de paletes?'))action({action:'OPERATIONAL_RULES_SAVE',rules:{manualPalletRelease:next}});}}>{operationalRules(data).manualPalletRelease?'Desativar exigência':'Ativar exigência'}</button></details>}{!standalone&&!scopedEditor&&<header><h2>{GESTAO_NAME} — Compras e carregamento</h2>{communicationsAction}</header>}{!standalone&&scopedEditor&&communicationsAction}{standalone?(tab!=='dossie'&&<nav className="ow-standalone-navigation" aria-label="Navegação de compras"><button type="button" className="secondary ow-back ft-action ft-action-back" disabled={busy} onClick={backFromEditor}><FtActionIcon kind="back"/>Voltar a Compras</button><span className="ow-context-os">{tab==='fornecedor'&&!purchaseContext&&!supplier.id?(supplier.ciplanPortalNumber?supplier.numero:'Nova OS'):(tab==='venda'?(activeSaleLoad?.numeroOS||activeSaleLoad?.codigo):(data.cargas||[]).find(x=>x.id===dossierFocus)?.numeroOS)||''}</span>{!(tab==='fornecedor'&&!purchaseContext&&!supplier.id)&&<span>{({fornecedor:'Pedido ao fornecedor',venda:'Pedido de venda',ordem:'Ordem de carregamento',cargas:'Todas as cargas'})[tab]||'Compras'}</span>}<details className="ft-admin-tools"><summary aria-label="Mais opções">⋮</summary><div className="ft-toolbar-menu">{purchaseMenu}</div></details></nav>):!scopedEditor&&!(directOrder&&tab==='fornecedor')&&<nav className="ow-tabs">{isCreditMaster&&onOpenPurchases&&<button type="button" className="secondary" onClick={()=>onOpenPurchases('dossie')}>Agente Master e dossiês</button>}{[['fornecedor','📦','Pedido ao Fornecedor'],['venda','🛒','Pedido de Venda'],['ordem','🚚','Ordem de Carregamento'],['cargas','📄','Painel de Cargas']].map(([id,icon,title])=><button type="button" key={id} className={tab===id?'selected':'secondary'} onClick={()=>id==='fornecedor'&&onOpenPurchases?onOpenPurchases(id):setTab(id)}><OperationIcon symbol={icon}/>{title}</button>)}</nav>}{error&&<p role="alert" className="ow-error">{error}</p>}{message&&<p role="status" className="ow-success">{message}</p>}{busy&&<p role="status">Aguarde a confirmação do servidor…</p>}<fieldset disabled={busy||!!capacityPrompt}>
  <datalist id="ow-locais">{(data.locais||[]).map(x=><option key={x.id} value={x.nome}/>)}</datalist><datalist id="ow-destinos">{[...(data.unidades||[]),...(data.rotas||[])].map(x=><option key={x.id} value={x.nome||x.destino}/>)}</datalist>
  {preview&&<aside className="ow-preview"><h3>Confira os dados lidos pela IA</h3>
@@ -1112,6 +1053,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   return intake&&<aside className="ow-preview" aria-label="Dados recebidos do fornecedor">
    <h4>{intake.os} · Pedido {intake.numero}</h4>
    <p>{intake.qtd?intake.qtd+' sacos · ':''}{intake.placa||'Placa a informar'} · {intake.motoristaRecebidoNome||intake.motoristaInformado||'Motorista a informar'}</p>
+   {intake.channel==='Gmail'&&/^[a-f0-9]+$/i.test(intake.messageId)&&<a href={'https://mail.google.com/mail/u/?authuser=fiscalforteatacarejo%40gmail.com#all/'+intake.messageId} target="_blank" rel="noreferrer">Abrir e-mail original</a>}
    {intake.motoristaRecebidoId&&!supplier.motoristaId&&<p>Motorista identificado pela placa. Confira a situação do cadastro antes de habilitar a ordem de carregamento.</p>}
   </aside>;
  })()}
