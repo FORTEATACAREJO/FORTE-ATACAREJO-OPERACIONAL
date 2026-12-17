@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
+import {implantationIntake} from '../../../apps/web/src/implantation-intake.mjs';
 import {matchIntakeDriver,readBuyerTransport,readSupplierIntakeMail,resolveSupplierIntake,supplierContacts,supplierIntakeQueries,supplierWhatsappIntake} from '../../../supabase/functions/gmail-central/supplier-intake.mjs';
 
 const from='vendas.cimentocsn@csn.com.br';
@@ -8,6 +9,26 @@ const state={fornecedores:[
  {id:'outro',nome:'Outro fornecedor',emailPedidos:'pedidos@example.com'}
 ]};
 const contacts=supplierContacts(state);
+
+test('Implantação reúne CIPLAN, Gmail, e-mail corporativo e WhatsApp sem repetir pedidos já gravados',()=>{
+ const app={
+  comprasFornecedor:[{fornecedorId:'f-ciplan',numeroPedidoFornecedor:'41574506',numero:'OS-000007'}],
+  ciplanPortalOrders:[
+   {os:'OS-000007',numero:'41574506',receivedAt:'2026-12-16T10:00:00Z'},
+   {os:'OS-000008',numero:'41574509',receivedAt:'2026-12-16T11:00:00Z'}
+  ],
+  supplierIntake:[
+   {id:'csn',fornecedorId:'f-csn',numero:'0009230171',os:'OS-000012',channel:'Gmail',recebidoEm:'2026-12-17T19:16:56Z'},
+   {id:'duplicate',fornecedorId:'f-csn',numero:'0009230171',channel:'E-mail'},
+   {id:'email',fornecedorId:'f-nacional',numero:'123456',channel:'E-mail',recebidoEm:'2026-12-17T20:00:00Z'},
+   {id:'wa',fornecedorId:'f-votorantim',numero:'353535',channel:'WhatsApp',recebidoEm:'2026-12-17T23:10:00Z'},
+   {id:'comment',fornecedorId:'f-csn',channel:'Gmail',excerpt:'Placas incluídas'}
+  ]
+ };
+ assert.deepEqual(implantationIntake(app).map(row=>[row.id,row.channel]),[
+  ['wa','WhatsApp'],['email','E-mail'],['csn','Gmail'],['ciplan:41574509','Gmail']
+ ]);
+});
 function mail(body,{sender=from,authentication='mx.google.com; dmarc=pass header.from=csn.com.br',labels=['INBOX']}={}){
  return {id:'abcd1234',internalDate:'1797527820000',labelIds:labels,payload:{
   mimeType:'text/plain',headers:[{name:'From',value:sender},{name:'Authentication-Results',value:authentication},{name:'Subject',value:'PEDIDOS - FORTE ATACAREJO'}],

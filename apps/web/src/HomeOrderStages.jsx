@@ -1,9 +1,10 @@
-import {useRef,useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
 import {
  MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,loadingStagePending,pendingOSStage,protocolLoadSummary
 } from '../../../supabase/functions/orders-workflow/os-stages.mjs';
 import OrdersWorkspace from './OrdersWorkspace.jsx';
-import {pendingIntakeOrders} from '../../../supabase/functions/gmail-central/supplier-intake.mjs';
+import {implantationIntake} from './implantation-intake.mjs';
+import {supabase} from './supabase';
 import {operationRows} from './operation-sheet-model.mjs';
 import {protocolLoadDate,protocolPDF} from './os-protocol-pdf.mjs';
 
@@ -15,20 +16,44 @@ const stages=[
  {id:'protocolo',name:'Protocolo'}
 ];
 
-export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh}){
- const [stage,setStage]=useState(null),[loadId,setLoadId]=useState('');
+export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh,openImplantation=false}){
+ const [stage,setStage]=useState(openImplantation?stages[0]:null),[loadId,setLoadId]=useState('');
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const [picked,setPicked]=useState([]),[note,setNote]=useState('');
  const lock=useRef(false),pendingRequest=useRef(null);
+ const intakeLock=useRef(false),refreshIntake=useRef(null);
+ const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState('');
+ const canSync=!!supabase&&['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
  const loads=operationRows(data).map(row=>row.load).filter(load=>load?.numeroOS&&load.status!=='CANCELADA');
  const queues=Object.fromEntries(stages.map(({id})=>[id,loads.filter(load=>pendingOSStage(load)===id)]));
  const rows=stage?queues[stage.id]:[];
  const selected=rows.find(load=>load.id===loadId);
- const reservations=pendingIntakeOrders(data);
+ const reservations=implantationIntake(data);
  const draft=stage?.id==='implantacao'?reservations.find(row=>row.id===loadId):null;
  const checks=selected&&stage.id==='carregamento'?loadingStagePending(data,selected):[];
  const protocolRows=stage?.id==='protocolo'?rows.map(load=>protocolLoadSummary(data,load)):[];
  const selectedIds=protocolRows.filter(row=>picked.includes(row.cargaId)).map(row=>row.cargaId);
+
+ refreshIntake.current=async (manual=false)=>{
+  if(!canSync||intakeLock.current)return;
+  intakeLock.current=true;
+  setIntakeBusy(true);
+  if(manual)setIntakeNotice('');
+  try{
+   const {data:result,error}=await supabase.functions.invoke('gmail-central',{body:{action:'SYNC_SUPPLIER_INTAKE'}});
+   if(error||result?.error)throw Error(result?.error||error?.message||'Não foi possível consultar as cargas recebidas.');
+   await onRefresh?.();
+   setIntakeNotice((result.warnings||[]).concat(result.incomplete?['Consulta parcial do Gmail.']:[]).join(' ')||
+    (manual?'Cargas recebidas atualizadas.':''));
+  }catch(error){setIntakeNotice(error.message);}
+  finally{intakeLock.current=false;setIntakeBusy(false);}
+ };
+ useEffect(()=>{
+  if(!canSync||loadId||stage&&stage.id!=='implantacao')return;
+  refreshIntake.current?.();
+  const timer=setInterval(()=>{if(document.visibilityState==='visible')refreshIntake.current?.();},120000);
+  return ()=>clearInterval(timer);
+ },[canSync,loadId,stage]);
 
  function choose(next){
   setStage(stage===next?null:next);
@@ -87,7 +112,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    </button>)}
   </nav>
   {stage&&<section className="card home-stage-panel" aria-label={stage.name}>
-   <h3>{stage.name}{(selected||draft)&&' · '+(selected?.numeroOS||draft?.os)}</h3>
+   <h3>{stage.id==='implantacao'?'Cargas a implantar':stage.name}{(selected?.numeroOS||draft?.os)&&' · '+(selected?.numeroOS||draft?.os)}</h3>
    {error&&<p role="alert">{error}</p>}
    {message&&<p role="status">{message}</p>}
    {stage.id==='protocolo'?<>
@@ -118,8 +143,10 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     </details>}
    </>:draft?<>
     <button type="button" className="secondary" onClick={()=>setLoadId('')}>Voltar às OS</button>
-    {canEdit&&<OrdersWorkspace key={draft.id} standalone data={data} currentUser={currentUser}
-     initialTab="fornecedor" initialSupplierIntakeId={draft.id} onCommit={onCommit} onRefresh={onRefresh}/>}
+    {draft.existing?.length?<p>Confira o pedido na OS já aberta. {draft.existing.map(order=><button type="button" key={order.id}
+     disabled={!order.cargaId||!rows.some(load=>load.id===order.cargaId)} onClick={()=>setLoadId(order.cargaId)}>{order.numero}</button>)}</p>:
+     canEdit&&<OrdersWorkspace key={draft.id} standalone data={data} currentUser={currentUser}
+      initialTab="fornecedor" initialSupplierIntakeId={draft.id} onCommit={onCommit} onRefresh={onRefresh}/>}
    </>:selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
@@ -128,10 +155,14 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {checks.length>0&&<p>Pendências: {checks.join(' · ')}</p>}
     {canEdit&&<button type="button" className="home-stage-complete" disabled={busy||checks.length>0} onClick={complete}>{busy?'Gravando…':stage.action}</button>}
    </>:<>
+    {stage.id==='implantacao'&&canSync&&<button type="button" className="secondary" disabled={intakeBusy} onClick={()=>refreshIntake.current?.(true)}>
+     {intakeBusy?'Buscando cargas…':'Buscar no Gmail e WhatsApp'}
+    </button>}
+    {stage.id==='implantacao'&&intakeNotice&&<p role="status">{intakeNotice}</p>}
     <ul>{stage.id==='implantacao'&&reservations.map(entry=><li key={entry.id}>
      <button type="button" disabled={!canEdit} onClick={()=>{setError('');setMessage('');setLoadId(entry.id);}}>
-      <strong>{entry.os}</strong> {entry.fornecedor} · Pedido {entry.numero}
-      <small>Em implantação{entry.motoristaRecebidoNome?' · '+entry.motoristaRecebidoNome:''}</small>
+      <strong>{entry.os||entry.fornecedor}</strong> {entry.os&&entry.fornecedor+' · '}Pedido {entry.numero}
+      <small>{entry.channel||'Retorno'}{entry.motoristaRecebidoNome?' · '+entry.motoristaRecebidoNome:''}</small>
      </button>
     </li>)}{rows.map(load=><li key={load.id}>
      <button type="button" onClick={()=>{setError('');setMessage('');setLoadId(load.id);}}><strong>{load.numeroOS}</strong> {load.fornecedor}</button>
