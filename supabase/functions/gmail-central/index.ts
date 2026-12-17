@@ -14,7 +14,7 @@ import {buyerAllowedForSupplier} from '../orders-workflow/votorantim-buyer.mjs';
 import {discoverSupplierInvoice,supplierInvoiceReferences,loadSupplierInvoiceSources} from './supplier-invoice-preview.mjs';
 import {applyPalletReturn,palletDecision} from '../orders-workflow/pallet-return.mjs';
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
-import {classifyCustomerPdf,customerDocumentQuery,customerDocumentScope} from './customer-documents.mjs';
+import {classifyCustomerPdf,customerDocumentQueries,customerDocumentScope} from './customer-documents.mjs';
 const env=(s:string)=>Deno.env.get(s)||'',url=env('SUPABASE_URL'),callback=url+'/functions/v1/gmail-central/callback',pushURL=url+'/functions/v1/gmail-central/push';
 const origins:Record<string,{project:string,app:string}>={'https://pedidos-ft.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas-app.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-fiscal.onrender.com':{project:'xmfpvvmvdkepmnvtdoio',app:'fiscal'},'https://forte-financeiro.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'financeiro'},'https://forte-frete.onrender.com':{project:'nkynfboqwfxhhxcsrawl',app:'frete'}};
 const db=createClient(url,env('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false}}),jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
@@ -360,8 +360,9 @@ Deno.serve(async req=>{
    if(!inspected)throw Error('Não foi possível confirmar que o documento pertence ao cliente desta venda.');
    return reply({filename:part.filename,categoria:inspected.result.categoria,contentBase64:inspected.data});
   }
-  const page=await api(t,'/messages?'+new URLSearchParams({q:customerDocumentQuery(scope),maxResults:'12'}));
-  const selection=selectSearchMessages([page],12),matches=[],identities=new Set();
+  const pages=await Promise.all(customerDocumentQueries(scope)
+   .map(q=>api(t,'/messages?'+new URLSearchParams({q,maxResults:'10'}))));
+  const selection=selectSearchMessages(pages,20),matches=[],identities=new Set();
   const deadline=Date.now()+42000;
   let incomplete=selection.limited,inspectedCount=0;
   for(const messageId of selection.ids){

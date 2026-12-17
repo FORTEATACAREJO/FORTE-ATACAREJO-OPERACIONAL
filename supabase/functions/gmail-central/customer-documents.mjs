@@ -16,30 +16,33 @@ export function customerDocumentScope(state,cargaId,vendaId){
  const issuer=taxId(unit?.cnpj);
  const created=Date.parse(sale.criadoEm||sale.dataOperacao||load.criadaEm);
  if(!payer||issuer?.length!==14||!Number.isFinite(created))throw Error('Confira o CPF/CNPJ do cliente, o CNPJ da unidade e a data da venda.');
- return {payer,issuer,created,name:customer?.nome||sale.cliente,number:sale.numeroVenda,
+ return {payer,issuer,created,names:[customer?.razaoSocial,customer?.nome,customer?.nomeFantasia,customer?.fantasia,sale.cliente],
   boleto:rows.every(v=>/^BOLETO(?: BANCARIO)?$/.test(normal(v.formaPagamento).trim()))};
 }
-export function customerDocumentQuery(scope){
+export function customerDocumentQueries(scope){
  const payer=scope.payer;
  const formatted=payer.length===14?payer.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/,'$1.$2.$3/$4-$5'):
   payer.replace(/^(\d{3})(\d{3})(\d{3})(\d{2})$/,'$1.$2.$3-$4');
- const name=String(scope.name||'').replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim().slice(0,85);
- const number=/^VEN-[\d-]+$/i.test(scope.number||'')?scope.number:'';
- const terms=[...new Set([payer,formatted,number,name].filter(Boolean))];
- return 'after:'+Math.floor(scope.created/1000)+' has:attachment -in:spam -in:trash {'+terms.map(s=>'"'+s+'"').join(' ')+'}';
+ const names=(scope.names||[]).map(v=>String(v||'').replace(/[^\p{L}\p{N} ]/gu,' ').replace(/\s+/g,' ').trim())
+  .filter(name=>name.length>=4&&name.length<=120);
+ const aliases=[...new Set(names.flatMap(name=>[name,name.normalize('NFD').replace(/[\u0300-\u036f]/g,'')]))];
+ const scopeQuery='after:'+Math.floor(scope.created/1000)+' has:attachment -in:spam -in:trash -in:drafts';
+ const query=terms=>scopeQuery+' {'+terms.map(s=>'"'+s+'"').join(' ')+'}';
+ return [...(aliases.length?[query(aliases)]:[]),query([payer,formatted])];
 }
 function taxIds(text){
- return new Set((text.match(/\b(?:\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}|\d{3}\.\d{3}\.\d{3}-\d{2}|\d{14}|\d{11})\b/g)||[]).map(digits));
+ const ids=text.match(/\b(?:\d{2}\s*\.\s*\d{3}\s*\.\s*\d{3}\s*\/\s*\d{4}\s*-\s*\d{2}|\d{3}\s*\.\s*\d{3}\s*\.\s*\d{3}\s*-\s*\d{2}|\d{14}|\d{11})\b/g)||[];
+ return new Set(ids.map(digits));
 }
 export function classifyCustomerPdf(raw,scope){
  const text=normal(raw);
  const doc=parsePdfText(raw);
  if(doc.kind==='DANFE'&&doc.key?.slice(6,20)===scope.issuer){
-  const recipient=text.split(/DESTINATARIO\s*\/\s*REMETENTE|DESTINATARIO\b/)[1]?.split(/FATURA|CALCULO DO IMPOSTO|TRANSPORTADOR|DADOS DOS PRODUTOS/)[0]?.slice(0,1200)||'';
+  const recipient=text.split(/DESTINATARIO\s*(?:\/\s*)?REMETENTE|DESTINATARIO\b/)[1]?.split(/FATURA|CALCULO DO IMPOSTO|TRANSPORTADOR|DADOS DOS PRODUTOS/)[0]?.slice(0,1200)||'';
   if(taxIds(recipient).has(scope.payer))return {categoria:'NF VENDA PDF',numero:doc.key.slice(25,34).replace(/^0+(?=\d)/,''),identity:doc.key};
  }
  if(doc.kind!=='BOLETO'||!doc.valid||!scope.boleto)return null;
- const payers=[...text.matchAll(/\b(?:NOME DO )?PAGADOR\s*[:\-]?([\s\S]{0,500})/g)]
+ const payers=[...text.matchAll(/\b(?:(?:NOME DO )?PAGADOR(?:\s*\/\s*SACADO)?|SACADO)\s*[:\-]?([\s\S]{0,500})/g)]
   .map(m=>m[1].split(/SACADOR|BENEFICIARIO|AUTENTICACAO|FICHA DE COMPENSACAO/)[0]);
  const beneficiaries=[...text.matchAll(/\bBENEFICIARIO\s*[:\-]?([\s\S]{0,350})/g)]
   .map(m=>m[1].split(/PAGADOR|SACADOR|AUTENTICACAO/)[0]);
