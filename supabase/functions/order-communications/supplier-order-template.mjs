@@ -29,7 +29,7 @@ const supplierPhone=o=>missing(supplierInfo(o).telefone);
 const totalPrice=order=>order.itens.reduce((sum,i)=>sum+(hasPrice(i)?Number(i.total)||itemQty(i)*Number(i.custoUnitario):0),0);
 const allPriced=order=>order.itens.length>0&&order.itens.every(hasPrice);
 const copy={navy:[25,48,67],red:[174,18,54],slate:[78,96,111],pale:[244,246,248],line:[219,225,231],amber:[255,243,229],brown:[148,80,15]};
-export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
+export function supplierOrderDocument(jsPDF,order,{internal=false,confirmationUrl=''}={}){
  const doc=new jsPDF({format:'a4',unit:'mm',orientation:'portrait'});
  const showRntrc=internal||safe(order.modalidadeFrete).toUpperCase()!=='CIF'||!/CIPLAN/i.test([order.fornecedorId,order.fornecedor,supplierName(order)].join(' '));
  const items=Array.isArray(order?.itens)?order.itens:[];
@@ -132,7 +132,9 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  const fieldRows=3+(showTransport?3:purchaseMode?1:0);
  const confirmationY=16+10.8+fieldRows*10+3+10.8;
  const invoiceNote=internal?'':invoiceOrderNote(order.numero);
- const lastContentY=confirmationY+(showWarning?25:8);
+ const link=!internal&&order.previaInterna!==true&&/^https:\/\/forte-vendas\.onrender\.com\/confirmar-pedido\.html#t=[\w-]+\.[0-9a-f]{64}$/.test(confirmationUrl)?confirmationUrl:'';
+
+ const lastContentY=confirmationY+(showWarning?25:8)+(link?14:0);
  if(y+lastContentY>278){doc.addPage();header();y=section('Resumo e condições do pedido',38);}
  rect(margin,y+2,186,11,[235,239,242],1.5);
  txt('TOTAL DOS PRODUTOS',margin+4,y+9.4,{size:8.7,bold:true});
@@ -168,6 +170,12 @@ export function supplierOrderDocument(jsPDF,order,{internal=false}={}){
  }
  if(invoiceNote)txt(invoiceNote,16,y+12,{size:8,bold:true,max:178});
  y+=14;
+ if(link){
+  rect(margin,y,186,10,copy.navy,1.5);
+  txt('ABRIR LINK PARA CONFIRMAR O PEDIDO',margin+4,y+6.6,{size:9,bold:true,color:[255,255,255]});
+  doc.link(margin,y,186,10,{url:link});
+  y+=14;
+ }
  if(showWarning){
   rect(margin,y,186,11,copy.amber,1.5);
   txt('CONFERIR PREÇOS ANTES DE ENVIAR O PEDIDO.',margin+4,y+7,{size:8,bold:true,color:copy.brown});

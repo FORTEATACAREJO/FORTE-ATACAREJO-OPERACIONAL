@@ -116,3 +116,23 @@ test('preparar WhatsApp emite um link assinado sem escrever na base da OS',async
  assert.equal(confirmSupplierNumber(state,reference,'800001',at,authorized),false);
  assert.throws(()=>confirmSupplierNumber(state,reference,'800002',at,authorized),/divergente/);
 });
+
+test('o PDF enviado contém o mesmo link clicável da confirmação do fornecedor',async()=>{
+ const {jsPDF}=await import('jspdf');
+ const {supplierOrderDocument}=await import('../supabase/functions/order-communications/supplier-order-template.mjs');
+ const token=await makeConfirmationToken({id:'envio:1'},'segredo de teste',0);
+ const confirmationUrl='https://forte-vendas.onrender.com/confirmar-pedido.html#t='+token;
+ const order={...fixture().comprasFornecedor[0],itens:[{produto:'Cimento',qtd:40,pesoKg:2000,custoUnitario:25}]};
+ const pdf=supplierOrderDocument(jsPDF,order,{confirmationUrl}).output();
+ assert.match(pdf,/ABRIR LINK PARA CONFIRMAR O PEDIDO/);
+ assert.match(pdf,/\/Subtype \/Link/);
+ assert.ok(pdf.includes('/URI ('+confirmationUrl+')'));
+ for(const [input,options] of [
+  [order,{}],
+  [order,{confirmationUrl,internal:true}],
+  [{...order,previaInterna:true},{confirmationUrl}],
+  [order,{confirmationUrl:'https://outro.example/confirmar-pedido.html#t='+token}]
+ ]){
+  assert.doesNotMatch(supplierOrderDocument(jsPDF,input,options).output(),/\/Subtype \/Link/);
+ }
+});

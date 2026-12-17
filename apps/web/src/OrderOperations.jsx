@@ -107,7 +107,7 @@ export function SupplierSendPicker({order,email,phone,busy,blocked,onEmail,onPre
    if(channel==='EMAIL'){setStatus(await onEmail());return;}
    const prepared=await onPrepareWhatsapp();
    const file=new File([Uint8Array.from(prepared.pdf)],order.numero+'-PEDIDO.pdf',{type:'application/pdf'});
-   setDraft({file,url:URL.createObjectURL(file),phone:prepared.phone,message:prepared.message});
+   setDraft({file,url:URL.createObjectURL(file),phone:prepared.phone,message:prepared.message,confirmationUrl:prepared.confirmationUrl});
   }catch(error){setStatus(error.message||'Não foi possível preparar o pedido.');}
   finally{lock.current=false;setWorking(false);}
  }
@@ -132,12 +132,20 @@ export function SupplierSendPicker({order,email,phone,busy,blocked,onEmail,onPre
   </button>}
   {draft&&<div className="ow-actions ow-whatsapp-draft">
    {canShare&&<button type="button" onClick={async()=>{
-    try{await navigator.share(shareData);setStatus('Confira a conversa no WhatsApp para confirmar o envio.');}
+    try{await navigator.share(shareData);setStatus('O PDF traz o botão de confirmação. Confira a conversa no WhatsApp para enviar.');}
     catch(error){if(error.name!=='AbortError')setStatus('Use Baixar PDF e Abrir conversa para enviar.');}
    }}>Compartilhar PDF e link</button>}
    <a className="ow-portal-link" href={draft.url} download={draft.file.name}>Baixar PDF</a>
    <a className="ow-portal-link" href={'https://wa.me/'+draft.phone+'?text='+encodeURIComponent(draft.message)} target="_blank" rel="noopener noreferrer">Abrir conversa com o link</a>
-   <p className="ow-hint">Se abrir a conversa diretamente, anexe o PDF antes de enviar.</p>
+   {draft.confirmationUrl&&<details>
+    <summary>Link de confirmação</summary>
+    <label>Link do fornecedor<input readOnly value={draft.confirmationUrl} onFocus={e=>e.currentTarget.select()}/></label>
+    <button type="button" className="secondary" onClick={async()=>{
+     try{await navigator.clipboard.writeText(draft.confirmationUrl);setStatus('Link copiado.');}
+     catch{setStatus('Selecione o endereço acima para copiar o link.');}
+    }}>Copiar link</button>
+   </details>}
+   <p className="ow-hint">O link também está no PDF. Se abrir a conversa diretamente, anexe o arquivo antes de enviar.</p>
   </div>}
   {status&&<p role="status">{status}</p>}
  </div>;
