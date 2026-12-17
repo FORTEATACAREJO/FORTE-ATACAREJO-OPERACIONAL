@@ -102,7 +102,7 @@ async function stageSupplierIntake(empresa:string,entries:any[]){
     !resolveSupplierIntake(row.estado,updated)&&!officialNumberConflict(row.estado,updated.numero)){
     updated.os=nextOS(row.estado);
    }
-   if(JSON.stringify(updated)===JSON.stringify(previous))continue;
+   if(previous&&[...new Set([...Object.keys(updated),...Object.keys(previous)])].every(key=>updated[key]===previous[key]))continue;
    if(previous)known[known.indexOf(previous)]=updated;
    else known.push(updated);
    changed++;
