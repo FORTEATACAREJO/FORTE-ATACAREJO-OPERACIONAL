@@ -37,8 +37,9 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  }),beforeSaleLink);
  await page.getByRole('button',{name:'Painel de Cargas',exact:true}).click();
  const loadCard=page.locator('.ow-dossiers > .ow-record').first();
- await loadCard.locator(':scope > summary').click();
+ if(await loadCard.getAttribute('open')===null)await loadCard.locator(':scope > summary').click();
  const shortActions=loadCard.getByRole('group',{name:'Ações da carga'});
+ await shortActions.waitFor();
  const shortButtons=await shortActions.getByRole('button').evaluateAll(buttons=>buttons.map(button=>{
   const {top,width}=button.getBoundingClientRect();
   return {top,width,wordBreak:getComputedStyle(button).wordBreak};
