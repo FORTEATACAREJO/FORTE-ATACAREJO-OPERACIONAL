@@ -2,28 +2,72 @@ import {capacityCheck,supplierDispatchCapacity} from '../supabase/functions/orde
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {applyWorkflow,validDriver,matchingSupplierInvoices,matchingPalletInvoices,supplierProducts,documentStatus,isResaleProduct,supplierCost,supplierExpeditions} from '../supabase/functions/orders-workflow/domain.mjs';
+import {MAX_PROTOCOL_LOADS,pendingOSStage} from '../supabase/functions/orders-workflow/os-stages.mjs';
+import {protocolPDF} from '../apps/web/src/os-protocol-pdf.mjs';
 const p={user_id:'actor',empresa_id:'e',nome:'Admin',perfil:'MASTER',ativo:true,status_aprovacao:'APROVADO'};
 const base=()=>({settings:{},unidades:[{id:'u',nome:'Filial',cnpj:'11111111000191'}],fornecedores:[{id:'f',nome:'CSN',modalidadeFrete:'FOB',codigosPorCnpj:{'11111111000191':'COD-TESTE'},condicaoPagamento:'14 DIAS'},{id:'g',nome:'CIPLAN',modalidadeFrete:'CIF',codigosPorCnpj:{'11111111000191':'COD-TESTE'},condicaoPagamento:'14 DIAS'}],produtos:[{id:'p',nome:'Cimento CSN',marca:'CSN',pesoKg:50,precoNegociado:22,palletQtd:50,precoTabela:34},{id:'q',nome:'Ciplan',marca:'CIPLAN',pesoKg:50,precoNegociado:22,palletQtd:50,precoTabela:34}],locais:[{id:'l',nome:'Arcos',ativo:true}],custosFornecedor:[{fornecedorId:'f',produtoId:'p',condicaoPagamento:'14 DIAS',custoUnitario:22}],motoristas:[{id:'m',nome:'Motorista',cpf:'52998224725',telefone:'34999999999',placa1:'ABC1D23',capacidadeMaximaKg:40000}],usuarios:[{id:'v',nome:'Vendedor'}],clientes:[{id:'c',nome:'Cliente',limiteCredito:100000}],cargas:[],vendas:[],documentos:[]});
 const supplier={action:'SUPPLIER_CREATE',fornecedorId:'f',unidadeId:'u',pagamento:'14 DIAS',motoristaId:'m',itens:[{produtoId:'p',qtd:800}],regraPallets:'Sem pallets',palletQuantidade:0,origem:'Arcos',destino:'Galpão',destinoTipo:'GALPÃO',modalidadeFrete:'FOB'};
 let seq=0;const execute=(s,b,actor=p)=>applyWorkflow(s,{...b,requestId:b.requestId||'r'+(++seq)},actor,{id:'id'+seq,at:'2026-10-09T02:00:00Z'});
 function confirmed(){let o=execute(base(),supplier),s=o.state;const id=s.comprasFornecedor[0].id;s=execute(s,{action:'OFFICIAL_CONFIRM',id,numeroPedidoFornecedor:'123',evidencia:'Pedido portal 123'}).state;return s;}
-test('conclusões das cinco etapas ficam somente na OS selecionada e são idempotentes',()=>{
+test('a OS avança uma etapa por vez e o carregamento exige motorista, ordem e nota da própria OS',()=>{
  const original={...base(),cargas:[
   {id:'os-a',numeroOS:'OS-000007',fase:'AGUARDANDO NOTAS FISCAIS'},
   {id:'os-b',numeroOS:'OS-000008'},
   {id:'os-c',numeroOS:'OS-000009',status:'CANCELADA'}
  ]};
  const command={action:'OS_STAGE_COMPLETE',cargaId:'os-a'};
- const stages=['implantacao','carregamento','faturamento','conferencia','protocolo'];
- const state=stages.reduce((state,stage)=>execute(state,{...command,stage}).state,original);
- assert.deepEqual(Object.keys(state.cargas[0].etapasConcluidas),stages);
+ assert.equal(pendingOSStage(original.cargas[0]),'implantacao');
+ assert.throws(()=>execute(original,{...command,stage:'faturamento'}),/etapa anterior/);
+ let state=execute(original,{...command,stage:'implantacao'}).state;
+ assert.equal(pendingOSStage(state.cargas[0]),'carregamento');
+ assert.throws(()=>execute(state,{...command,stage:'carregamento'}),/Motorista registrado.*Ordem.*Nota fiscal/);
+ Object.assign(state.cargas[0],{motorista:'Motorista',ordemRevisadaEm:'2026-10-09',numeroPedidoFornecedor:'123'});
+ state.documentos=[{cargaId:'os-b',categoria:'PDF NF',validationStatus:'RECEBIDO'}];
+ assert.throws(()=>execute(state,{...command,stage:'carregamento'}),/Nota fiscal/);
+ state.documentos.push({cargaId:'os-a',categoria:'XML NF',validationStatus:'RECEBIDO'});
+ for(const [stage,next] of [['carregamento','faturamento'],['faturamento','conferencia'],['conferencia','protocolo']]){
+  state=execute(state,{...command,stage}).state;
+  assert.equal(pendingOSStage(state.cargas[0]),next);
+ }
  assert.equal(state.cargas[0].etapasConcluidas.conferencia.usuarioId,p.user_id);
  assert.equal(state.cargas[0].fase,original.cargas[0].fase);
  assert.deepEqual(state.cargas.slice(1),original.cargas.slice(1));
- assert.equal(state.workflowEvents.length,stages.length);
+ assert.equal(state.workflowEvents.length,4);
  assert.equal(execute(state,{...command,stage:'conferencia'}).state,state);
  assert.throws(()=>execute(state,{...command,stage:'conferencia',cargaId:'os-c'}),/Carga não localizada/);
- assert.throws(()=>execute(state,{...command,stage:'desconhecida'}),/Etapa inválida/);
+ assert.throws(()=>execute(state,{...command,stage:'protocolo'}),/Etapa inválida/);
+});
+test('protocolo reúne somente as OS selecionadas, trava duplicidade e gera uma capa A4',()=>{
+ const etapasConcluidas={implantacao:{},carregamento:{},faturamento:{},conferencia:{}};
+ const state={...base(),cargas:[
+  {id:'a',numeroOS:'OS-000007',motorista:'Cleuber',etapasConcluidas,dataCarregamento:'2026-10-08',vendaIds:['v1','foreign']},
+  {id:'b',numeroOS:'OS-000008',motorista:'Motorista 2',etapasConcluidas,destino:'Galpão'},
+  {id:'c',numeroOS:'OS-000009',etapasConcluidas},
+  {id:'d',numeroOS:'OS-000010'}
+ ],vendas:[
+  {id:'v1',cliente:'Cliente A',cargaId:'a',entregueEm:'2026-10-09T17:00:00Z'},
+  {id:'foreign',cliente:'Outra OS',cargaId:'c'}
+ ]};
+ const command={action:'OS_PROTOCOL_CREATE',cargaIds:['a','b'],observacao:'Conferência no escritório',requestId:'protocolo'};
+ assert.throws(()=>execute(state,{...command,cargaIds:['a','d']}),/saiu da fila/);
+ assert.throws(()=>execute(state,{...command,cargaIds:['a','a']}),/diferentes/);
+ const {state:next,result}=execute(state,command);
+ const protocol=result.protocolo;
+ assert.equal(protocol.numero,'PROT-000001');
+ assert.equal(protocol.observacao,command.observacao);
+ assert.deepEqual(protocol.cargas.map(c=>c.os),['OS-000007','OS-000008']);
+ assert.deepEqual(protocol.cargas[0].clientes,['Cliente A']);
+ assert.equal(protocol.cargas[0].dataEntrega,'2026-10-09T17:00:00Z');
+ assert.equal(pendingOSStage(next.cargas[0]),null);
+ assert.equal(pendingOSStage(next.cargas[2]),'protocolo');
+ assert.equal(execute(next,command).result, result);
+ assert.throws(()=>execute(next,{...command,requestId:'outro'}),/saiu da fila/);
+ assert.equal(execute(next,{...command,cargaIds:['c'],requestId:'novo'}).result.protocolo.numero,'PROT-000002');
+ const cover=protocolPDF({...protocol,cargas:Array.from({length:MAX_PROTOCOL_LOADS},()=>protocol.cargas[0]),observacao:'Observação detalhada. '.repeat(10)});
+ assert.equal(cover.getNumberOfPages(),1);
+ assert.ok(Math.abs(cover.internal.pageSize.getWidth()-210)<.01);
+ assert.ok(Math.abs(cover.internal.pageSize.getHeight()-297)<.01);
+ assert.match(cover.output(),/OS-000007/);
 });
 test('fornecedor só exibe produtos vinculados, nunca de outra marca',()=>assert.deepEqual(supplierProducts(base(),'f').map(p=>p.id),['p']));
 test('finalidade, classificação, inatividade e revenda falsa bloqueiam compra e venda comercial',()=>{

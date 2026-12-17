@@ -1,65 +1,130 @@
 import {useRef,useState} from 'react';
+import {
+ MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,loadingStagePending,pendingOSStage,protocolLoadSummary
+} from '../../../supabase/functions/orders-workflow/os-stages.mjs';
 import OrdersWorkspace from './OrdersWorkspace.jsx';
 import {operationRows} from './operation-sheet-model.mjs';
+import {protocolLoadDate,protocolPDF} from './os-protocol-pdf.mjs';
 
 const stages=[
- {id:'implantacao',name:'Implantação',action:'Marcar como implantado',done:'Implantado'},
- {id:'carregamento',name:'Carregamento',action:'Marcar como carregado',done:'Carregado'},
- {id:'faturamento',name:'Faturamento',action:'Marcar como faturado',done:'Faturado'},
- {id:'conferencia',name:'Conferência',action:'Marcar como conferido',done:'Conferido'},
- {id:'protocolo',name:'Protocolo',action:'Marcar como protocolado',done:'Protocolado'}
+ {id:'implantacao',name:'Implantação',action:'Implantado'},
+ {id:'carregamento',name:'Carregamento',action:'Carregado'},
+ {id:'faturamento',name:'Faturamento',action:'Faturado'},
+ {id:'conferencia',name:'Conferência',action:'Conferido'},
+ {id:'protocolo',name:'Protocolo'}
 ];
 
 export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh}){
  const [stage,setStage]=useState(null),[loadId,setLoadId]=useState('');
- const [feedback,setFeedback]=useState(''),[busy,setBusy]=useState(false);
- const lock=useRef(false);
- const rows=operationRows(data).filter(row=>row.load&&row.load.status!=='CANCELADA'&&row.load.numeroOS);
- const selected=rows.find(row=>row.load.id===loadId)?.load;
- const completion=selected?.etapasConcluidas?.[stage?.id];
+ const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ const [picked,setPicked]=useState([]),[note,setNote]=useState('');
+ const lock=useRef(false),pendingRequest=useRef(null);
+ const loads=operationRows(data).map(row=>row.load).filter(load=>load?.numeroOS&&load.status!=='CANCELADA');
+ const queues=Object.fromEntries(stages.map(({id})=>[id,loads.filter(load=>pendingOSStage(load)===id)]));
+ const rows=stage?queues[stage.id]:[];
+ const selected=rows.find(load=>load.id===loadId);
+ const checks=selected&&stage.id==='carregamento'?loadingStagePending(data,selected):[];
+ const protocolRows=stage?.id==='protocolo'?rows.map(load=>protocolLoadSummary(data,load)):[];
+ const selectedIds=protocolRows.filter(row=>picked.includes(row.cargaId)).map(row=>row.cargaId);
 
  function choose(next){
   setStage(stage===next?null:next);
   setLoadId('');
-  setFeedback('');
+  setError('');
+  setMessage('');
  }
 
- async function complete(){
-  if(lock.current||!selected||completion)return;
+ async function save(body,onSaved){
+  if(lock.current)return;
   lock.current=true;
   setBusy(true);
-  setFeedback('');
+  setError('');
+  setMessage('');
+  const signature=JSON.stringify(body);
+  if(pendingRequest.current?.signature!==signature)pendingRequest.current={signature,id:crypto.randomUUID()};
   try{
-   await onCommit({action:'OS_STAGE_COMPLETE',stage:stage.id,cargaId:selected.id,requestId:crypto.randomUUID()});
+   const result=await onCommit({...body,requestId:pendingRequest.current.id});
+   pendingRequest.current=null;
+   onSaved(result);
   }catch(error){
-   setFeedback(error.message);
+   setError(error.message);
   }finally{
    lock.current=false;
    setBusy(false);
   }
  }
 
+ function download(protocol){
+  protocolPDF(protocol).save(protocol.numero+'.pdf');
+ }
+
+ function complete(){
+  if(!selected||checks.length)return;
+  const next=stages[stages.indexOf(stage)+1];
+  save({action:'OS_STAGE_COMPLETE',stage:stage.id,cargaId:selected.id},()=>{
+   setLoadId('');
+   setMessage(selected.numeroOS+' encaminhada para '+next.name+'.');
+  });
+ }
+
+ function generateProtocol(){
+  if(!selectedIds.length)return;
+  save({action:'OS_PROTOCOL_CREATE',cargaIds:selectedIds,observacao:note.trim()},({protocolo})=>{
+   setPicked([]);
+   setNote('');
+   setMessage(protocolo.numero+' gerado para '+protocolo.cargas.map(c=>c.os).join(', ')+'.');
+   download(protocolo);
+  });
+ }
+
  return <>
   <nav className="home-order-stages" aria-label="Etapas da OS">
-   {stages.map(item=><button key={item.id} type="button" aria-expanded={stage===item} disabled={busy} onClick={()=>choose(item)}>{item.name}</button>)}
+   {stages.map(item=><button key={item.id} type="button" aria-expanded={stage===item} disabled={busy} onClick={()=>choose(item)}>
+    {item.name} <span className="home-stage-count">{queues[item.id].length}</span>
+   </button>)}
   </nav>
   {stage&&<section className="card home-stage-panel" aria-label={stage.name}>
-   {selected?<><h3>{stage.name} · {selected.numeroOS}</h3>
-    <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setFeedback('');}}>Voltar às OS</button>
+   <h3>{stage.name}{selected&&' · '+selected.numeroOS}</h3>
+   {error&&<p role="alert">{error}</p>}
+   {message&&<p role="status">{message}</p>}
+   {stage.id==='protocolo'?<>
+    {protocolRows.length>0?<div className="home-protocol-table" tabIndex={0} role="region" aria-label="OS conferidas para gerar protocolo">
+     <table><thead><tr><th scope="col">Selecionar</th><th scope="col">OS</th><th scope="col">Motorista</th><th scope="col">Cliente / destino</th><th scope="col">Data</th></tr></thead>
+      <tbody>{protocolRows.map(row=>{
+       const checked=selectedIds.includes(row.cargaId);
+       return <tr key={row.cargaId}>
+        <td><input type="checkbox" aria-label={'Selecionar '+row.os} checked={checked} disabled={!canEdit||busy||!checked&&selectedIds.length>=MAX_PROTOCOL_LOADS}
+         onChange={e=>setPicked(ids=>e.target.checked?[...ids,row.cargaId]:ids.filter(id=>id!==row.cargaId))}/></td>
+        <th scope="row">{row.os}</th><td>{row.motorista||'—'}</td><td>{row.clientes.join(' / ')||row.destino||'—'}</td><td>{protocolLoadDate(row)}</td>
+       </tr>;
+      })}</tbody>
+     </table>
+    </div>:<p>Nenhuma OS conferida aguardando protocolo.</p>}
+    {canEdit&&protocolRows.length>0&&<div className="home-protocol-form">
+     <label>Observação do protocolo<textarea rows={2} maxLength={MAX_PROTOCOL_NOTE} value={note} disabled={busy} onChange={e=>setNote(e.target.value)}/></label>
+     <small>{selectedIds.length} de até {MAX_PROTOCOL_LOADS} OS por folha A4</small>
+     <button type="button" className="home-stage-complete" disabled={busy||!selectedIds.length} onClick={generateProtocol}>{busy?'Gerando…':'Gerar protocolo'}</button>
+    </div>}
+    {(data.protocolosOS||[]).length>0&&<details>
+     <summary>Protocolos gerados</summary>
+     <ul>{[...data.protocolosOS].reverse().map(protocol=><li key={protocol.id}>
+      <button type="button" onClick={()=>download(protocol)}>{protocol.numero} · Baixar PDF
+       <small>{protocol.cargas.map(c=>c.os).join(', ')}</small>
+      </button>
+     </li>)}</ul>
+    </details>}
+   </>:selected?<>
+    <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
      focusCargaId={selected.id} operationStage={stage.id}
      initialTab={stage.id==='carregamento'?'ordem':'cargas'} onCommit={onCommit} onRefresh={onRefresh}/>}
-    {feedback&&<p role="alert">{feedback}</p>}
-    {completion?<p role="status"><strong>{stage.done}</strong> · {completion.usuario} · {new Date(completion.em).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo'})}</p>:
-     canEdit&&<button type="button" className="home-stage-complete" disabled={busy} onClick={complete}>{busy?'Gravando…':stage.action}</button>}
-   </>:<><h3>{stage.name}</h3>
-    <ul>{rows.map(row=><li key={row.id}>
-     <button type="button" onClick={()=>setLoadId(row.load.id)}>
-      <strong>{row.load.numeroOS}</strong> {row.load.fornecedor}
-      <small>{row.load.etapasConcluidas?.[stage.id]?stage.done:'Pendente'}</small>
-     </button>
+    {checks.length>0&&<p>Pendências: {checks.join(' · ')}</p>}
+    {canEdit&&<button type="button" className="home-stage-complete" disabled={busy||checks.length>0} onClick={complete}>{busy?'Gravando…':stage.action}</button>}
+   </>:<>
+    <ul>{rows.map(load=><li key={load.id}>
+     <button type="button" onClick={()=>{setError('');setMessage('');setLoadId(load.id);}}><strong>{load.numeroOS}</strong> {load.fornecedor}</button>
     </li>)}</ul>
-    {!rows.length&&<p>Nenhuma OS disponível.</p>}
+    {!rows.length&&<p>Nenhuma OS aguardando esta etapa.</p>}
    </>}
   </section>}
  </>;

@@ -26,6 +26,7 @@ import {workflowCapacityCheck,capacityMessage} from '../../../supabase/functions
 import {useRef,useState,useEffect} from 'react';
 import {supabase,getAuthContext} from './supabase';
 import {hashBlob,importSupplierDocuments,readCustomerBillingDocument,searchCustomerBillingDocuments} from './gmail';
+import {SUPPLIER_INVOICE_TYPES} from '../../../supabase/functions/orders-workflow/os-stages.mjs';
 import {DEFAULT_SUPPLIER_PURCHASE_TERM,paymentDays} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
 import {PALLETS,norm,isResaleProduct,supplierProducts,supplierTerms,supplierCost,supplierLocationPrices,supplierExpeditions,palletQuantity,salePrice} from '../../../supabase/functions/orders-workflow/domain.mjs';
 import {PURCHASE_MODES,searchKey,filterOrders,canEditPurchase,palletReleaseNeeded} from '../../../supabase/functions/orders-workflow/complements.mjs';
@@ -667,6 +668,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    !load.numeroPedidoFornecedor?'Registre o número oficial do pedido do fornecedor na OS.':
    !contact?'Cadastre o WhatsApp do motorista com DDD.':
    !plates.length?'Registre a placa do conjunto para enviar.':'';
+  const stagePurchase=operationStage==='carregamento'&&!load.numeroPedidoFornecedor&&buildPedidosFTDossier(data,load.id)?.order;
   return <section aria-label="Motorista da carga CIF">
    <h3>Motorista · {load.numeroOS||load.codigo}</h3>
    <p>{load.fornecedor} · Frete CIF · Motorista indicado pela fábrica</p>
@@ -678,11 +680,25 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     <button type="button" className="secondary" disabled={locked} onClick={()=>setQuickRegistry({kind:'motoristas',id:driver.id,mode:'link-vehicle',forForm:'ordem'})}>Alterar placa / conjunto</button>
    </div>}
    {fleetError&&<p role="alert">{fleetError}</p>}
+   {stagePurchase&&<div className="ow-actions">
+    <Input label="Número oficial do pedido" value={loading.numeroPedidoFornecedor} disabled={locked}
+     onChange={numeroPedidoFornecedor=>setLoading({...loading,numeroPedidoFornecedor})}/>
+    <button type="button" className="secondary" disabled={locked||!String(loading.numeroPedidoFornecedor||'').trim()} onClick={()=>{
+     const evidencia=prompt('Informe a referência do retorno do fornecedor:');
+     if(evidencia?.trim())action({action:'OFFICIAL_CONFIRM',id:stagePurchase.id,numeroPedidoFornecedor:loading.numeroPedidoFornecedor,evidencia});
+    }}>Registrar número oficial</button>
+   </div>}
    <div className="ow-load-actions">
     <button type="button" className="secondary" disabled={locked||waiting||!driver||!changed}
      onClick={()=>updateCifDriver(load).catch(()=>{})}>Salvar motorista na OS</button>
     <button type="button" disabled={locked} aria-expanded={cifSendOpen} onClick={()=>setCifSendOpen(v=>!v)}>Enviar ordem de carregamento</button>
    </div>
+   {operationStage==='carregamento'&&!cifSendOpen&&<div className="ow-actions">
+    <Input label="Data do carregamento" type="date" value={loading.dataCarregamento} disabled={locked}
+     onChange={dataCarregamento=>setLoading({...loading,dataCarregamento})}/>
+    <button type="button" className="secondary" disabled={locked||waiting||changed||!driver||!load.numeroPedidoFornecedor||!loading.dataCarregamento}
+     onClick={()=>updateCifDriver(load,true).catch(()=>{})}>Gravar ordem conferida</button>
+   </div>}
    {cifSendOpen&&<section className="ow-preview" aria-label="Conferir envio ao motorista">
     <h4>Conferir envio ao motorista</h4>
     <p><b>Para:</b> {driver?.nome||'Motorista a definir'}{contact&&' · '+contact}</p>
@@ -927,15 +943,47 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const purchaseMenu=<>{communicationsAction}{extraActions}</>;
  const visibleOperationLoads=tab==='cargas'?ordersForUnit(data.cargas,(focusCargaId||standalone&&dossierFocus)?'':selectedUnit).filter(c=>(focusCargaId||standalone&&dossierFocus)?c.id===(focusCargaId||dossierFocus)&&c.status!=='CANCELADA':standalone?operationStatus(c)==='Pendentes':!operationFilter||operationStatus(c)===operationFilter):[];
  const stageLoad=operationStage?(data.cargas||[]).find(c=>c.id===focusCargaId):null;
- if(stageLoad&&operationStage==='protocolo')return <section aria-label="Protocolo da OS">
-  <p>Pedido do fornecedor: <strong>{stageLoad.numeroPedidoFornecedor||'Pendente'}</strong></p>
-  <p>Protocolo de carregamento: <strong>{stageLoad.protocolo||'Ainda não registrado'}</strong></p>
- </section>;
- if(stageLoad&&['faturamento','conferencia'].includes(operationStage))return <section className="ow" aria-label={operationStage==='faturamento'?'Faturamento da OS':'Conferência da OS'}>
-  {isCreditMaster&&supabase?(operationStage==='faturamento'?billingForLoad(stageLoad):conferenceForLoad(stageLoad)):
-   <p>O envio desta etapa é restrito ao perfil MASTER.</p>}
- </section>;
+ function stageDocuments(load,{invoiceOnly=false,validate=false}={}){
+  const documents=loadDocuments(load).filter(d=>(d.storagePath||d.fileId||d.gmailSourceId)&&
+   (!invoiceOnly||SUPPLIER_INVOICE_TYPES.includes(d.categoria)));
+  return <section aria-label={invoiceOnly?'Nota fiscal do fornecedor':'Documentos da OS'}>
+   <h4>{invoiceOnly?'Nota fiscal do fornecedor':'Documentos da OS'}</h4>
+   {documents.map(doc=><div className="ow-docrow" key={doc.id}>
+    <span><strong>{doc.categoria}</strong><br/>{doc.filename} · {doc.validationStatus}</span>
+    <button type="button" className="secondary" onClick={()=>doc.storagePath||doc.gmailSourceId?openDoc(doc):openFile(doc.fileId).catch(e=>setError(e.message))}>Abrir arquivo</button>
+    {validate&&doc.cargaId===load.id&&doc.categoria!=='COMPROVANTE FRETE'&&doc.validationStatus!=='VALIDADO'&&
+     <button type="button" disabled={busy} onClick={()=>{
+      const evidencia=prompt('Informe a referência conferida no documento:');
+      if(evidencia?.trim())action({action:'DOCUMENT_VALIDATE',cargaId:load.id,documentoId:doc.id,evidencia});
+     }}>Validar documento</button>}
+   </div>)}
+   {!documents.length&&<p>Nenhum arquivo anexado nesta etapa.</p>}
+   {invoiceOnly&&isCreditMaster&&supabase&&<button type="button" className="secondary" disabled={busy||!!load.finalizadaEm} onClick={async()=>{
+    setBusy(true);setError('');setMessage('');
+    try{
+     const result=await importSupplierDocuments(supabase,load.id);
+     if(result.count)await onRefresh?.();
+     setMessage(result.count?result.count+' documento(s) vinculado(s).':'Nenhum novo documento vinculado.');
+    }catch(error){setError(error.message);}
+    finally{setBusy(false);}
+   }}>Buscar nota fiscal no Gmail</button>}
+   {invoiceOnly&&fileInput('Anexar nota fiscal do fornecedor (PDF ou XML)',{cargaId:load.id,categoria:'NF FORNECEDOR'},busy||!!load.finalizadaEm)}
+  </section>;
+ }
+ if(stageLoad&&['faturamento','conferencia'].includes(operationStage)){
+  const billing=operationStage==='faturamento';
+  const dossier=buildPedidosFTDossier(data,stageLoad.id);
+  return <section className="ow" aria-label={billing?'Faturamento da OS':'Conferência da OS'}>
+   {error&&<p role="alert" className="ow-error">{error}</p>}
+   {message&&<p role="status" className="ow-success">{message}</p>}
+   {billing&&dossier?.sales?.map(sale=><p key={sale.id}>{sale.cliente} · {sale.produto} · {sale.qtd} un. · {sale.formaPagamento||'Pagamento a definir'}</p>)}
+   {stageDocuments(stageLoad,{validate:!billing})}
+   {billing&&<LoadAttachment data={data} load={stageLoad} clients={dossier?.clients} disabled={busy||!!stageLoad.finalizadaEm} renderInput={fileInput} label="Anexar documentos do faturamento"/>}
+   {isCreditMaster&&supabase&&(billing?billingForLoad(stageLoad):conferenceForLoad(stageLoad))}
+  </section>;
+ }
  return <section className={'card ow'+(tab==='venda'?' ow-sale-editor':'')}>
+ {stageLoad&&operationStage==='carregamento'&&stageDocuments(stageLoad,{invoiceOnly:true})}
  {standalone&&tab==='dossie'&&!quickRegistry&&!busy&&homeLink&&<nav className="ow-standalone-navigation" aria-label="Forte Gestão">{homeLink}</nav>}
  {tab==='dossie'&&dossierNavigation}
  {canImportCiplan&&!focusCargaId&&!purchaseContext&&(tab==='dossie'||tab==='fornecedor')&&<details className="ow-record" open={ciplanPending.length>0||undefined}>
