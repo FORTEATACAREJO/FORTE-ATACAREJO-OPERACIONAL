@@ -212,16 +212,47 @@ function BillingActions({load,renderActions}){
   {open&&renderActions(load)}
  </details>;
 }
-function BillingAttachment({clients,disabled,onAttach}){
+function BillingAttachment({clients,disabled,onAttach,onSearch,onLink}){
  const [saleId,setSaleId]=useState(''),[category,setCategory]=useState('');
  const sales=clients.flatMap(client=>client.salesGroups.map(group=>({id:group.id,label:client.nome+' · '+group.numero})));
- const selected=sales.find(sale=>sale.id===saleId);
+ const selected=sales.find(sale=>sale.id===(saleId||(sales.length===1?sales[0].id:'')));
+ const [gmail,setGmail]=useState(null);
+ const searchLock=useRef(false);
+ async function gmailAction(candidate){
+  if(searchLock.current||!selected)return;
+  searchLock.current=true;
+  setGmail(old=>({matches:candidate?old?.matches||[]:[],incomplete:candidate&&old?.incomplete,busy:true}));
+  try{
+   if(candidate){
+    await onLink(selected.id,candidate);
+    setGmail(old=>({...old,matches:old.matches.filter(doc=>doc!==candidate),busy:false,confirmed:true}));
+   }else{
+    const {matches,incomplete}=await onSearch(selected.id);
+    setGmail({matches,incomplete,busy:false});
+   }
+  }catch(e){setGmail(old=>({...old,busy:false,error:e.message||'Não foi possível consultar o Gmail.'}));}
+  finally{searchLock.current=false;}
+ }
  return <details className="ft-subsection">
-  <summary>Anexar documento de cliente</summary>
+  <summary>Documentos do cliente</summary>
   {sales.length?<div className="ow-actions">
-   <label>Venda<select value={selected?.id||''} disabled={disabled} onChange={e=>setSaleId(e.target.value)}><option value="">Selecione a venda</option>{sales.map(sale=><option value={sale.id} key={sale.id}>{sale.label}</option>)}</select></label>
-   <label>Tipo de documento<select value={category} disabled={disabled} onChange={e=>setCategory(e.target.value)}><option value="">Selecione o tipo</option>{billingCategories.map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
-   <label className="ow-upload">Arquivo do cliente (PDF ou foto)<input type="file" accept={CLIENT_BILLING_ACCEPT} multiple disabled={disabled||!selected||!category} onChange={e=>{
+   <label>Venda<select value={selected?.id||''} disabled={disabled||gmail?.busy} onChange={e=>{setSaleId(e.target.value);setGmail(null);}}><option value="">Selecione a venda</option>{sales.map(sale=><option value={sale.id} key={sale.id}>{sale.label}</option>)}</select></label>
+   {onSearch&&onLink&&<div className="ft-subsection">
+    <button type="button" className="ft-outline" disabled={disabled||gmail?.busy||!selected} onClick={()=>gmailAction()}>Buscar no Gmail</button>
+    {gmail?.busy&&<p role="status">Consultando o Gmail fiscal…</p>}
+    {gmail?.error&&<p role="alert">{gmail.error}</p>}
+    {gmail?.incomplete&&<p role="status">A busca foi parcial. Confira o Gmail fiscal se faltar algum documento.</p>}
+    {gmail?.confirmed&&<p role="status">Documento anexado à venda para conferência.</p>}
+    {gmail&&!gmail.busy&&!gmail.error&&!gmail.confirmed&&!gmail.matches.length&&<p role="status">Nenhuma nota ou boleto correspondente foi localizado.</p>}
+    {gmail?.matches.map(doc=><div className="ft-doc" key={doc.messageId+':'+doc.partId}>
+     <p>{billingCategories.find(([category])=>category===doc.categoria)?.[1]} · {doc.filename}
+      {doc.numero&&' · NF '+doc.numero}{doc.valorCentavos!=null&&' · '+money(doc.valorCentavos/100)}
+      {doc.vencimento&&' · Vencimento '+doc.vencimento.split('-').reverse().join('/')}</p>
+     <button type="button" className="ft-outline" disabled={disabled||gmail.busy} onClick={()=>gmailAction(doc)}>Anexar à venda</button>
+    </div>)}
+   </div>}
+   <label>Tipo de documento<select value={category} disabled={disabled||gmail?.busy} onChange={e=>setCategory(e.target.value)}><option value="">Selecione o tipo</option>{billingCategories.map(([value,label])=><option value={value} key={value}>{label}</option>)}</select></label>
+   <label className="ow-upload">Arquivo do cliente (PDF ou foto)<input type="file" accept={CLIENT_BILLING_ACCEPT} multiple disabled={disabled||gmail?.busy||!selected||!category} onChange={e=>{
     const files=Array.from(e.target.files||[]);
     e.target.value='';
     onAttach(files,selected.id,category);
@@ -323,7 +354,7 @@ function LoadDestination({load,buyerName,clients,disabled,onSave,onAddCustomer})
  </div>;
 }
 
-export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onStartEmailPurchase,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onValidateDocument,onReleasePallets,onFinalize,onNotifySupplierCancellation,onRetryCancellationNotices,onPurchaseToolbar,onBillingActions,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onStartEmailPurchase,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onAttachClientBoletos,onSearchClientDocs,onLinkClientDoc,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onValidateDocument,onReleasePallets,onFinalize,onNotifySupplierCancellation,onRetryCancellationNotices,onPurchaseToolbar,onBillingActions,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
  const cargas=useMemo(()=>ordersForUnit(data.cargas,unitFilter).filter(x=>x?.id).reverse(),[data.cargas,unitFilter]);
  const [selection,setSelection]=useState(initialCargaId);
  const [actionPanel,setActionPanel]=useState(null);
@@ -523,7 +554,9 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
    </div>):!(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')&&<p className="ft-hint">Ainda não há clientes atribuídos a esta carga.</p>}
    {onBillingActions&&<BillingActions key={c.id} load={c} renderActions={onBillingActions}/>}
    {clients.length>0&&onAttachClientBoletos&&<BillingAttachment key={c.id+":BILLING-ATTACHMENT"} clients={clients} disabled={documentActionsLocked||attachmentBusy}
-    onAttach={(files,vendaId,categoria)=>attachBilling(files,{cargaId:c.id,vendaId,categoria})}/>}
+    onAttach={(files,vendaId,categoria)=>attachBilling(files,{cargaId:c.id,vendaId,categoria})}
+    onSearch={onSearchClientDocs?vendaId=>onSearchClientDocs(c.id,vendaId):undefined}
+    onLink={onLinkClientDoc?(vendaId,candidate)=>onLinkClientDoc(c.id,vendaId,candidate):undefined}/>}
    {attachmentBusy&&<p role="status">Preparando anexos…</p>}{attachmentError&&<p className="ft-alert ft-bad" role="alert">{attachmentError}</p>}{attachmentStatus&&<p className="ft-alert ft-good" role="status">{attachmentStatus}</p>}
 
   </Panel>

@@ -14,6 +14,7 @@ import {buyerAllowedForSupplier} from '../orders-workflow/votorantim-buyer.mjs';
 import {discoverSupplierInvoice,supplierInvoiceReferences,loadSupplierInvoiceSources} from './supplier-invoice-preview.mjs';
 import {applyPalletReturn,palletDecision} from '../orders-workflow/pallet-return.mjs';
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
+import {classifyCustomerPdf,customerDocumentQuery,customerDocumentScope} from './customer-documents.mjs';
 const env=(s:string)=>Deno.env.get(s)||'',url=env('SUPABASE_URL'),callback=url+'/functions/v1/gmail-central/callback',pushURL=url+'/functions/v1/gmail-central/push';
 const origins:Record<string,{project:string,app:string}>={'https://pedidos-ft.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas-app.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-fiscal.onrender.com':{project:'xmfpvvmvdkepmnvtdoio',app:'fiscal'},'https://forte-financeiro.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'financeiro'},'https://forte-frete.onrender.com':{project:'nkynfboqwfxhhxcsrawl',app:'frete'}};
 const db=createClient(url,env('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false}}),jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
@@ -324,6 +325,62 @@ Deno.serve(async req=>{
   const buyer=pairs.find((p:any)=>p.fornecedorId===preview.fornecedorId&&p.unidadeId===preview.unidadeId)?.buyer;
   const documents=preview.dossierId?ok(await db.from('gmail_hub_sources').select('id,filename,kind,metadata').eq('empresa_id',empresa).eq('allowed',true).eq('dossier_id',preview.dossierId).in('kind',['XML_NFE','DANFE','BOLETO']).limit(100)).filter((d:any)=>d.kind==='XML_NFE'?d.id===preview.sourceId:d.kind==='DANFE'?d.metadata?.key===preview.key:d.metadata?.valid===true&&String(d.metadata?.payer_cnpj)===buyer&&preview.installments?.some((i:any)=>i.due===d.metadata?.due&&i.amount_cents===d.metadata?.amount_cents)).map((d:any)=>({kind:d.kind,filename:d.filename})):[];
   return reply({...preview,documents,incomplete,orderConfirmation,confirmationWarning});
+ }
+ if(['SEARCH_CUSTOMER_DOCUMENTS','READ_CUSTOMER_DOCUMENT'].includes(body.action)){
+  if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Consulta restrita à administração de Vendas.'},403);
+  const scoped=createClient(url,env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:auth}}});
+  const permission=await scoped.rpc('fc_operacao_autorizada');if(permission.error||permission.data!==true)return reply({error:'Acesso operacional não autorizado.'},403);
+  const state=ok(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
+  const scope=customerDocumentScope(state,body.cargaId,body.vendaId);
+  const t=await token(c),profile=await api(t,'/profile');
+  if(String(profile.emailAddress).toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
+  const maxBytes=5*1024*1024;
+  const activeMessage=(full:any)=>full.internalDate&&Number(full.internalDate)>=scope.created&&
+   !full.labelIds?.some((v:string)=>['DRAFT','SPAM','TRASH'].includes(v));
+  const eligible=(part:any)=>part.partId!=null&&Number(part.body?.size)<=maxBytes&&
+   (/\.pdf$/i.test(part.filename)||part.mimeType==='application/pdf');
+  async function inspect(messageId:string,part:any){
+   const input=part.body.attachmentId?await api(t,'/messages/'+messageId+'/attachments/'+encodeURIComponent(part.body.attachmentId)):part.body;
+   if(!input?.data||input.data.length>Math.ceil(maxBytes/3)*4)return null;
+   const bytes=decodeBytes(input.data);
+   if(new TextDecoder().decode(bytes.subarray(0,5))!=='%PDF-')return null;
+   const pdf=await getDocumentProxy(bytes,{isEvalSupported:false});
+   try{
+    if(pdf.numPages>25)return null;
+    const result=classifyCustomerPdf((await extractText(pdf,{mergePages:true})).text,scope);
+    return result?{result,data:input.data}:null;
+   }finally{await pdf.loadingTask.destroy();}
+  }
+  if(body.action==='READ_CUSTOMER_DOCUMENT'){
+   const messageId=String(body.messageId||''),partId=String(body.partId??'');
+   if(!/^[a-f0-9]{10,40}$/i.test(messageId)||!/^\d*(?:\.\d+)*$/.test(partId)||partId.length>80)throw Error('Documento não localizado.');
+   const full=await api(t,'/messages/'+messageId+'?format=full');
+   const part=activeMessage(full)&&partsOf(full.payload).find((p:any)=>p.partId===partId&&eligible(p));
+   const inspected=part&&await inspect(messageId,part);
+   if(!inspected)throw Error('Não foi possível confirmar que o documento pertence ao cliente desta venda.');
+   return reply({filename:part.filename,categoria:inspected.result.categoria,contentBase64:inspected.data});
+  }
+  const page=await api(t,'/messages?'+new URLSearchParams({q:customerDocumentQuery(scope),maxResults:'12'}));
+  const selection=selectSearchMessages([page],12),matches=[],identities=new Set();
+  const deadline=Date.now()+42000;
+  let incomplete=selection.limited,inspectedCount=0;
+  for(const messageId of selection.ids){
+   if(Date.now()>deadline||inspectedCount>=20){incomplete=true;break;}
+   const full=await api(t,'/messages/'+messageId+'?format=full');
+   if(!activeMessage(full))continue;
+   for(const part of partsOf(full.payload).filter(eligible)){
+    if(Date.now()>deadline||inspectedCount>=20){incomplete=true;break;}
+    inspectedCount++;
+    try{
+     const inspected=await inspect(messageId,part);
+     if(!inspected||identities.has(inspected.result.identity))continue;
+     const {identity,...details}=inspected.result;
+     identities.add(identity);
+     matches.push({messageId,partId:part.partId,filename:part.filename,receivedAt:new Date(Number(full.internalDate)).toISOString(),...details});
+    }catch{incomplete=true;}
+   }
+  }
+  return reply({matches,incomplete});
  }
  if(body.action==='IMPORT_ORDER_DOCUMENTS'){
   if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Importação restrita à administração de Vendas.'},403);

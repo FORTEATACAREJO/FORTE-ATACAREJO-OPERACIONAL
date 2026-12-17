@@ -15,18 +15,26 @@ export async function downloadGmailAttachment(token,item){if(!item?.messageId||!
 export async function hashBlob(blob){const buf=await blob.arrayBuffer();const digest=await crypto.subtle.digest('SHA-256',buf);return Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('')}
 
 
-export async function importSupplierDocuments(client,cargaId){
- async function invoke(name,action){
-  const {data,error}=await client.functions.invoke(name,{body:{action,cargaId}});
-  if(error||data?.error){
-   let detail=data?.error;
-   try{if(!detail&&error?.context?.json)detail=(await error.context.json()).error;}catch{}
-   if(detail==='REAUTORIZACAO_GOOGLE_NECESSARIA')detail='Autorize novamente a conta Google na Central Gmail da FORTE.';
-   throw Error(detail||error?.message||'Importação indisponível.');
-  }
-  return data;
+async function invokeGmailWorkflow(client,name,body){
+ const {data,error}=await client.functions.invoke(name,{body});
+ if(error||data?.error){
+  let detail=data?.error;
+  try{if(!detail&&error?.context?.json)detail=(await error.context.json()).error;}catch{}
+  if(detail==='REAUTORIZACAO_GOOGLE_NECESSARIA')detail='Autorize novamente a conta Google na Central Gmail da FORTE.';
+  throw Error(detail||error?.message||'Importação indisponível.');
  }
- const search=await invoke('gmail-central','IMPORT_ORDER_DOCUMENTS');
- const linked=await invoke('orders-workflow','SUPPLIER_DOCS_SYNC');
+ return data;
+}
+export async function importSupplierDocuments(client,cargaId){
+ const search=await invokeGmailWorkflow(client,'gmail-central',{action:'IMPORT_ORDER_DOCUMENTS',cargaId});
+ const linked=await invokeGmailWorkflow(client,'orders-workflow',{action:'SUPPLIER_DOCS_SYNC',cargaId});
  return {count:linked?.count||0,found:search?.found||0,incomplete:!!search?.incomplete};
+}
+export function searchCustomerBillingDocuments(client,cargaId,vendaId){
+ return invokeGmailWorkflow(client,'gmail-central',{action:'SEARCH_CUSTOMER_DOCUMENTS',cargaId,vendaId});
+}
+export async function readCustomerBillingDocument(client,cargaId,vendaId,{messageId,partId}){
+ const doc=await invokeGmailWorkflow(client,'gmail-central',{action:'READ_CUSTOMER_DOCUMENT',cargaId,vendaId,messageId,partId});
+ const pdf=b64urlToBlob(doc.contentBase64,'application/pdf');
+ return {file:new File([pdf],doc.filename,{type:'application/pdf'}),categoria:doc.categoria};
 }
