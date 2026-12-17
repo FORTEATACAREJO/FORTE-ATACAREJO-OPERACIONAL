@@ -183,12 +183,12 @@ function InternalPackage({d,role,readDocument}){
 }
 
 const loadDocumentCategories=['PDF NF','XML NF','BOLETO FORNECEDOR','NF PALLETS','COMPROVANTE ENTREGA'];
-function LoadAttachment({data,load,disabled,renderInput}){
+export function LoadAttachment({data,load,disabled,renderInput,types=loadDocumentCategories,label='Anexar documentos da carga'}){
  const [category,setCategory]=useState('');
- const categories=loadDocumentCategories.filter(type=>documentStatus(data,load,type)!=='NÃO SE APLICA');
+ const categories=types.filter(type=>documentStatus(data,load,type)!=='NÃO SE APLICA');
  const selected=categories.includes(category)?category:'';
  return <details className="ft-subsection">
-  <summary>Anexar documentos da carga</summary>
+  <summary>{label}</summary>
   <div className="ow-actions">
    <label>Tipo de documento da carga<select aria-label="Tipo de documento da carga" value={selected} disabled={disabled} onInput={e=>setCategory(e.currentTarget.value)}>
     <option value="">Selecione o tipo</option>
