@@ -181,3 +181,28 @@ button.ow-operational-save:focus-visible,button.ow-operational-cancel:focus-visi
   .ow.ow-sale-editor .ow-total { font-size: 14px; line-height: 1.5; }
   .ow.ow-sale-editor .ow-actions button { font-size: 16px; }
 }
+
+.ow-sale-link {
+  margin: 12px 0;
+}
+.ow .ow-sale-link > summary {
+  min-height: 44px;
+  padding: 10px 0;
+  box-sizing: border-box;
+  font-weight: 600;
+}
+.ow-load-actions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 8px;
+  margin: 12px 0;
+}
+.ow .ow-load-actions > button {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  line-height: 1.35;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: normal;
+}

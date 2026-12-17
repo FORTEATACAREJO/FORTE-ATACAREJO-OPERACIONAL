@@ -29,6 +29,38 @@ for(const size of [{width:390,height:844},{width:1440,height:1000}]){
  await page.getByRole('button',{name:'Pedido de Venda',exact:true}).click();await page.getByLabel('Pesquisar Cliente, fantasia ou CPF/CNPJ',{exact:true}).fill('Loja Teste');assert.equal(await page.getByRole('button',{name:'Loja Teste • Cliente',exact:true}).count(),1);await page.getByRole('button',{name:'Loja Teste • Cliente',exact:true}).click();assert.equal(await page.getByRole('combobox',{name:'Cliente, fantasia ou CPF/CNPJ',exact:true}).inputValue(),'c');await page.getByRole('combobox',{name:'Vendedor',exact:true}).selectOption('v');await page.getByRole('combobox',{name:'Marca 1',exact:true}).selectOption('CSN');await page.getByRole('combobox',{name:'Produto 1',exact:true}).selectOption('p');await page.getByLabel('Quantidade 1',{exact:true}).fill('10');await page.getByRole('combobox',{name:'Forma de recebimento',exact:true}).selectOption('PIX');await page.getByLabel('Condição / prazo do cliente',{exact:true}).fill('À VISTA');await page.getByRole('button',{name:'Gravar venda',exact:true}).click();await page.getByRole('status').filter({hasText:'Gravação confirmada'}).waitFor();assert.equal(await page.evaluate(()=>window.fixtureState.vendas[0].status),'APROVADO');
  await page.getByRole('button',{name:'Ajustar quantidade',exact:true}).click();await page.getByLabel('Quantidade final',{exact:true}).fill('8');await page.getByRole('button',{name:'Salvar ajuste',exact:true}).click();await page.getByRole('status').filter({hasText:'Gravação confirmada'}).waitFor();assert.equal(await page.evaluate(()=>window.fixtureState.vendas[0].qtd),8);assert.equal(await page.evaluate(()=>window.fixtureState.vendas.length),1);assert.equal(await page.evaluate(()=>(window.fixtureState.comunicacoes||[]).filter(j=>j.audience==='CLIENTE').length),0);
  await page.getByRole('button',{name:'Ordem de Carregamento',exact:true}).click();assert.equal(await page.locator('fieldset input').first().getAttribute('aria-label'),'1. Número oficial do pedido do fornecedor');await page.getByLabel('1. Número oficial do pedido do fornecedor',{exact:true}).fill('P-123');await page.getByRole('combobox',{name:'Fornecedor do pedido',exact:true}).selectOption('f');await page.getByRole('button',{name:'Buscar pedido confirmado',exact:true}).click();await page.getByRole('alert').filter({hasText:'Não foi possível encontrar'}).waitFor();assert.equal(await page.evaluate(()=>window.fixtureState.cargas.length),1);
+ const beforeSaleLink=await page.evaluate(()=>window.snapshotData());
+ const unassigned=beforeSaleLink.vendas[0];
+ await page.evaluate(state=>window.restoreData({
+  ...state,
+  vendas:[...state.vendas,{...state.vendas[0],id:'foreign-sale',grupoPedidoId:'foreign-sale',numeroVenda:'VEN-OUTRA',cargaId:'outra-os'}]
+ }),beforeSaleLink);
+ await page.getByRole('button',{name:'Painel de Cargas',exact:true}).click();
+ const loadCard=page.locator('.ow-dossiers > .ow-record').first();
+ if(await loadCard.getAttribute('open')===null)await loadCard.locator(':scope > summary').click();
+ const shortActions=loadCard.getByRole('group',{name:'Ações da carga'});
+ await shortActions.waitFor();
+ const shortButtons=await shortActions.getByRole('button').evaluateAll(buttons=>buttons.map(button=>{
+  const {top,width}=button.getBoundingClientRect();
+  return {top,width,wordBreak:getComputedStyle(button).wordBreak};
+ }));
+ assert.equal(shortButtons.length,3);
+ if(size.width===390){
+  assert.equal(new Set(shortButtons.map(button=>button.top)).size,3);
+  assert(shortButtons.every(button=>button.width>180&&button.wordBreak==='normal'));
+ }
+ await loadCard.getByText('Vincular venda avulsa',{exact:true}).click();
+ const unassignedPicker=loadCard.getByRole('combobox',{name:'Venda sem OS',exact:true});
+ assert.deepEqual(await unassignedPicker.locator('option').allTextContents(),['Escolha uma venda',unassigned.numeroVenda+' • '+unassigned.cliente]);
+ const acceptLink=loadCard.getByRole('button',{name:'Confirmar vínculo',exact:true});
+ assert(await acceptLink.isDisabled());
+ await unassignedPicker.selectOption({label:unassigned.numeroVenda+' • '+unassigned.cliente});
+ assert.equal(await page.evaluate(id=>window.snapshotData().vendas.find(v=>v.id===id).cargaId||'',unassigned.id),'');
+ await acceptLink.click();
+ await loadCard.getByText('Itaú',{exact:true}).waitFor();
+ assert.equal(await page.evaluate(id=>window.snapshotData().vendas.find(v=>v.id===id).cargaId,unassigned.id),beforeSaleLink.cargas[0].id);
+ assert.equal(await loadCard.getByText('Vincular venda avulsa',{exact:true}).count(),0);
+ await page.evaluate(state=>window.restoreData(state),beforeSaleLink);
  const purchasesUrl=page.url();
  await page.getByRole('button',{name:'Agente Master e dossiês',exact:true}).click();
  assert.equal(page.url(),purchasesUrl);
