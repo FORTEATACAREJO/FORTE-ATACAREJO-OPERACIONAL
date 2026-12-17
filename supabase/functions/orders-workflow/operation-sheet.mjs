@@ -6,6 +6,8 @@ const fail=m=>{throw Error(m)};
 const required=(v,label)=>String(v??'').trim()||fail('Informe '+label+'.');
 const positive=(v,label)=>Number.isFinite(Number(v))&&Number(v)>0?Number(v):fail('Confira '+label+'.');
 const admin=p=>['MASTER','ADMINISTRADOR'].includes(p.perfil);
+export const SALE_PAYMENT_METHODS=['PIX','DINHEIRO','TRANSFERÊNCIA','CARTÃO','BOLETO','A PRAZO'];
+const usesCredit=v=>['BOLETO','A PRAZO'].includes(norm(v.formaPagamento));
 export const terminalSale=v=>!!(v.excluidaEm||/^(CANCELAD[AO]|REPROVAD[AO]|ENTREGUE|CONCLUID[AO]|FINALIZAD[AO])$/.test(norm(v.status)));
 export const allocatedInvoice=n=>!!(n.incorporadaEm||n.destinadaEm||n.destinacao&&n.destinacao!=='AGUARDANDO DESTINAÇÃO'||/INCORPORADA|FINALIZADA|DISTRIBUIÇÃO DIRETA/.test(n.status||''));
 export function selectedSales(s,ids){
@@ -96,6 +98,43 @@ export function sheetAction(s,b,p,{id,at}){
   const motivo=required(b.motivo,'motivo da exclusão');for(const v of rows)Object.assign(v,{status:'CANCELADA',excluidaEm:at,excluidaPor:p.user_id,motivoExclusao:motivo});
   for(const j of list(s,'comunicacoes').filter(j=>j.vendaIds?.some(id=>rows.some(v=>v.id===id))&&['QUEUED','BLOCKED','FAILED'].includes(j.state)))Object.assign(j,{state:'CANCELLED',reason:'VENDA EXCLUÍDA PELO ADMINISTRADOR'});
   return {id:b.vendaId,warning:'Venda retirada da operação. Histórico e anexos preservados.'};
+ }
+ if(b.action==='SALE_PAYMENT_EDIT'){
+  if(!admin(p))fail('Somente a administração pode editar o recebimento da venda.');
+  const load=list(s,'cargas').find(c=>c.id===b.cargaId&&!c.finalizadaEm&&c.status!=='CANCELADA');
+  const rows=list(s,'vendas').filter(v=>(v.grupoPedidoId||v.id)===b.vendaId);
+  const first=rows[0];
+  if(!load||!first?.clienteId||rows.some(v=>terminalSale(v)||v.clienteId!==first.clienteId||
+   (v.cargaId?v.cargaId!==load.id:!(load.vendaIds||[]).includes(v.id))))fail('Selecione uma venda ativa desta OS.');
+  const ids=new Set([b.vendaId,...rows.map(v=>v.id)]);
+  const related=x=>ids.has(x.vendaId)||(x.vendaIds||[]).some(v=>ids.has(v));
+  if(rows.some(v=>v.nf||v.numeroNF||v.numeroNotaFiscal||v.notaFiscalId||v.chaveNfe||v.nfeId||v.entregueEm||/FATURAD|LIQUIDAD|PAGO|RECEBID/.test(norm(v.status)))||
+   ['boletosClientes','contasReceber','notasFiscais','comprovantesClientes'].some(key=>list(s,key).some(related))||
+   list(s,'documentos').some(d=>related(d)&&['NF VENDA PDF','BOLETO CLIENTE','COMPROVANTE PAGAMENTO CLIENTE','RECIBO A RECEBER'].includes(d.categoria)))
+   fail('Esta venda já tem documento fiscal ou cobrança. Confira com o faturamento antes de alterar o pagamento.');
+  const customerJobs=list(s,'comunicacoes').filter(j=>j.audience==='CLIENTE'&&related(j)&&['PEDIDO','AJUSTE'].includes(j.kind));
+  if(customerJobs.some(j=>['SENDING','UNCERTAIN'].includes(j.state)))fail('Aguarde a confirmação do envio desta venda antes de editar.');
+  const forma=b.formaPagamento,prazo=required(b.condicaoPagamento,'condição de pagamento');
+  if(!SALE_PAYMENT_METHODS.includes(forma)||prazo.length>80)fail('Confira a forma e a condição de pagamento.');
+  if(rows.some(v=>String(v.formaPagamento||'')!==b.anterior?.formaPagamento||String(v.condicaoPagamento||'')!==b.anterior?.condicaoPagamento))fail('O pagamento mudou. Atualize a OS antes de editar.');
+  const receivables=list(s,'contasReceber').filter(t=>t.clienteId===first.clienteId&&!/LIQUIDADO|PAGO|RECEBIDO/.test(norm(t.status)));
+  if(usesCredit({formaPagamento:forma})&&!rows.every(usesCredit)){
+   const customer=list(s,'clientes').find(c=>c.id===first.clienteId)||fail('Cliente não localizado.');
+   const sum=(items,amount)=>items.reduce((total,item)=>total+Math.round(Number(amount(item))*100),0);
+   const previous=list(s,'vendas').filter(v=>v.clienteId===customer.id&&!ids.has(v.id)&&!terminalSale(v)&&usesCredit(v)&&
+    !receivables.some(t=>t.vendaId===v.id||v.grupoPedidoId&&t.vendaId===v.grupoPedidoId));
+   const total=sum(receivables,t=>t.saldoAberto??t.valor??0)+sum([...previous,...rows],v=>v.totalGeral??v.totalVenda??Number(v.qtd)*Number(v.precoUnitario));
+   if(!Number.isSafeInteger(total)||total>Math.round(Number(customer.limiteCredito||0)*100))fail('Pedido excede o crédito disponível do cliente.');
+  }
+  for(const v of rows){
+   const antes={formaPagamento:v.formaPagamento,condicaoPagamento:v.condicaoPagamento};
+   v.formaPagamento=forma;
+   v.condicaoPagamento=prazo;
+   v.edicoes=[...(v.edicoes||[]),{id,at,actor:p.user_id,motivo:'Alteração de pagamento na OS',antes}];
+  }
+  for(const j of customerJobs.filter(j=>['QUEUED','BLOCKED','FAILED'].includes(j.state)))
+   Object.assign(j,{state:'CANCELLED',reason:'Pagamento atualizado na OS'});
+  return {id:b.vendaId,cargaId:load.id,warning:'Pagamento da venda atualizado.'};
  }
  if(b.action==='SALE_EDIT'){
   const rows=selectedSales(s,[b.vendaId]);editable(s,rows);const motivo=required(b.motivo,'motivo da edição');

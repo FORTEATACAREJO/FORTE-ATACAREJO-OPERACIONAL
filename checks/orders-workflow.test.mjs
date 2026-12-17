@@ -432,3 +432,32 @@ test('revisões sucessivas preservam a OS e somente MASTER pode anulá-la',()=>{
  const next=execute(state,supplier);
  assert.notEqual(next.result.numero,order.numero);
 });
+
+test('changing payment in an open OS changes only the selected sale group',()=>{
+ let s=confirmed();
+ const cargaId=s.cargas[0].id;
+ const item={...sale.itens[0],qtd:10};
+ s=execute(s,{...sale,itens:[item,item]}).state;
+ const vendaId=s.vendas[0].grupoPedidoId;
+ s=execute(s,{action:'SALE_LINK',cargaId,vendaId}).state;
+ s=execute(s,{...sale,itens:[item]}).state;
+ s=execute(s,{action:'SALE_LINK',cargaId,vendaId:s.vendas.at(-1).grupoPedidoId}).state;
+ s.documentos=[{id:'supplier-note',cargaId,categoria:'PDF NF'}];
+ const before=structuredClone(s.vendas);
+ const anterior={formaPagamento:before[0].formaPagamento,condicaoPagamento:before[0].condicaoPagamento};
+ const action={action:'SALE_PAYMENT_EDIT',cargaId,vendaId,anterior,formaPagamento:'BOLETO',condicaoPagamento:'14 DIAS'};
+ const changed=execute(s,action).state;
+ assert.deepEqual(changed.cargas,s.cargas);
+ assert.deepEqual(changed.vendas.slice(0,2).map(v=>[v.formaPagamento,v.condicaoPagamento]),[['BOLETO','14 DIAS'],['BOLETO','14 DIAS']]);
+ assert.deepEqual(changed.vendas.at(-1),before.at(-1));
+ for(const [index,v] of changed.vendas.slice(0,2).entries()){
+  assert.equal(v.cargaId,cargaId);
+  assert.equal(v.totalGeral,before[index].totalGeral);
+  assert.deepEqual(v.edicoes.at(-1).antes,anterior);
+ }
+ assert.throws(()=>execute(s,{...action,cargaId:'outra-os'}),/venda ativa desta OS/);
+ assert.throws(()=>execute(changed,action),/pagamento mudou/);
+ assert.throws(()=>execute(s,action,{...p,perfil:'VENDEDOR_INTERNO'}),/administração/);
+ assert.throws(()=>execute({...s,boletosClientes:[{vendaId}]},action),/documento fiscal ou cobrança/);
+ assert.throws(()=>execute({...s,clientes:[{...s.clientes[0],limiteCredito:1}]},action),/crédito/);
+});
