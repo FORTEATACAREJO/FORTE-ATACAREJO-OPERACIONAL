@@ -4,6 +4,8 @@ import {terminalSale} from '../../../supabase/functions/orders-workflow/operatio
 import {canEditPurchase} from '../../../supabase/functions/orders-workflow/complements.mjs';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import OrdersWorkspace from './OrdersWorkspace.jsx';
+import {LoadFinancialSummary} from './PedidosFT.jsx';
+import {buildPedidosFTDossier} from './pedidos-ft-model.mjs';
 import {operationRows,allocatedInvoice} from './operation-sheet-model.mjs';
 import {supplierFreightMode} from '../../../supabase/functions/orders-workflow/supplier-freight-mode.mjs';
 import {supabase,getAuthContext} from './supabase';
@@ -19,7 +21,7 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
  const closeEditor=()=>{const event=new Event('forte:before-layer-close',{cancelable:true});window.dispatchEvent(event);if(!event.defaultPrevented)setEditor(null);};
  const lock=useRef(false),pending=useRef(new Map());
  const rows=useMemo(()=>operationRows(data).filter(row=>!loadsOnly||row.load),[data,loadsOnly]);const shown=rows.filter(r=>(view==='history'?r.history:!r.history)&&norm([label(r),r.load?.motorista,r.load?.numeroNotaFiscal,r.load?.numeroPedidoFornecedor,r.external?.cliente,...r.sales.flatMap(v=>[v.cliente,v.produto,v.numeroVenda])].join(' ')).includes(norm(query)));
- const picked=rows.filter(r=>!r.history&&selected.includes(r.id)),saleIds=picked.flatMap(r=>r.sales.map(v=>v.id));
+ const picked=rows.filter(r=>!r.load&&!r.history&&selected.includes(r.id)),saleIds=picked.flatMap(r=>r.sales.map(v=>v.id));
  const [deletion,setDeletion]=useState(null);
  const [gmailSearch,setGmailSearch]=useState(null);
  const deleteDialog=useRef(null);
@@ -99,6 +101,17 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
    setError('');setMessage('');setEditor({kind:'osPayment',cargaId:row.load.id});
   }}>Editar OS</button>;
  }
+ function supplierAction(row){
+  return !loadsOnly&&row.load&&!row.history&&<button type="button" disabled={busy||!canEdit}
+   onClick={()=>workspace('cargas',row,{supplierPanel:true})}>Fornecedor</button>;
+ }
+ function financialAction(row){
+  if(!loadsOnly&&row.load)return <button type="button" className="sheet-green" disabled={busy}
+   onClick={()=>{setEditor({kind:'osFinance',cargaId:row.load.id,rowId:row.id});}}>Financeiro</button>;
+  if(!row.sales.length||!onBilling)return null;
+  return <button type="button" className="sheet-green" disabled={!canEdit} onClick={()=>onBilling(row.sales[0])}>Boleto / Itaú</button>;
+ }
+ const financialDossier=editor?.kind==='osFinance'?buildPedidosFTDossier(data,editor.cargaId):null;
  function openOperation(row){
   if(row.load&&!row.history)workspace('dossie',row);
   else setEditor({kind:'details',rowId:row.id});
@@ -109,10 +122,10 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
    row.load&&e.request?.includes(row.load.id)||row.external&&e.request?.includes(row.external.id)
   ).map(e=><p key={e.requestId}>{e.at} • {e.action}</p>)}</details>;
  }
- function workspace(tab,row,{editPurchase=false}={}){
+ function workspace(tab,row,{editPurchase=false,supplierPanel=false}={}){
   const cargaId=row?.load?.id;
   if((tab==='dossie'||tab==='cargas')&&cargaId&&onOpenOS?.(cargaId))return;
-  setEditor({kind:'workflow',tab:tab==='dossie'?'cargas':tab,cargaId:row?.load?.id||'',editPurchase,saleIds:row?row.sales.map(v=>v.id):saleIds});}
+  setEditor({kind:'workflow',tab:tab==='dossie'?'cargas':tab,cargaId:row?.load?.id||'',editPurchase,supplierPanel,saleIds:row?row.sales.map(v=>v.id):saleIds});}
  async function upload(file,row){if(!file)return;try{if(file.size>10*1024*1024)throw Error('Anexe arquivo de até 10 MB.');if(!/\.(pdf|xml|jpg|jpeg|png|webp)$/i.test(file.name))throw Error('Use PDF, XML ou imagem.');const company=getAuthContext()?.profile?.empresa_id;if(!company)throw Error('Entre no sistema.');const hash=await hashBlob(file),path=company+'/'+crypto.randomUUID()+'/'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_');const {error}=await supabase.storage.from('forte-vendas-dossies').upload(path,file);if(error)throw error;await run({action:'DOCUMENT_ADD',cargaId:row.load?.id,vendaId:row.sales[0]?.grupoPedidoId||row.sales[0]?.id,categoria:'ANEXO DA VENDA',path,hash,filename:file.name});}catch(e){setError(e.message);}}
  async function openDocument(d){try{if(d.storagePath){const {data:out,error}=await supabase.storage.from(d.storageBucket||'forte-vendas-dossies').createSignedUrl(d.storagePath,120);if(error)throw error;window.open(out.signedUrl,'_blank','noopener,noreferrer');}else await openFile(d.fileId||d.id);}catch(e){setError(e.message);}}
  const files=row=>(data.documentos||[]).filter(d=>row.load&&d.cargaId===row.load.id||row.sales.some(v=>d.vendaId===v.id||v.grupoPedidoId&&d.vendaId===v.grupoPedidoId));
@@ -141,13 +154,13 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
  {error&&!deletion&&<p role="alert" className="sheet-error">{error}</p>}
  {message&&<p role="status">{message}</p>}
  {!loadsOnly&&saleIds.length>0&&<div className="sheet-toolbar sheet-selection">
-  <b>{picked.length} {picked.length===1?'operação selecionada':'operações selecionadas'}</b>
-  <button type="button" disabled={!canEdit||picked.some(r=>r.load)} onClick={()=>workspace('fornecedor')}>Gerar pedido ao fornecedor</button>
+  <b>{picked.length} {picked.length===1?'venda avulsa selecionada':'vendas avulsas selecionadas'}</b>
+  <button type="button" disabled={!canEdit} onClick={()=>workspace('fornecedor')}>Gerar pedido ao fornecedor</button>
   <button type="button" disabled={!canEdit} onClick={()=>setEditor({kind:'invoices',saleIds})}>Agrupar com uma nota fiscal</button>
   <button type="button" disabled={!canEdit} onClick={()=>setEditor({kind:'link',saleIds})}>Vincular à carga existente</button>
  </div>}
  <div className="sheet-mobile-cards" aria-label="Operações no celular">{shown.map(row=>{const c=row.load,ext=row.external;const customers=[...new Set(row.sales.map(v=>v.cliente).filter(Boolean))];const items=row.sales.length?row.sales:c?.itens||ext?.itens||[];const purchase=admin&&loadsOnly&&c&&!row.sales.length?(data.comprasFornecedor||[]).find(o=>o.id===c.compraFornecedorId||o.cargaId===c.id):null;return <article className="sheet-mobile-card" key={row.id}>
- <div className="sheet-mobile-heading"><strong>{label(row)}</strong><input type="checkbox" aria-label={'Selecionar operação '+label(row)} disabled={row.history||!row.sales.length||!canEdit} checked={selected.includes(row.id)} onChange={()=>setSelected(old=>old.includes(row.id)?old.filter(x=>x!==row.id):[...old,row.id])}/></div>
+ <div className="sheet-mobile-heading"><strong>{label(row)}</strong>{!c&&!loadsOnly&&<input type="checkbox" aria-label={'Selecionar operação '+label(row)} disabled={row.history||!row.sales.length||!canEdit} checked={selected.includes(row.id)} onChange={()=>setSelected(old=>old.includes(row.id)?old.filter(x=>x!==row.id):[...old,row.id])}/>}</div>
  <strong>{customers.join(' / ')||ext?.cliente||c?.fornecedor||'Carga'}</strong>
  {items.map((v,i)=><div className="sheet-mobile-item" key={v.id||i}><span>{v.produto}</span><b>{v.qtd??v.quantidade??'—'}</b></div>)}
  <strong className="sheet-mobile-total">{purchase?'Custo da compra '+money(purchase.custoTotal):money(row.sales.reduce((a,v)=>a+Number(v.totalGeral||v.totalVenda||Number(v.qtd)*Number(v.precoUnitario)),0)||ext?.total)}</strong>
@@ -155,17 +168,17 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
  <div className="sheet-mobile-actions">{c&&!loadsOnly?<button type="button" onClick={()=>openOperation(row)}>Abrir OS</button>:<>
   <button type="button" onClick={()=>setEditor({kind:'details',rowId:row.id})}>Abrir ficha</button>
   {!row.history&&c&&<button type="button" onClick={()=>workspace('dossie',row)}>Abrir OS</button>}
- </>}{!row.history&&!c&&row.sales.length>0&&<button type="button" disabled={!canEdit} onClick={()=>workspace('fornecedor',row)}>Gerar pedido</button>}{c&&!row.history&&<button type="button" disabled={!canEdit} onClick={()=>workspace('ordem',row)}>Motorista</button>}{row.sales.length>0&&<button type="button" className="sheet-green" disabled={!canEdit} onClick={()=>onBilling(row.sales[0])}>Financeiro</button>}{editOSAction(row)}{gmailButton(row)}{deleteButton(row)}</div>{gmailStatus(row)}
+ </>}{!row.history&&!c&&row.sales.length>0&&<button type="button" disabled={!canEdit} onClick={()=>workspace('fornecedor',row)}>Gerar pedido</button>}{c&&!row.history&&<button type="button" disabled={!canEdit} onClick={()=>workspace('ordem',row)}>Motorista</button>}{financialAction(row)}{supplierAction(row)}{editOSAction(row)}{gmailButton(row)}{deleteButton(row)}</div>{gmailStatus(row)}
  </article>})}{!shown.length&&<p>Nenhuma operação neste filtro.</p>}</div>
- <div className="sheet-scroll sheet-desktop-table" tabIndex="0" role="region" aria-label="Planilha de operações"><table><thead><tr>{['Selecionar','Venda / carga','Cliente / produtos','Quantidade','NF / pedido','Motorista / frete','Situação','Ações na venda'].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>{shown.map(row=>{const c=row.load,ext=row.external;return <tr key={row.id}><td><input type="checkbox" aria-label={'Selecionar '+label(row)} disabled={row.history||!row.sales.length||!canEdit} checked={selected.includes(row.id)} onChange={()=>setSelected(old=>old.includes(row.id)?old.filter(x=>x!==row.id):[...old,row.id])}/></td><td><b>{label(row)}</b>{c&&row.sales.map(v=><small key={v.id}>{v.numeroVenda}</small>)}</td><td>{row.sales.length?row.sales.map(v=><div key={v.id}><b>{v.cliente}</b><small>{v.produto}</small></div>):ext?<><b>{ext.cliente}</b><small>{ext.itens?.map(i=>i.produto).join(' / ')||ext.produto||'Proposta externa'}</small></>:c?.itens?.map(i=>i.produto).join(' / ')}<small>{money(row.sales.reduce((a,v)=>a+Number(v.totalGeral||v.totalVenda||Number(v.qtd)*Number(v.precoUnitario)),0)||ext?.total)}</small></td><td>{row.sales.reduce((a,v)=>a+Number(v.qtd),0)||ext?.qtd||ext?.itens?.reduce((a,i)=>a+Number(i.qtd),0)||c?.qtd||'—'}</td><td>{c?.numeroNotaFiscal||'NF a vincular'}<small>{c?.numeroPedidoFornecedor||'Pedido a gerar'}</small></td><td>{c?.motorista||'A definir'}<small>{c?.modalidadeFrete==='CIF'?'CIF • sem frete separado':c?.modalidadeFrete==='FOB'?'FOB • '+(c.freteValor===undefined?'valor a informar':money(c.freteValor)):'Modalidade a definir'}</small></td><td>{c?.fase||ext?.status||row.sales[0]?.status}<small>{row.history?'Arquivada no histórico':'Em operação'}</small></td><td><div className="sheet-actions">{c&&!loadsOnly?<button type="button" onClick={()=>openOperation(row)}>Abrir OS</button>:<>
+ <div className="sheet-scroll sheet-desktop-table" tabIndex="0" role="region" aria-label="Planilha de operações"><table><thead><tr>{['Selecionar','Venda / carga','Cliente / produtos','Quantidade','NF / pedido','Motorista / frete','Situação','Ações na venda'].map(t=><th key={t}>{t}</th>)}</tr></thead><tbody>{shown.map(row=>{const c=row.load,ext=row.external;return <tr key={row.id}><td>{!c&&!loadsOnly&&<input type="checkbox" aria-label={'Selecionar '+label(row)} disabled={row.history||!row.sales.length||!canEdit} checked={selected.includes(row.id)} onChange={()=>setSelected(old=>old.includes(row.id)?old.filter(x=>x!==row.id):[...old,row.id])}/>}</td><td><b>{label(row)}</b>{c&&row.sales.map(v=><small key={v.id}>{v.numeroVenda}</small>)}</td><td>{row.sales.length?row.sales.map(v=><div key={v.id}><b>{v.cliente}</b><small>{v.produto}</small></div>):ext?<><b>{ext.cliente}</b><small>{ext.itens?.map(i=>i.produto).join(' / ')||ext.produto||'Proposta externa'}</small></>:c?.itens?.map(i=>i.produto).join(' / ')}<small>{money(row.sales.reduce((a,v)=>a+Number(v.totalGeral||v.totalVenda||Number(v.qtd)*Number(v.precoUnitario)),0)||ext?.total)}</small></td><td>{row.sales.reduce((a,v)=>a+Number(v.qtd),0)||ext?.qtd||ext?.itens?.reduce((a,i)=>a+Number(i.qtd),0)||c?.qtd||'—'}</td><td>{c?.numeroNotaFiscal||'NF a vincular'}<small>{c?.numeroPedidoFornecedor||'Pedido a gerar'}</small></td><td>{c?.motorista||'A definir'}<small>{c?.modalidadeFrete==='CIF'?'CIF • sem frete separado':c?.modalidadeFrete==='FOB'?'FOB • '+(c.freteValor===undefined?'valor a informar':money(c.freteValor)):'Modalidade a definir'}</small></td><td>{c?.fase||ext?.status||row.sales[0]?.status}<small>{row.history?'Arquivada no histórico':'Em operação'}</small></td><td><div className="sheet-actions">{c&&!loadsOnly?<button type="button" onClick={()=>openOperation(row)}>Abrir OS</button>:<>
   <button type="button" onClick={()=>setEditor({kind:'details',rowId:row.id})}>Administrar</button>
   {!row.history&&row.sales.length>0&&<button type="button" disabled={!canEdit} onClick={()=>workspace(c?'cargas':'fornecedor',row)}>{c?'Dossiê da carga':'Pedido ao fornecedor'}</button>}
- </>}{c&&!row.history&&<button type="button" disabled={!canEdit} onClick={()=>workspace('ordem',row)}>Motorista / condições</button>}{row.sales.length>0&&<button type="button" disabled={!canEdit} onClick={()=>onBilling(row.sales[0])}>Boleto / Itaú</button>}{editOSAction(row)}{gmailButton(row)}{deleteButton(row)}</div>{gmailStatus(row)}</td></tr>;})}</tbody></table>{!shown.length&&<p>Nenhuma operação neste filtro.</p>}</div>
+ </>}{c&&!row.history&&<button type="button" disabled={!canEdit} onClick={()=>workspace('ordem',row)}>Motorista / condições</button>}{financialAction(row)}{supplierAction(row)}{editOSAction(row)}{gmailButton(row)}{deleteButton(row)}</div>{gmailStatus(row)}</td></tr>;})}</tbody></table>{!shown.length&&<p>Nenhuma operação neste filtro.</p>}</div>
  {editor&&<section className="sheet-editor" aria-label="Operação selecionada"><div className="sheet-toolbar"><h3>{editor.kind==='invoices'?'Notas recebidas • destinação':editor.kind==='workflow'?'Operação da venda':'Administrar venda / carga'}</h3><button type="button" className="secondary" onClick={closeEditor}>Fechar detalhes</button></div>
  {currentOS&&<><div className="sheet-mobile-actions" role="group" aria-label="Ações da OS">
   <button type="button" disabled={busy} onClick={()=>openOperation(currentOS)}>Abrir OS</button>
   <button type="button" disabled={busy||!canEdit} onClick={()=>workspace('ordem',currentOS)}>Motorista</button>
-  {editor.kind!=='osPayment'&&editOSAction(currentOS)}{gmailButton(currentOS)}{deleteButton(currentOS)}
+  {editor.kind!=='osPayment'&&editOSAction(currentOS)}{financialAction(currentOS)}{supplierAction(currentOS)}{gmailButton(currentOS)}{deleteButton(currentOS)}
  </div>{gmailStatus(currentOS)}</>}
  {editor.kind==='osPayment'&&currentOS&&<section aria-label="Editar pagamento da venda">
   <h3>Editar OS · {label(currentOS)}</h3>
@@ -173,7 +186,10 @@ export default function OperationSheet({data,currentUser,canEdit=false,onCommit,
   {error&&!deletion&&<p role="alert" className="sheet-error">{error}</p>}
   {currentOS.sales.some(v=>!terminalSale(v))&&<SalePaymentEditor key={currentOS.id} row={currentOS} run={run} busy={busy} onSaved={()=>openOperation(currentOS)}/>}
  </section>}
- {editor.kind==='workflow'&&<OrdersWorkspace key={[editor.tab,editor.cargaId,editor.editPurchase,editor.saleIds.join(',')].join(':')} embedded data={data} currentUser={currentUser} onCommit={async b=>{const out=await onCommit(b);if(b.action==='SUPPLIER_CREATE'&&out.cargaId)setEditor({...editor,tab:'cargas',cargaId:out.cargaId});if(b.action==='SUPPLIER_EDIT'&&editor.editPurchase)setEditor({...editor,tab:'cargas',editPurchase:false});return out;}} initialTab={editor.tab} focusCargaId={editor.cargaId} initialPurchaseEdit={editor.editPurchase} saleIds={editor.saleIds} onNavigate={id=>{if(id==='conferencia')setEditor({kind:'invoices',saleIds:editor.saleIds});else workspace(id==='clientes'?'venda':'cargas');}} onBilling={onBilling} onRefresh={onRefresh} allowSaleAttachment={canEdit} renderLoadAudit={!loadsOnly&&editor.cargaId?load=>{
+ {financialDossier&&<section aria-label="Financeiro da OS">
+  <LoadFinancialSummary finance={financialDossier.finance} reconciled={financialDossier.reconciliation.status==='CONCILIADA'}/>
+ </section>}
+ {editor.kind==='workflow'&&<OrdersWorkspace key={[editor.tab,editor.cargaId,editor.editPurchase,editor.supplierPanel,editor.saleIds.join(',')].join(':')} embedded data={data} currentUser={currentUser} onCommit={async b=>{const out=await onCommit(b);if(b.action==='SUPPLIER_CREATE'&&out.cargaId)setEditor({...editor,tab:'cargas',cargaId:out.cargaId});if(b.action==='SUPPLIER_EDIT'&&editor.editPurchase)setEditor({...editor,tab:'cargas',editPurchase:false});return out;}} initialTab={editor.tab} focusCargaId={editor.cargaId} initialPurchaseEdit={editor.editPurchase} showScopedSupplier={editor.supplierPanel} saleIds={editor.saleIds} onNavigate={id=>{if(id==='conferencia')setEditor({kind:'invoices',saleIds:editor.saleIds});else workspace(id==='clientes'?'venda':'cargas');}} onBilling={onBilling} onRefresh={onRefresh} allowSaleAttachment={canEdit} renderLoadAudit={!loadsOnly&&editor.cargaId?load=>{
   const row=rows.find(item=>item.load?.id===load.id);
   return row?audit(row):null;
  }:undefined}/>}
