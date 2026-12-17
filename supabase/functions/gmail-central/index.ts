@@ -15,7 +15,8 @@ import {discoverSupplierInvoice,supplierInvoiceReferences,loadSupplierInvoiceSou
 import {applyPalletReturn,palletDecision} from '../orders-workflow/pallet-return.mjs';
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
 import {classifyCustomerPdf,customerDocumentQueries,customerDocumentScope} from './customer-documents.mjs';
-import {readSupplierIntakeMail,supplierContacts,supplierIntakeQueries,supplierRecordedReturns,supplierWhatsappIntake} from './supplier-intake.mjs';
+import {intakePlate,matchIntakeDriver,readBuyerTransport,readSupplierIntakeMail,resolveSupplierIntake,supplierContacts,supplierIntakeQueries,supplierRecordedReturns,supplierWhatsappIntake} from './supplier-intake.mjs';
+import {officialNumberConflict} from '../orders-workflow/official-number.mjs';
 const env=(s:string)=>Deno.env.get(s)||'',url=env('SUPABASE_URL'),callback=url+'/functions/v1/gmail-central/callback',pushURL=url+'/functions/v1/gmail-central/push';
 const origins:Record<string,{project:string,app:string}>={'https://pedidos-ft.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas-app.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-fiscal.onrender.com':{project:'xmfpvvmvdkepmnvtdoio',app:'fiscal'},'https://forte-financeiro.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'financeiro'},'https://forte-frete.onrender.com':{project:'nkynfboqwfxhhxcsrawl',app:'frete'}};
 const db=createClient(url,env('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false}}),jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
@@ -76,18 +77,51 @@ async function stageCiplanOrders(empresa:string,confirmations:any[]){
  throw Error('Os dados do Gestão mudaram durante a importação. Tente novamente.');
 }
 async function stageSupplierIntake(empresa:string,entries:any[]){
+ const plates=[...new Set(entries.map(entry=>entry.placa).filter(Boolean))];
+ const fleet:any[]=[];
+ if(plates.length){
+  const vehicles=ok(await db.from('fc_veiculos').select('id,placa').eq('empresa_id',empresa).eq('ativo',true).in('placa',plates));
+  if(vehicles.length){
+   const links=ok(await db.from('fc_frota_vinculos').select('motorista_operacional_id,veiculo_id').eq('empresa_id',empresa).is('fim_em',null).in('veiculo_id',vehicles.map((vehicle:any)=>vehicle.id)));
+   for(const link of links)fleet.push({veiculoId:link.veiculo_id,motoristaId:String(link.motorista_operacional_id),placa:intakePlate(vehicles.find((vehicle:any)=>vehicle.id===link.veiculo_id)?.placa)});
+  }
+ }
  for(let attempt=0;attempt<3;attempt++){
   const row=ok(await db.from('fc_app_state').select('estado,versao').eq('empresa_id',empresa).single());
-  const known=new Map((row.estado.supplierIntake||[]).map((entry:any)=>[entry.id,entry]));
-  const previous=known.size;
-  for(const entry of entries)if(!known.has(entry.id))known.set(entry.id,entry);
-  if(previous===known.size)return 0;
-  row.estado.supplierIntake=Array.from(known.values()).sort((a:any,b:any)=>b.recebidoEm.localeCompare(a.recebidoEm)).slice(0,1000);
+  const known:any[]=row.estado.supplierIntake||[];
+  let changed=0;
+  for(const entry of entries){
+   const previous=known.find(item=>item.id===entry.id||entry.numero&&item.numero===entry.numero&&item.fornecedorId===entry.fornecedorId);
+   const updated={...entry,...previous};
+   if(entry.placa){
+    for(const field of ['placa','motoristaInformado','telefoneInformado','mensagemMotoristaId'])updated[field]=entry[field];
+    for(const field of ['motoristaRecebidoId','motoristaRecebidoNome','veiculoRecebidoId'])delete updated[field];
+    Object.assign(updated,matchIntakeDriver(updated,fleet,row.estado.motoristas||[]));
+   }
+   if(!updated.os&&updated.numero&&['Gmail','WhatsApp'].includes(updated.channel)&&!updated.cargaId&&
+    !resolveSupplierIntake(row.estado,updated)&&!officialNumberConflict(row.estado,updated.numero)){
+    updated.os=nextOS(row.estado);
+   }
+   if(JSON.stringify(updated)===JSON.stringify(previous))continue;
+   if(previous)known[known.indexOf(previous)]=updated;
+   else known.push(updated);
+   changed++;
+  }
+  if(!changed)return 0;
+  row.estado.supplierIntake=known.sort((a,b)=>String(b.recebidoEm).localeCompare(String(a.recebidoEm)));
   const saved=ok(await db.from('fc_app_state').update({estado:row.estado,versao:row.versao+1})
    .eq('empresa_id',empresa).eq('versao',row.versao).select('versao'));
-  if(saved.length===1)return known.size-previous;
+  if(saved.length===1)return changed;
  }
  throw Error('Os dados do Gestão mudaram durante a consulta. Tente novamente.');
+}
+async function supplierIntakeFromThread(t:string,full:any,contacts:any[]){
+ const entries=readSupplierIntakeMail(full,contacts);
+ if(!full.threadId||!entries.some(row=>row.numero))return entries;
+ try{
+  const thread=await api(t,'/threads/'+encodeURIComponent(full.threadId)+'?format=full');
+  return readBuyerTransport(entries,thread.messages||[],CENTRAL_EMAIL);
+ }catch{return entries;}
 }
 async function worker(target?:{empresa:string,queries:string[]}){const owner=crypto.randomUUID();if(!ok(await db.rpc('gmail_hub_claim',{p_owner:owner})))return {busy:true};const workerPatch=async(p:any)=>ok(await db.from('gmail_hub_config').update({...p,updated_at:new Date().toISOString()}).eq('id',true).eq('lease_owner',owner));try{
  const deadline=Date.now()+65000;
@@ -111,7 +145,7 @@ async function worker(target?:{empresa:string,queries:string[]}){const owner=cry
  const ciplanConfirmation=target?null:readCiplanPortalMail(full);
  if(ciplanConfirmation)await stageCiplanOrders(c.empresa_id,[ciplanConfirmation]);
  else if(!target){
-  const intake=readSupplierIntakeMail(full,intakeContacts);
+  const intake=await supplierIntakeFromThread(t,full,intakeContacts);
   if(intake.length)await stageSupplierIntake(c.empresa_id,intake);
  }
  await linkPalletEmail(c.empresa_id,full);
@@ -209,7 +243,7 @@ Deno.serve(async req=>{
       if(item.status==='rejected'){incomplete=true;continue;}
       const ciplan=readCiplanPortalMail(item.value);
       if(ciplan)confirmations.push(ciplan);
-      else entries.push(...readSupplierIntakeMail(item.value,contacts));
+      else entries.push(...await supplierIntakeFromThread(t,item.value,contacts));
      }
     }
    }catch{errors.push('Gmail fiscal indisponível.');}

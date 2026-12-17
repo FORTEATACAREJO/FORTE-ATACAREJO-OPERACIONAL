@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {readSupplierIntakeMail,resolveSupplierIntake,supplierContacts,supplierIntakeQueries,supplierWhatsappIntake} from '../../../supabase/functions/gmail-central/supplier-intake.mjs';
+import {matchIntakeDriver,readBuyerTransport,readSupplierIntakeMail,resolveSupplierIntake,supplierContacts,supplierIntakeQueries,supplierWhatsappIntake} from '../../../supabase/functions/gmail-central/supplier-intake.mjs';
 
 const from='vendas.cimentocsn@csn.com.br';
 const state={fornecedores:[
@@ -37,4 +37,17 @@ test('WhatsApp limita o painel a contatos cadastrados e OS do mesmo fornecedor',
  assert.equal(resolveSupplierIntake({...state,comprasFornecedor:[{...purchase,fornecedorId:'outro'}]},row),null);
  assert.equal(resolveSupplierIntake({...state,comprasFornecedor:[purchase]},row),purchase);
  assert.equal(resolveSupplierIntake({...state,comprasFornecedor:[{...purchase,numeroPedidoFornecedor:'9230178'}]},row),null);
+});
+
+test('resposta da própria Forte associa duas placas às quantidades únicas na conversa',()=>{
+ const rows=readSupplierIntakeMail(mail('0009230171 - 760 sacos\n0009230178 - 800 sacos'),contacts);
+ const reply=mail('760 placa Qwk3c38 Edson\n800 placa RMQ1H76 Marcos',{sender:'fiscal@example.com',labels:['SENT']});
+ const enriched=readBuyerTransport(rows,[reply],'fiscal@example.com');
+ assert.deepEqual(enriched.map(row=>[row.numero,row.placa,row.motoristaInformado]),[
+  ['0009230171','QWK3C38','Edson'],['0009230178','RMQ1H76','Marcos']
+ ]);
+ const matched=matchIntakeDriver(enriched[0],[{placa:'QWK3C38',motoristaId:'edson',veiculoId:'v1'}],[{id:'edson',nome:'Edson Henrique de Freitas'}]);
+ assert.equal(matched.motoristaRecebidoId,'edson');
+ assert.deepEqual(matchIntakeDriver(enriched[0],[{placa:'QWK3C38',motoristaId:'marcos'}],[{id:'marcos',nome:'Marcos'}]),{});
+ assert.deepEqual(readBuyerTransport([rows[0],{...rows[1],qtd:760}],[reply],'fiscal@example.com').map(row=>row.placa),[undefined,undefined]);
 });

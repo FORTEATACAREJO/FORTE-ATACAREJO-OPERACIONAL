@@ -120,7 +120,8 @@ function next(s,key,prefix,collection,field){let seq=Number(s.settings?.[key]||1
 export function nextOS(s){
  // O contador da OS é permanente por empresa: não reinicia por ano,
  // não reutiliza os números cancelados e considera códigos importados.
- const max=[...arr(s,'comprasFornecedor'),...arr(s,'ciplanPortalOrders').map(row=>({numero:row.os})),...arr(s,'cargas').flatMap(c=>[{numero:c.numeroOS},{numero:c.codigo}])].reduce((value,o)=>{
+ const max=[...arr(s,'comprasFornecedor'),...arr(s,'ciplanPortalOrders').map(row=>({numero:row.os})),
+  ...arr(s,'supplierIntake').map(row=>({numero:row.os})),...arr(s,'cargas').flatMap(c=>[{numero:c.numeroOS},{numero:c.codigo}])].reduce((value,o)=>{
   const match=/^OS-(\d+)$/.exec(String(o.numero||''));
   return match?Math.max(value,Number(match[1])):value;
  },0);
@@ -281,6 +282,15 @@ export function applyWorkflow(original,b,p,{id,at}){
   const c=load();if(palletReleaseNeeded(c,s))fail('Liberação de pallets pendente.');Object.assign(c,{fretePublicadaId:b.internalReceipt.id,fretePublicadaEm:at,ordemMotoristaEnviada:true,ordemEnviadaEm:b.internalReceipt.enviadaEm,ordemCanal:'FORTE FRETE',ordemDestinatario:b.internalReceipt.motoristaId,fase:'ORDEM DISPONÍVEL NO FORTE FRETE'});result={cargaId:c.id,freteId:b.internalReceipt.id};
  }else if(['SUPPLIER_CREATE','SUPPLIER_EDIT'].includes(b.action)){
   const old=b.action==='SUPPLIER_EDIT'?purchase():null;if(old&&!canEditPurchase(s,old))fail('Carga movimentada, faturada, cancelada ou com envio em curso. Confira antes de editar.');const editReason=old?String(b.motivo??'').trim():'';
+  const inbound=b.intakeId&&arr(s,'supplierIntake').find(row=>row.id===b.intakeId);
+  if(b.intakeId){
+   if(old||!inbound?.os||!/^OS-\d+$/.test(inbound.os)||b.ciplanPortalNumber||b.fornecedorId!==inbound.fornecedorId||
+    officialNumberKey(b.numeroPedidoFornecedor)!==officialNumberKey(inbound.numero)||
+    arr(s,'comprasFornecedor').some(order=>order.numero===inbound.os)||arr(s,'cargas').some(c=>c.numeroOS===inbound.os))fail('Atualize a entrada e confira o pedido original da OS.');
+   if(inbound.cnpjComprador&&inbound.cnpjComprador!==buyerCnpj(byId(s,'unidades',b.unidadeId,'Unidade')))fail('Confira o CNPJ comprador informado no e-mail.');
+   if(inbound.qtd&&b.itens?.reduce((sum,item)=>sum+Number(item.qtd),0)!==inbound.qtd)fail('Confira a quantidade informada no e-mail.');
+   b={...b,origemPreenchimento:inbound.channel+' — '+inbound.contact+' — '+inbound.messageId};
+  }
   const portal=b.ciplanPortalNumber&&arr(s,'ciplanPortalOrders').find(row=>row.numero===b.ciplanPortalNumber);
   if(b.ciplanPortalNumber){
    if(old||!privileged(p)||!portal||b.fornecedorId!=='f-ciplan'||b.numeroPedidoFornecedor!==portal.numero||b.gmailInvoiceSourceId)fail('Atualize os pedidos recebidos da Ciplan e abra a confirmação novamente.');
@@ -316,7 +326,7 @@ export function applyWorkflow(original,b,p,{id,at}){
   }
   if(!String(b.destino||'').trim())b={...b,destino:u.nome};
   if(!['GALPÃO','VENDA DIRETA','A DEFINIR'].includes(b.destinoTipo))fail('Selecione o tipo de destino.');
-  const order={id:old?.id||id,numero:old?.numero||portal?.os||nextOS(s),fornecedorId:f.id,fornecedor:f.nome,unidadeId:u.id,unidade:u.nome,modalidadeCompra:b.modalidadeCompra||'PADRAO',fornecedorSnapshot:supplierSnapshot(f,u),cnpjComprador:buyerCnpj(u),motoristaSnapshot:driverSnapshot(m),confirmacaoCapacidade:capacityDecision,codigoFornecedor:supplierBuyerCode(f,u),itens,pesoKg,custoTotal:cents(itens.reduce((a,i)=>a+i.total,0)),qtd:itens.reduce((a,i)=>a+i.qtd,0),produto:itens.map(i=>i.produto).join(' / '),motoristaId:m?.id||'',motorista:m?.nome||'',veiculoId:m?.veiculoId||'',vinculoFrotaId:m?.vinculoFrotaId||'',transportadoraNome:m?.transportadoraNome||'',placas:m?[m.placa1,m.placa2,m.placa3,m.placa4].filter(Boolean):[],origem:text(b.origem,'expedição'),destino:text(b.destino,'destino'),destinoTipo:b.destinoTipo,modalidadeFrete:supplierFreight,pagamento:payment,...schedule,...pallets(s,b,p,at),nfPalletsAplica:b.regraPallets!==PALLETS[1],origemPreenchimento:b.origemPreenchimento||'MANUAL',protocolo:old?.protocolo||'',protocoloMotoristaId:old?.protocoloMotoristaId||'',protocoloDataReferencia:old?.protocoloDataReferencia||'',protocoloGeradoEm:old?.protocoloGeradoEm||'',protocoloHistorico:structuredClone(old?.protocoloHistorico||[]),status:'RASCUNHO — NÃO ENVIADO',criadaEm:old?.criadaEm||at,criadaPor:old?.criadaPor||p.nome,...(old?(old.responsavelPedido?{responsavelPedido:old.responsavelPedido}:{}):{responsavelPedido:purchaseResponsible(p)}),revisao:old?(old.revisao||0)+1:0,historico:[...(old?.historico||[]),{id,acao:old?'EDIÇÃO':'CRIAÇÃO',at,actor:p.user_id,motivo:editReason,...(old?{antes:purchaseSnapshot(old)}:{})}]};
+  const order={id:old?.id||id,numero:old?.numero||portal?.os||inbound?.os||nextOS(s),fornecedorId:f.id,fornecedor:f.nome,unidadeId:u.id,unidade:u.nome,modalidadeCompra:b.modalidadeCompra||'PADRAO',fornecedorSnapshot:supplierSnapshot(f,u),cnpjComprador:buyerCnpj(u),motoristaSnapshot:driverSnapshot(m),confirmacaoCapacidade:capacityDecision,codigoFornecedor:supplierBuyerCode(f,u),itens,pesoKg,custoTotal:cents(itens.reduce((a,i)=>a+i.total,0)),qtd:itens.reduce((a,i)=>a+i.qtd,0),produto:itens.map(i=>i.produto).join(' / '),motoristaId:m?.id||'',motorista:m?.nome||'',veiculoId:m?.veiculoId||'',vinculoFrotaId:m?.vinculoFrotaId||'',transportadoraNome:m?.transportadoraNome||'',placas:m?[m.placa1,m.placa2,m.placa3,m.placa4].filter(Boolean):[],origem:text(b.origem,'expedição'),destino:text(b.destino,'destino'),destinoTipo:b.destinoTipo,modalidadeFrete:supplierFreight,pagamento:payment,...schedule,...pallets(s,b,p,at),nfPalletsAplica:b.regraPallets!==PALLETS[1],origemPreenchimento:b.origemPreenchimento||'MANUAL',protocolo:old?.protocolo||'',protocoloMotoristaId:old?.protocoloMotoristaId||'',protocoloDataReferencia:old?.protocoloDataReferencia||'',protocoloGeradoEm:old?.protocoloGeradoEm||'',protocoloHistorico:structuredClone(old?.protocoloHistorico||[]),status:'RASCUNHO — NÃO ENVIADO',criadaEm:old?.criadaEm||at,criadaPor:old?.criadaPor||p.nome,...(old?(old.responsavelPedido?{responsavelPedido:old.responsavelPedido}:{}):{responsavelPedido:purchaseResponsible(p)}),revisao:old?(old.revisao||0)+1:0,historico:[...(old?.historico||[]),{id,acao:old?'EDIÇÃO':'CRIAÇÃO',at,actor:p.user_id,motivo:editReason,...(old?{antes:purchaseSnapshot(old)}:{})}]};
   if(old?.numeroPedidoFornecedor){
    Object.assign(order,{numeroPedidoFornecedor:old.numeroPedidoFornecedor,pedidoRegistradoExternamente:true,evidenciaRetorno:old.evidenciaRetorno,confirmadoEm:old.confirmadoEm,confirmadoPor:old.confirmadoPor});
   }

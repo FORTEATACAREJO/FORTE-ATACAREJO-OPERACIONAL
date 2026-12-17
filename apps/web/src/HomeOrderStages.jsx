@@ -3,6 +3,7 @@ import {
  MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,loadingStagePending,pendingOSStage,protocolLoadSummary
 } from '../../../supabase/functions/orders-workflow/os-stages.mjs';
 import OrdersWorkspace from './OrdersWorkspace.jsx';
+import {pendingIntakeOrders} from '../../../supabase/functions/gmail-central/supplier-intake.mjs';
 import {operationRows} from './operation-sheet-model.mjs';
 import {protocolLoadDate,protocolPDF} from './os-protocol-pdf.mjs';
 
@@ -23,6 +24,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const queues=Object.fromEntries(stages.map(({id})=>[id,loads.filter(load=>pendingOSStage(load)===id)]));
  const rows=stage?queues[stage.id]:[];
  const selected=rows.find(load=>load.id===loadId);
+ const reservations=pendingIntakeOrders(data);
+ const draft=stage?.id==='implantacao'?reservations.find(row=>row.id===loadId):null;
  const checks=selected&&stage.id==='carregamento'?loadingStagePending(data,selected):[];
  const protocolRows=stage?.id==='protocolo'?rows.map(load=>protocolLoadSummary(data,load)):[];
  const selectedIds=protocolRows.filter(row=>picked.includes(row.cargaId)).map(row=>row.cargaId);
@@ -80,11 +83,11 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  return <>
   <nav className="home-order-stages" aria-label="Etapas da OS">
    {stages.map(item=><button key={item.id} type="button" aria-expanded={stage===item} disabled={busy} onClick={()=>choose(item)}>
-    {item.name} <span className="home-stage-count">{queues[item.id].length}</span>
+    {item.name} <span className="home-stage-count">{queues[item.id].length+(item.id==='implantacao'?reservations.length:0)}</span>
    </button>)}
   </nav>
   {stage&&<section className="card home-stage-panel" aria-label={stage.name}>
-   <h3>{stage.name}{selected&&' · '+selected.numeroOS}</h3>
+   <h3>{stage.name}{(selected||draft)&&' · '+(selected?.numeroOS||draft?.os)}</h3>
    {error&&<p role="alert">{error}</p>}
    {message&&<p role="status">{message}</p>}
    {stage.id==='protocolo'?<>
@@ -113,6 +116,10 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
       </button>
      </li>)}</ul>
     </details>}
+   </>:draft?<>
+    <button type="button" className="secondary" onClick={()=>setLoadId('')}>Voltar às OS</button>
+    {canEdit&&<OrdersWorkspace key={draft.id} standalone data={data} currentUser={currentUser}
+     initialTab="fornecedor" initialSupplierIntakeId={draft.id} onCommit={onCommit} onRefresh={onRefresh}/>}
    </>:selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
@@ -121,10 +128,15 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {checks.length>0&&<p>Pendências: {checks.join(' · ')}</p>}
     {canEdit&&<button type="button" className="home-stage-complete" disabled={busy||checks.length>0} onClick={complete}>{busy?'Gravando…':stage.action}</button>}
    </>:<>
-    <ul>{rows.map(load=><li key={load.id}>
+    <ul>{stage.id==='implantacao'&&reservations.map(entry=><li key={entry.id}>
+     <button type="button" disabled={!canEdit} onClick={()=>{setError('');setMessage('');setLoadId(entry.id);}}>
+      <strong>{entry.os}</strong> {entry.fornecedor} · Pedido {entry.numero}
+      <small>Em implantação{entry.motoristaRecebidoNome?' · '+entry.motoristaRecebidoNome:''}</small>
+     </button>
+    </li>)}{rows.map(load=><li key={load.id}>
      <button type="button" onClick={()=>{setError('');setMessage('');setLoadId(load.id);}}><strong>{load.numeroOS}</strong> {load.fornecedor}</button>
     </li>)}</ul>
-    {!rows.length&&<p>Nenhuma OS aguardando esta etapa.</p>}
+    {!rows.length&&!(stage.id==='implantacao'&&reservations.length)&&<p>Nenhuma OS aguardando esta etapa.</p>}
    </>}
   </section>}
  </>;
