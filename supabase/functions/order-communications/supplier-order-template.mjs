@@ -121,10 +121,11 @@ export function supplierOrderDocument(jsPDF,order,{internal=false,confirmationUr
  doc.setDrawColor(...copy.line);doc.line(margin,referenceY+12,maxX,referenceY+12);
  if(link){
   const button={x:16,y:64,width:78,height:11};
+  const green=[24,100,62];
   const white=[255,255,255];
-  rect(margin,56,186,22,[255,243,245],2);stroke(margin,56,186,22);
-  txt('FORNECEDOR: CONFIRME O NÚMERO DO PEDIDO',button.x,61.6,{size:10,bold:true,color:copy.red});
-  rect(button.x,button.y,button.width,button.height,copy.red,2);
+  rect(margin,56,186,22,[240,249,243],2);stroke(margin,56,186,22);
+  txt('FORNECEDOR: CONFIRME O NÚMERO DO PEDIDO',button.x,61.6,{size:10,bold:true,color:green});
+  rect(button.x,button.y,button.width,button.height,green,2);
   txt('1. TOQUE AQUI PARA ABRIR',button.x+4,71.1,{size:11,bold:true,color:white});
   doc.setDrawColor(...white);doc.setLineWidth(.55);
   doc.line(85,69.6,90,69.6);
