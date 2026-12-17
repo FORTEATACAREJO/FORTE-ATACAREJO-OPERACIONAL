@@ -62,3 +62,14 @@
 /* Os diálogos administrativos mantêm sua própria superfície dentro do menu. */
 .forte-vendas .drawer-system-actions :is(.fa-admin-panel,.forte-notification-panel){color:#172b45;text-transform:none}
 .forte-vendas .drawer-system-actions :is(.fa-admin-panel,.forte-notification-panel) button{background:#1455a3!important;color:#fff!important}
+
+.forte-home .home-stage-count {display:block;font-size:11px}
+.forte-home .home-protocol-table {max-width:100%;overflow:auto}
+.forte-home .home-protocol-table table {width:100%;min-width:510px;border-collapse:collapse}
+.forte-home .home-protocol-table th,
+.forte-home .home-protocol-table td {padding:8px;border-bottom:1px solid #dce5ed;text-align:left}
+.forte-home .home-protocol-table input {width:20px;height:20px}
+.forte-home .home-protocol-form {display:grid;gap:6px;margin:14px 0}
+.forte-home .home-protocol-form label {display:grid;gap:5px}
+.forte-home .home-protocol-form textarea {width:100%;min-width:0;font:inherit}
+.forte-home .home-protocol-form button {justify-self:start}

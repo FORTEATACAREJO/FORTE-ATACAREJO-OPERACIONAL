@@ -1,6 +1,7 @@
 import {ciplanPortalBuyer,ciplanPortalFreight,ciplanPortalItems,existingCiplanOrders} from '../gmail-central/ciplan-portal.mjs';
 import {queueInternalCancellation} from './internal-os-cancellation.mjs';
 import {saveOperationalRules} from './operational-rules.mjs';
+import {OS_STAGES,MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,loadingStagePending,pendingOSStage,protocolLoadSummary} from './os-stages.mjs';
 import {assertSupplierTransport} from './capacity.mjs';
 import {purgeTestOrder} from './purge-test-order.mjs';
 import {checkLoadSaleProducts} from './load-sale-products.mjs';
@@ -160,14 +161,42 @@ export function applyWorkflow(original,b,p,{id,at}){
  const purchase=()=>arr(s,'comprasFornecedor').find(x=>x.id===b.id&&(b.action==='SUPPLIER_CANCEL'||x.status!=='CANCELADO'))||fail('Pedido não localizado.');
  const load=()=>arr(s,'cargas').find(x=>x.id===b.cargaId&&x.status!=='CANCELADA')||fail('Carga não localizada.');
  if(b.action==='OS_STAGE_COMPLETE'){
-  if(!['implantacao','carregamento','faturamento','conferencia','protocolo'].includes(b.stage))fail('Etapa inválida.');
+  if(!OS_STAGES.includes(b.stage)||b.stage==='protocolo')fail('Etapa inválida.');
   const c=load();
   if(!c.numeroOS)fail('Esta carga ainda não tem uma OS.');
   const completed=c.etapasConcluidas?.[b.stage];
   const completion=completed||{em:at,usuario:p.nome,usuarioId:p.user_id};
   result={cargaId:c.id,stage:b.stage,completion};
   if(completed)return {state:original,result,replayed:true};
+  if(pendingOSStage(c)!==b.stage)fail('Conclua a etapa anterior antes de avançar.');
+  if(b.stage==='carregamento'){
+   const pending=loadingStagePending(s,c);
+   if(pending.length)fail('Carregamento pendente: '+pending.join(', ')+'.');
+  }
   c.etapasConcluidas={...c.etapasConcluidas,[b.stage]:completion};
+  return record();
+ }
+ if(b.action==='OS_PROTOCOL_CREATE'){
+  if(!Array.isArray(b.cargaIds)||!b.cargaIds.length||b.cargaIds.length>MAX_PROTOCOL_LOADS||
+   new Set(b.cargaIds).size!==b.cargaIds.length||b.cargaIds.some(value=>typeof value!=='string')){
+   fail('Selecione de 1 a '+MAX_PROTOCOL_LOADS+' OS diferentes por protocolo.');
+  }
+  const observacao=String(b.observacao??'').trim();
+  if(observacao.length>MAX_PROTOCOL_NOTE)fail('A observação aceita até '+MAX_PROTOCOL_NOTE+' caracteres.');
+  const loads=b.cargaIds.map(loadId=>arr(s,'cargas').find(c=>c.id===loadId));
+  if(loads.some(c=>!c?.numeroOS||c.status==='CANCELADA'||pendingOSStage(c)!=='protocolo'||c.protocoloOSId)){
+   fail('Uma das OS selecionadas saiu da fila de protocolo. Atualize a lista e confira a seleção.');
+  }
+  const history=arr(s,'protocolosOS');
+  const sequencia=history.reduce((max,entry)=>Math.max(max,Number(entry.sequencia)||0),0)+1;
+  const numero='PROT-'+String(sequencia).padStart(6,'0');
+  const protocolo={id,sequencia,numero,observacao,em:at,usuario:p.nome,usuarioId:p.user_id,cargas:loads.map(c=>protocolLoadSummary(s,c))};
+  for(const c of loads){
+   c.protocoloOSId=id;
+   c.etapasConcluidas={...c.etapasConcluidas,protocolo:{em:at,usuario:p.nome,usuarioId:p.user_id,numero}};
+  }
+  s.protocolosOS=[...history,protocolo];
+  result={protocolo};
   return record();
  }
  const creditRequest=b.action==='SALE_CREATE'&&b.creditRequestId?arr(s,'solicitacoesCredito').find(r=>r.id===b.creditRequestId&&r.status==='PENDENTE'):null;
