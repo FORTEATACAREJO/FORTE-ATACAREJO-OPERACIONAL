@@ -195,7 +195,9 @@ Deno.serve(async(req)=>{
   if(b.action==='DOCUMENT_ADD'){
    if(!String(b.path||'').startsWith(p.empresa_id+'/'))throw new Error('Arquivo de outra empresa.');
    const {data:blob,error:fileError}=await client.storage.from('forte-vendas-dossies').download(b.path);if(fileError||!blob)throw new Error('Arquivo não localizado no servidor.');
-   const digest=await crypto.subtle.digest('SHA-256',await blob.arrayBuffer());const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');if(hash!==b.hash)throw new Error('Arquivo não corresponde ao hash informado.');
+    const bytes=await blob.arrayBuffer();
+    if(b.recebimentoDinheiro&&new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')throw Error('Anexe o comprovante de recebimento em PDF.');
+    const digest=await crypto.subtle.digest('SHA-256',bytes);const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');if(hash!==b.hash)throw new Error('Arquivo não corresponde ao hash informado.');
   }
   if(b.action==='IMPORT_DRIVERS'){const remote=await freteBridge('LIST_DRIVERS');b.action='DRIVERS_IMPORTED';b.internalDrivers=remote.motoristas;}
   if(b.action==='PUBLISH_FRETE'){const c=(row.estado.cargas||[]).find(c=>c.id===b.cargaId&&c.status!=='CANCELADA');if(!c||palletReleaseNeeded(c,row.estado))throw new Error('Carga inválida ou liberação de pallets pendente.');const remote=await freteBridge('PUBLISH',b.cargaId);b.action='FRETE_PUBLISHED';b.internalReceipt=remote;}

@@ -209,8 +209,9 @@ const billingSales=clients=>clients.flatMap(client=>client.salesGroups.map(group
  ...group,label:client.nome+' · '+group.numero,
 })));
 const usesBoleto=sale=>/^BOLETO(?: BANC[AÁ]RIO)?$/i.test(String(sale.formaPagamento||'').trim());
-export function BillingSaleDocuments({sale,documents,load,disabled,renderInput,onOpenDocument}){
- const types=billingCategories.filter(([id])=>id!=='BOLETO CLIENTE'||usesBoleto(sale));
+export function BillingSaleDocuments({sale,documents,load,disabled,renderInput,onOpenDocument,excludePaymentProof=false}){
+ const types=billingCategories.filter(([id])=>(id!=='BOLETO CLIENTE'||usesBoleto(sale))&&
+  (id!=='COMPROVANTE PAGAMENTO CLIENTE'||!excludePaymentProof));
  return <>
   {documents.map(doc=><div className="ow-docrow" key={doc.id}>
    <span>{billingCategories.find(([id])=>id===doc.categoria)?.[1]||doc.categoria}<br/>{doc.filename} · {doc.validationStatus}</span>

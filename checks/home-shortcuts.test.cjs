@@ -99,8 +99,8 @@ test('cada etapa libera a próxima para a mesma OS depois da confirmação grava
    for(let i=0;i<100&&!d.querySelector('.home-stage-panel h3').textContent.startsWith(next);i++)await new Promise(r=>setTimeout(r,5));
    assert.match(d.querySelector('.home-stage-panel h3').textContent,new RegExp('^'+next));
    const printButtons=()=>[...d.querySelectorAll('.home-stage-panel button')].filter(b=>b.textContent==='Imprimir documentação da OS');
-   assert.equal(printButtons().length,next==='Conferência'?1:0);
-   if(next==='Conferência'){
+   assert.equal(printButtons().length,next==='Conferência'||next==='Protocolo'?1:0);
+   if(next==='Conferência'||next==='Protocolo'){
     const w=dom.window,opened=[];
     const preview={document:{body:{}},location:{replace:url=>opened.push(url)}};
     w.open=()=>preview;

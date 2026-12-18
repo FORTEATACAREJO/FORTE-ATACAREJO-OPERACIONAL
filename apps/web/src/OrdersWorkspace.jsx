@@ -1,7 +1,7 @@
 import {INTERNAL_OS_CANCELLED} from '../../../supabase/functions/orders-workflow/internal-os-cancellation.mjs';
 import {parseMoneyInput} from './financial.js';
 import {buildPedidosFTDossier} from './pedidos-ft-model.mjs';
-import {assembleOSPrintPDF,CLIENT_BILLING_ACCEPT,prepareBillingFile} from './pedidos-ft-internal-package.mjs';
+import {assembleOSPrintPDF,cashReceiptPDF,CLIENT_BILLING_ACCEPT,prepareBillingFile} from './pedidos-ft-internal-package.mjs';
 import {searchCentralCustomers} from './CentralCustomers.jsx';
 import {centralCustomerDraft,customerDocumentDigits} from './central-customer.js';
 import {customerAddressError} from './customer-address.js';
@@ -26,6 +26,7 @@ import {workflowCapacityCheck,capacityMessage} from '../../../supabase/functions
 import {useRef,useState,useEffect} from 'react';
 import {supabase,getAuthContext} from './supabase';
 import {hashBlob,importSupplierDocuments,readCustomerBillingDocument,searchCustomerBillingDocuments} from './gmail';
+import {requiresCashReceipt,paymentInputs} from '../../../supabase/functions/orders-workflow/payment-conference.mjs';
 import {SUPPLIER_INVOICE_TYPES} from '../../../supabase/functions/orders-workflow/os-stages.mjs';
 import {resolveSupplierIntake} from '../../../supabase/functions/gmail-central/supplier-intake.mjs';
 import {DEFAULT_SUPPLIER_PURCHASE_TERM,paymentDays} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
@@ -190,6 +191,39 @@ export function PrintOSDocuments({data,load}){
   </button>
   {error&&<p role="alert" className="ow-error">{error}</p>}
  </div>;
+}
+
+function CashReceiptForm({numeroOS,venda,documents,disabled,onSave}){
+ const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ async function submit(event){
+  event.preventDefault();
+  const form=event.currentTarget;
+  const values=new FormData(form);
+  setBusy(true);setError('');
+  try{
+   const proof=await prepareBillingFile(values.get('comprovante'));
+   await onSave(proof,{valor:values.get('valor'),data:values.get('data')});
+   form.reset();
+  }catch(error){setError(error.message);}
+  finally{setBusy(false);}
+ }
+ return <details className="ft-subsection">
+  <summary>Recebimento em dinheiro · {venda.cliente} · {venda.numero}</summary>
+  {documents.filter(doc=>doc.recebimentoDinheiro).map(doc=>{
+   const receipt=doc.recebimentoDinheiro;
+   return <p key={doc.id}><strong>{receipt.numero}</strong> · {(receipt.valorCentavos/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}
+    {' '}<button type="button" className="secondary" onClick={()=>cashReceiptPDF(doc,numeroOS).save(receipt.numero+'.pdf')}>Baixar registro</button></p>;
+  })}
+  <form onSubmit={submit}>
+   <fieldset disabled={disabled||busy}>
+    <label>Valor recebido em dinheiro (R$)<input name="valor" type="number" inputMode="decimal" min="0.01" step="0.01" required/></label>
+    <label>Data do recebimento<input name="data" type="date" required defaultValue={new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date())}/></label>
+    <label>Comprovante do recebimento<input name="comprovante" type="file" required accept={CLIENT_BILLING_ACCEPT}/></label>
+    <button type="submit">{busy?'Gravando…':'Registrar dinheiro e anexar comprovante'}</button>
+   </fieldset>
+   {error&&<p role="alert" className="ow-error">{error}</p>}
+  </form>
+ </details>;
 }
 
 export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='fornecedor',onNavigate,onBilling,onRefresh,embedded=false,standalone=false,onSaveRegistry,onManageUsers,focusCargaId='',saleIds=[],extraActions,homeLink,onOpenPurchases,dossierNavigation,directOrder=false,allowSaleAttachment=false,renderLoadAudit,initialPurchaseEdit=false,showScopedSupplier=false,operationStage='',initialSupplierIntakeId='',onOpenImplantation}){
@@ -1044,6 +1078,11 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const dossier=buildPedidosFTDossier(data,stageLoad.id);
   const canEditPayment=['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
   const canChangeDocs=!busy&&!stageLoad.finalizadaEm;
+  const cashInputs=paymentInputs(data,stageLoad);
+  const cashForm=(venda,documents)=><CashReceiptForm key={venda.id} numeroOS={stageLoad.numeroOS} venda={venda}
+   documents={documents} disabled={!canChangeDocs}
+   onSave={(file,recebimentoDinheiro)=>upload(file,{cargaId:stageLoad.id,vendaId:venda.id,
+    categoria:'COMPROVANTE PAGAMENTO CLIENTE',recebimentoDinheiro},true)}/>;
   const openStageFile=doc=>doc.storagePath||doc.gmailSourceId?openDoc(doc):openFile(doc.fileId).catch(e=>setError(e.message));
   return <section className="ow" aria-label={billing?'Faturamento da OS':'Conferência da OS'}>
    {error&&<p role="alert" className="ow-error">{error}</p>}
@@ -1069,9 +1108,13 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
         vendaId:group.id,anterior,formaPagamento,condicaoPagamento})}/>
      </details>}
      <BillingSaleDocuments sale={{...group,formaPagamento:sale.formaPagamento}} load={stageLoad}
-      documents={documents} disabled={!canChangeDocs} renderInput={fileInput} onOpenDocument={openStageFile}/>
+      documents={documents} disabled={!canChangeDocs} renderInput={fileInput} onOpenDocument={openStageFile}
+      excludePaymentProof={requiresCashReceipt(sale)}/>
+     {cashInputs.groups.get(group.id)?.dinheiro&&cashForm(cashInputs.groups.get(group.id),documents)}
     </section>;
    })):stageDocuments(stageLoad,{validate:true})}
+   {!billing&&[...cashInputs.groups.values()].filter(venda=>venda.dinheiro).map(venda=>cashForm(venda,
+    cashInputs.docs.filter(entry=>entry.vendaId===venda.id).map(entry=>entry.doc)))}
    {billing&&<details className="ft-subsection"><summary>Outros documentos da carga</summary>
     {stageDocuments(stageLoad,{withoutSales:true})}
     <LoadAttachment data={data} load={stageLoad} disabled={!canChangeDocs} renderInput={fileInput}/>

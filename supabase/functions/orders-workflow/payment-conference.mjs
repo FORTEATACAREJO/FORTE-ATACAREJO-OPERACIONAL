@@ -5,6 +5,9 @@ const array=(state,key)=>state[key]||[];
 const active=sale=>!sale.excluidaEm&&!/CANCELAD|ANULAD|REPROVAD|EXCLUID/i.test(sale.status||'');
 const money=value=>value==null||value===''?null:Math.round(Number(value)*100);
 const canUseBoleto=method=>/BOLETO|A PRAZO/.test(String(method||'').toUpperCase());
+const label=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
+const counterSale=sale=>[sale.atendimento,sale.canal,sale.origem].some(value=>['BALCAO','VENDA BALCAO'].includes(label(value)));
+export const requiresCashReceipt=sale=>label(sale.formaPagamento)==='DINHEIRO'&&!counterSale(sale);
 const numeric=value=>String(value||'').replace(/\D/g,'');
 const token=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,100);
 
@@ -18,6 +21,7 @@ export function paymentInputs(state,load){
   const amount=money(sale.totalGeral??sale.totalVenda);
   group.total=Number.isSafeInteger(amount)&&amount>0&&group.total!==null?group.total+amount:null;
   group.boleto&&=canUseBoleto(sale.formaPagamento);
+  group.dinheiro=(group.dinheiro??true)&&requiresCashReceipt(sale);
   groups.set(id,group);
  }
  const itemRefs=new Map(sales.map(v=>[v.id,v.grupoPedidoId||v.id]));
@@ -29,12 +33,32 @@ export function paymentInputs(state,load){
   const refs=[doc.vendaId,...(doc.vendaIds||[])].filter(Boolean);
   const found=[...new Set(refs.map(ref=>itemRefs.get(ref)))];
   return {doc,tipo:kinds[doc.categoria],vendaId:found.length===1&&found[0]?found[0]:null};
- });
+ }).filter(({doc,vendaId,tipo})=>!groups.get(vendaId)?.dinheiro||tipo!=='pagamento'||Boolean(doc.recebimentoDinheiro));
  const signature=JSON.stringify([
-  [...groups.values()].map(({id,total,boleto})=>[id,total,boleto]).sort(),
-  docs.map(({doc,vendaId,tipo})=>[doc.id,doc.hash,doc.storagePath,doc.gmailSourceId,vendaId,tipo]).sort()
+  [...groups.values()].map(({id,total,boleto,dinheiro})=>[id,total,boleto,...(dinheiro?[true]:[])]).sort(),
+  docs.map(({doc,vendaId,tipo})=>[doc.id,doc.hash,doc.storagePath,doc.gmailSourceId,vendaId,tipo,...(doc.recebimentoDinheiro?[doc.recebimentoDinheiro]:[])]).sort()
  ]);
  return {groups,docs,signature};
+}
+
+export function registerCashReceipt(state,load,sales,input,hash,{id,at,actor,vendaId}){
+ if(!load||load.etapasConcluidas?.conferencia||!sales.length||!sales.every(sale=>active(sale)&&requiresCashReceipt(sale))){
+  throw Error('Registre dinheiro somente em uma venda da OS em aberto, fora do balcão.');
+ }
+ const value=String(input?.valor||'').trim();
+ const valorCentavos=/^\d{1,9}(?:[.,]\d{1,2})?$/.test(value)?money(value.replace(',','.')):null;
+ const data=String(input?.data||'');
+ const parsed=new Date(data+'T12:00:00Z');
+ const today=new Intl.DateTimeFormat('sv-SE',{timeZone:'America/Sao_Paulo'}).format(new Date(at));
+ if(!valorCentavos||!/^\d{4}-\d{2}-\d{2}$/.test(data)||Number.isNaN(+parsed)||parsed.toISOString().slice(0,10)!==data||data>today){
+  throw Error('Informe um valor positivo e uma data válida para o recebimento.');
+ }
+ const previous=array(state,'documentos').find(doc=>doc.hash===hash&&kinds[doc.categoria]&&
+  (doc.cargaId!==load.id&&(doc.recebimentoDinheiro||array(state,'cargas').some(c=>c.id===doc.cargaId&&c.etapasConcluidas?.conferencia))||
+   doc.cargaId===load.id&&doc.vendaId!==vendaId&&doc.recebimentoDinheiro));
+ if(previous)throw Error('Este comprovante já está registrado em outra venda ou OS.');
+ return {numero:'DIN-'+id.toUpperCase(),valorCentavos,data,registradoEm:at,registradoPor:actor.nome||actor.user_id,
+  usuarioId:actor.user_id,venda:sales[0].numeroVenda||sales[0].id,cliente:sales[0].cliente||''};
 }
 
 export function boletoCode(value){
@@ -87,9 +111,12 @@ export function paymentSummary(state,load,readings){
   if(c&&kinds[doc.categoria]&&doc.hash)used.set('ARQUIVO:'+doc.hash,c.numeroOS);
  }
  const rows=docs.map(({doc,vendaId,tipo})=>{
-  const row={documentoId:doc.id,arquivo:doc.filename||'Documento',hash:doc.hash,tipo,vendaId,...(readings[doc.id]||{})};
+  const receipt=doc.recebimentoDinheiro;
+  const reading=receipt?{reference:receipt.numero,valorCentavos:receipt.valorCentavos,efetivado:true}:readings[doc.id]||{};
+  const row={documentoId:doc.id,arquivo:doc.filename||'Documento',hash:doc.hash,tipo,vendaId,...reading};
   const warnings=[];
   if(!vendaId)warnings.push('Vincule o documento à venda correta.');
+  if(receipt&&!groups.get(vendaId)?.dinheiro)warnings.push('O registro em dinheiro diverge da forma de pagamento da venda.');
   if(!row.reference||!row.valorCentavos)warnings.push('Confira o número e o valor no original.');
   if(tipo==='boleto'&&row.barcode&&Number(row.barcode.slice(9,19))>0&&Number(row.barcode.slice(9,19))!==row.valorCentavos){
    warnings.push('O valor informado diverge do código do boleto.');
@@ -109,6 +136,7 @@ export function paymentSummary(state,load,readings){
   const linked=rows.filter(r=>r.vendaId===group.id);
   const paid=linked.filter(r=>r.tipo==='pagamento'&&r.efetivado);
   const boletos=linked.filter(r=>r.tipo==='boleto');
+  if(group.dinheiro&&!paid.length)issues.push(group.numero+' · Registre o recebimento em dinheiro e anexe o comprovante.');
   const recebido=paid.reduce((sum,row)=>sum+(row.valorCentavos||0),0);
   const emitido=boletos.reduce((sum,row)=>sum+(row.valorCentavos||0),0);
   const aberto=boletos.reduce((sum,row)=>sum+(row.barcode&&paid.some(pay=>pay.barcode===row.barcode)?0:row.valorCentavos||0),0);

@@ -44,6 +44,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const lock=useRef(false),pendingRequest=useRef(null);
  const intakeLock=useRef(false),refreshIntake=useRef(null);
  const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState('');
+ const canPrint=String(currentUser?.perfil||'').toUpperCase()==='MASTER';
  const canSync=!!supabase&&['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
  const loads=operationRows(data).map(row=>row.load).filter(load=>load?.numeroOS&&load.status!=='CANCELADA');
  const queues=Object.fromEntries(stages.map(({id})=>[id,loads.filter(load=>pendingOSStage(load)===id)]));
@@ -163,13 +164,15 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     <button type="button" className="secondary" onClick={()=>{setHandoff(null);setMessage('');}}>Voltar às OS</button>
    </div>:stage.id==='protocolo'?<>
     {protocolRows.length>0?<div className="home-protocol-table" tabIndex={0} role="region" aria-label="OS conferidas para gerar protocolo">
-     <table><thead><tr><th scope="col">Selecionar</th><th scope="col">OS</th><th scope="col">Motorista</th><th scope="col">Cliente / destino</th><th scope="col">Data</th></tr></thead>
+     <table><thead><tr><th scope="col">Selecionar</th><th scope="col">OS</th><th scope="col">Motorista</th><th scope="col">Cliente / destino</th><th scope="col">Data</th>{canPrint&&<th scope="col">Documentação</th>}</tr></thead>
       <tbody>{protocolRows.map(row=>{
        const checked=selectedIds.includes(row.cargaId);
+       const load=canPrint&&rows.find(item=>item.id===row.cargaId);
        return <tr key={row.cargaId}>
         <td><input type="checkbox" aria-label={'Selecionar '+row.os} checked={checked} disabled={!canEdit||busy||!checked&&selectedIds.length>=MAX_PROTOCOL_LOADS}
          onChange={e=>setPicked(ids=>e.target.checked?[...ids,row.cargaId]:ids.filter(id=>id!==row.cargaId))}/></td>
         <th scope="row">{row.os}</th><td>{row.motorista||'—'}</td><td>{row.clientes.join(' / ')||row.destino||'—'}</td><td>{protocolLoadDate(row)}</td>
+        {load&&<td><PrintOSDocuments data={data} load={load}/></td>}
        </tr>;
       })}</tbody>
      </table>
@@ -189,6 +192,10 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
       <button type="button" onClick={()=>download(protocol)}>{protocol.numero} · Baixar PDF
        <small>{protocol.cargas.map(c=>c.os).join(', ')}</small>
       </button>
+      {canPrint&&<ul>{protocol.cargas.map(entry=>{
+       const load=(data.cargas||[]).find(item=>item.id===entry.cargaId);
+       return load&&<li key={entry.cargaId}>{entry.os}<PrintOSDocuments data={data} load={load}/></li>;
+      })}</ul>}
      </li>)}</ul>
     </details>}
    </>:draft?<>
@@ -206,7 +213,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      </>}
    </>:selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
-    {canEdit&&stage.id==='conferencia'&&String(currentUser?.perfil||'').toUpperCase()==='MASTER'&&
+    {canEdit&&stage.id==='conferencia'&&canPrint&&
      <PrintOSDocuments key={selected.id} data={data} load={selected}/>}
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
      focusCargaId={selected.id} operationStage={stage.id}
