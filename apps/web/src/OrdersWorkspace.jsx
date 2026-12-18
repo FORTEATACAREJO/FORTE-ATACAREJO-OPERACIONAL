@@ -134,27 +134,62 @@ function SaleCustomerSearch({customers,empresaId,value,onSelect,onSelectCentral}
 }
 function Input({label,value,onChange,type='text',...props}){return <label>{label}<input aria-label={label} type={type} value={value??''} onChange={e=>onChange(e.target.value)} {...props}/></label>;}
 async function pdf(order,data,driver=false,internal=false){purchaseReport(order,driver,{internal}).save((driver?(order.numeroOS||order.codigo||order.id):(order.numero||order.id))+(driver?'-ORDEM-CARREGAMENTO.pdf':internal?'-PEDIDO-COPIA-INTERNA.pdf':'-PEDIDO-FORNECEDOR.pdf'));}
-function PrintOSDocuments({os,prepare}){
- const [print,setPrint]=useState({busy:false,url:'',error:''});
- useEffect(()=>()=>{if(print.url)URL.revokeObjectURL(print.url);},[print.url]);
- async function generate(){
-  setPrint({busy:true,url:'',error:''});
+function documentsForLoad(data,c,includeLegacy,dossier=buildPedidosFTDossier(data,c.id)){
+ if(!dossier)return [];
+ const scoped=dossier.documents;
+ if(!includeLegacy)return scoped;
+ const saleIds=new Set(dossier.sales.map(v=>v.id));
+ const sharedGroups=new Set((data.vendas||[]).filter(v=>!saleIds.has(v.id)).map(v=>v.grupoPedidoId));
+ const saleRefs=new Set(dossier.sales.flatMap(v=>[v.id,...(v.grupoPedidoId&&!sharedGroups.has(v.grupoPedidoId)?[v.grupoPedidoId]:[])]));
+ return [...scoped,...(data.documentos||[]).filter(d=>!d.cargaId&&!d.compraFornecedorId&&
+  saleRefs.has(d.vendaId)&&(d.vendaIds||[]).every(id=>saleRefs.has(id)))];
+}
+
+async function documentURL(d){const {data:r,error}=d.gmailSourceId?await supabase.functions.invoke('orders-workflow',{body:{action:'SUPPLIER_DOC_OPEN',documentoId:d.id}}):await supabase.storage.from(d.storageBucket||'forte-vendas-dossies').createSignedUrl(d.storagePath,60);if(error||r?.error||!r?.signedUrl)throw Error(r?.error||error?.message||'Arquivo indisponível.');return r.signedUrl;}
+async function readPrintDocument(doc){
+ if(!doc.storagePath&&!doc.gmailSourceId)return getFile(doc.fileId);
+ const response=await fetch(await documentURL(doc),{cache:'no-store'});
+ if(!response.ok)throw Error('Não foi possível baixar o documento original.');
+ return response.blob();
+}
+
+export function PrintOSDocuments({data,load}){
+ const [busy,setBusy]=useState(false);
+ const [error,setError]=useState('');
+ const [url,setUrl]=useState('');
+ useEffect(()=>()=>{if(url)URL.revokeObjectURL(url);},[url]);
+
+ async function print(){
+  const preview=window.open('','_blank');
+  if(preview){
+   preview.opener=null;
+   preview.document.title='Documentação da OS';
+   preview.document.body.textContent='Preparando documentação…';
+  }
+  setBusy(true);
+  setError('');
   try{
-   const bytes=await prepare();
-   const url=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
-   setPrint({busy:false,url,error:''});
-  }catch(error){setPrint({busy:false,url:'',error:error.message});}
+   const dossier=buildPedidosFTDossier(data,load.id);
+   const documents=documentsForLoad(data,load,true,dossier);
+   const bytes=await assembleOSPrintPDF(dossier,documents,readPrintDocument);
+   const pdfUrl=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+   setUrl(pdfUrl);
+   if(preview&&!preview.closed)preview.location.replace(pdfUrl);
+   else if(!preview)window.location.assign(pdfUrl);
+  }catch(error){
+   preview?.close();
+   setError(error.message);
+  }finally{
+   setBusy(false);
+  }
  }
- return <section aria-label="Impressão da OS">
-  <button type="button" className="secondary" disabled={print.busy} onClick={generate}>
-   {print.busy?'Preparando documentação…':'Imprimir documentação da OS'}
+
+ return <div>
+  <button type="button" className="secondary" disabled={busy} onClick={print}>
+   {busy?'Preparando documentação…':'Imprimir documentação da OS'}
   </button>
-  {print.error&&<p role="alert" className="ow-error">{print.error}</p>}
-  {print.url&&<p>
-   <a href={print.url} target="_blank" rel="noopener noreferrer">Abrir PDF para imprimir</a>
-   {' · '}<a href={print.url} download={os+'-DOCUMENTACAO.pdf'}>Baixar PDF</a>
-  </p>}
- </section>;
+  {error&&<p role="alert" className="ow-error">{error}</p>}
+ </div>;
 }
 
 export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='fornecedor',onNavigate,onBilling,onRefresh,embedded=false,standalone=false,onSaveRegistry,onManageUsers,focusCargaId='',saleIds=[],extraActions,homeLink,onOpenPurchases,dossierNavigation,directOrder=false,allowSaleAttachment=false,renderLoadAudit,initialPurchaseEdit=false,showScopedSupplier=false,operationStage='',initialSupplierIntakeId='',onOpenImplantation}){
@@ -450,17 +485,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    setError('');set({...form,pagamento:pagamento.trim()});
   }}>Informar prazo deste pedido</button>}<SearchSelect label="Motorista, CPF ou placa" value={form.motoristaId} options={driverOptions} onChange={motoristaId=>selectDriver(form,set,motoristaId)}/>{quickButtons('motoristas',form.motoristaId)}{linkedVehicleNotice(form)}{vehicleCapacityEditor(form)}{driverWarning(form.motoristaId)}<div className="ow-grid"><SearchSelect label="Expedição / origem" searchable={!identityAlreadyShown} value={form.origem} options={supplierExpeditions(data,form.fornecedorId).filter(l=>{const products=supplierProducts(data,form.fornecedorId);return !form.fornecedorId||!form.unidadeId||!products.length||products.some(p=>!supplierLocationPrices(data,form.fornecedorId,p.id).length||supplierCost(data,form.fornecedorId,p.id,form.modalidadeCompra,l.nome,form.unidadeId)!=null);}).map(l=>({value:l.nome,label:l.nome}))} onChange={origem=>set({...form,origem,itens:form.itens.map(i=>({...i,custoUnitario:supplierCost(data,form.fornecedorId,i.produtoId,form.modalidadeCompra,origem,form.unidadeId)??''}))})}/><PurchaseDestination form={form} set={set} explicit={standalone&&tab==='fornecedor'} units={data.unidades||[]} routes={data.rotas||[]}/></div><div className="ow-grid"><label>Frete conforme cadastro do fornecedor<input aria-label="Frete conforme fornecedor" readOnly value={form.modalidadeFrete||"NÃO CONFIGURADO — EDITAR FORNECEDOR"}/></label>{lockPalletRule?<label>Condição de paletes<input readOnly value={form.id||supplierPalletRule(registered)?form.regraPallets:'NÃO CONFIGURADA NO FORNECEDOR'}/></label>:<label>Regra de pallets<select value={form.regraPallets} onChange={e=>set({...form,regraPallets:e.target.value,palletQuantidadeAjustada:'',justificativaPallets:'',palletQuantidade:e.target.value===PALLETS[1]?0:sum(form).suggestion})}>{PALLETS.map(x=><option key={x} value={x}>{x===PALLETS[3]?'Solicitar pallets com liberação do fornecedor':x}</option>)}</select></label>}<Input label="Quantidade de pallets" type="number" min="0" step="1" readOnly={lockPalletRule&&form.regraPallets===PALLETS[1]} value={form.palletQuantidadeAjustada===''||form.palletQuantidadeAjustada==null?sum(form).suggestion:form.palletQuantidadeAjustada} onChange={palletQuantidadeAjustada=>set({...form,palletQuantidadeAjustada})}/></div><small>Sugestão do cadastro: {sum(form).suggestion} pallets.</small>{form.palletQuantidadeAjustada!==''&&Number(form.palletQuantidadeAjustada)!==sum(form).suggestion&&<Input label="Justificativa do ajuste de pallets" value={form.justificativaPallets} onChange={justificativaPallets=>set({...form,justificativaPallets})}/>} {sum(form).palletError&&<p role="alert" className="ow-error">{sum(form).palletError}</p>}{capacityNotice(form)}</>;}
  async function upload(file,body,strict=false){if(!file)return;if(file.size>10*1024*1024){const message='Anexe arquivo de até 10 MB.';setError(message);if(strict)throw Error(message);return;}if(!['application/pdf','application/xml','text/xml','image/png','image/jpeg','image/webp'].includes(file.type)&&!(/\.xml$/i.test(file.name))){const message='Use XML, PDF ou imagem.';setError(message);if(strict)throw Error(message);return;}try{const empresa=getAuthContext()?.profile?.empresa_id;if(!empresa)throw new Error('Entre no sistema.');const hash=await hashBlob(file),path=empresa+'/'+crypto.randomUUID()+'/'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_');const {error}=await supabase.storage.from('forte-vendas-dossies').upload(path,file,{upsert:false});if(error)throw Error('Falha ao enviar arquivo: '+error.message);try{return await run({action:'DOCUMENT_ADD',...body,path,hash,filename:file.name});}catch(e){if(!strict)await supabase.storage.from('forte-vendas-dossies').remove([path]);throw e;}}catch(e){setError(e.message);if(strict)throw e;}}
- function loadDocuments(c,{includeLegacy=Boolean(renderLoadAudit)}={}){
-  const dossier=buildPedidosFTDossier(data,c.id);
-  if(!dossier)return [];
-  const scoped=dossier.documents;
-  if(!includeLegacy)return scoped;
-  const saleIds=new Set(dossier.sales.map(v=>v.id));
-  const sharedGroups=new Set((data.vendas||[]).filter(v=>!saleIds.has(v.id)).map(v=>v.grupoPedidoId));
-  const saleRefs=new Set(dossier.sales.flatMap(v=>[v.id,...(v.grupoPedidoId&&!sharedGroups.has(v.grupoPedidoId)?[v.grupoPedidoId]:[])]));
-  return [...scoped,...(data.documentos||[]).filter(d=>!d.cargaId&&!d.compraFornecedorId&&
-   saleRefs.has(d.vendaId)&&(d.vendaIds||[]).every(id=>saleRefs.has(id)))];
- }
+ function loadDocuments(c){return documentsForLoad(data,c,Boolean(renderLoadAudit));}
  function freightReceiptStatus(c){
   const receipt=c.freteComprovanteSync;
   const validated=(data.documentos||[]).some(d=>d.cargaId===c.id&&d.categoria==='COMPROVANTE FRETE'&&d.validationStatus==='VALIDADO');
@@ -541,14 +566,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    <ul>{upload.names.map((name,index)=><li key={index}>{name}</li>)}</ul>
   </div>}</div>;
  };
- async function documentURL(d){const {data:r,error}=d.gmailSourceId?await supabase.functions.invoke('orders-workflow',{body:{action:'SUPPLIER_DOC_OPEN',documentoId:d.id}}):await supabase.storage.from(d.storageBucket||'forte-vendas-dossies').createSignedUrl(d.storagePath,60);if(error||r?.error||!r?.signedUrl)throw Error(r?.error||error?.message||'Arquivo indisponível.');return r.signedUrl;}
  async function openDoc(d){try{window.open(await documentURL(d),'_blank','noopener,noreferrer');}catch(e){setError(e.message);}}
- async function readPrintDocument(doc){
-  if(!doc.storagePath&&!doc.gmailSourceId)return getFile(doc.fileId);
-  const response=await fetch(await documentURL(doc),{cache:'no-store'});
-  if(!response.ok)throw Error('Não foi possível baixar o documento original.');
-  return response.blob();
- }
  async function readInternalDocument(d){const response=await fetch(await documentURL(d),{cache:'no-store'});if(!response.ok)throw Error('Não foi possível baixar o documento original.');return new Uint8Array(await response.arrayBuffer());}
  async function sendBusiness(order,driver,channel='WHATSAPP',confirmed=false,semMotorista=!order.motoristaId){
   if(!driver&&!confirmed)await run({action:'SUPPLIER_PREVIEW',id:order.id,semMotorista});
@@ -1058,8 +1076,6 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     {stageDocuments(stageLoad,{withoutSales:true})}
     <LoadAttachment data={data} load={stageLoad} disabled={!canChangeDocs} renderInput={fileInput}/>
    </details>}
-   {!billing&&isCreditMaster&&dossier&&<PrintOSDocuments key={stageLoad.id} os={stageLoad.numeroOS||stageLoad.codigo||'OS'}
-    prepare={()=>assembleOSPrintPDF(dossier,loadDocuments(stageLoad,{includeLegacy:true}),readPrintDocument)}/>}
    {isCreditMaster&&supabase&&(billing?billingForLoad(stageLoad):conferenceForLoad(stageLoad))}
   </section>;
  }
