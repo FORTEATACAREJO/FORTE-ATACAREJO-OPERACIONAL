@@ -56,16 +56,17 @@ function salesByDestination(d){
  return groups;
 }
 
-function proofText(entries,review,readings){
- if(!entries.length)return 'Comprovantes: nenhum anexado';
- const values=entries.map(({doc})=>{
-  if(doc.recebimentoDinheiro)return {amount:doc.recebimentoDinheiro.valorCentavos};
+function paymentDocumentText(entries,review,readings){
+ if(!entries.length)return ['Controle da OS: nenhum documento anexado'];
+ return entries.map(({doc,tipo})=>{
+  if(doc.recebimentoDinheiro)return 'Registro em dinheiro · '+fmt(doc.recebimentoDinheiro.valorCentavos/100);
   const registered=review.find(r=>r.documentoId===doc.id&&r.hash===doc.hash);
   const reading=Number.isSafeInteger(registered?.valorCentavos)?registered:readings[doc.id];
-  return {amount:reading?.valorCentavos, caution:reading?.efetivado!==true?' (sem confirmação)':registered?'':' (lido no anexo)'};
+  const amount=Number.isSafeInteger(reading?.valorCentavos)?fmt(reading.valorCentavos/100):'valor a conferir';
+  if(tipo==='boleto')return 'Boleto do cliente anexado · '+amount+' · documento de faturamento';
+  const status=reading?.efetivado!==true?' · efetivação a conferir':registered?'':' · lido no anexo';
+  return 'Comprovante de pagamento · '+amount+status;
  });
- return 'Comprovantes: '+values.map(value=>Number.isSafeInteger(value.amount)?
-  fmt(value.amount/100)+(value.caution||''):'valor a conferir').join(' + ');
 }
 
 export function osPrintCover(d,index,offset=0,documents=[]){
@@ -153,7 +154,6 @@ export function osPrintCover(d,index,offset=0,documents=[]){
   '   |   Resultado após frete '+fmt(d.finance.resultadoAposFrete),{bold:true});
  const proofState={cargas:[d.carga],vendas:d.sales,documentos:documents};
  const {docs}=paymentInputs(proofState,d.carga);
- const receiptDocs=docs.filter(entry=>entry.tipo==='pagamento');
  const review=d.carga.conferenciaPagamento?.documentos||[];
  const readings=d.printDetails?.proofs||{};
  const shown=new Set();
@@ -169,8 +169,9 @@ export function osPrintCover(d,index,offset=0,documents=[]){
     row(identity+'  |  Total '+fmt(total)+(terms?'  |  '+terms:''),{bold:true});
     itemLine('Produto',0,0,0,true);
     for(const item of venda.items)itemLine(clean(item.produto),item.qtd,item.precoUnitario,lineTotal(item,item.precoUnitario,item.totalVenda));
-    const proofs=receiptDocs.filter(entry=>entry.vendaId===venda.id);
-    if(!shown.has(venda.id))row(proofText(proofs,review,readings),{color:muted});
+    if(!shown.has(venda.id)){
+     for(const detail of paymentDocumentText(docs.filter(entry=>entry.vendaId===venda.id),review,readings))row(detail,{color:muted});
+    }
     shown.add(venda.id);y+=2;
    }
   }
