@@ -228,7 +228,7 @@ function CashReceiptForm({numeroOS,venda,documents,disabled,onSave}){
  </details>;
 }
 
-export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='fornecedor',onNavigate,onBilling,onRefresh,embedded=false,standalone=false,onSaveRegistry,onManageUsers,focusCargaId='',saleIds=[],extraActions,homeLink,onOpenPurchases,dossierNavigation,directOrder=false,allowSaleAttachment=false,renderLoadAudit,initialPurchaseEdit=false,showScopedSupplier=false,operationStage='',initialSupplierIntakeId='',onOpenImplantation}){
+export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='fornecedor',onNavigate,onBilling,onRefresh,embedded=false,standalone=false,onSaveRegistry,onManageUsers,focusCargaId='',saleIds=[],extraActions,homeLink,onOpenPurchases,dossierNavigation,directOrder=false,allowSaleAttachment=false,renderLoadAudit,initialPurchaseEdit=false,showScopedSupplier=false,operationStage='',initialSupplierIntakeId='',initialIntakeDriver,onOpenImplantation}){
  const auth=getAuthContext()?.profile;
  const scopedEditor=embedded&&!!focusCargaId;
  const directScopedPanel=scopedEditor&&(showScopedSupplier||initialTab==='ordem');
@@ -900,6 +900,10 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    {stage==='conference'&&canSendInternal&&conferenceForLoad(load)}
   </>;
  }
+ function intakeDriverFields(){
+  const driver=(data.motoristas||[]).find(row=>row.id===initialIntakeDriver?.id);
+  return driver&&isDriverDraftSelectable(driver)?{motoristaId:driver.id,veiculoId:initialIntakeDriver.vehicleId,placaVeiculo:initialIntakeDriver.plate}:{};
+ }
  function openCiplanPortal(confirmation){
   if(supplier.ciplanPortalNumber===confirmation.numero&&tab==='fornecedor')return;
   const baseline=editorBaseline.current;
@@ -911,7 +915,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   if(!buyer){setError('Confira o cadastro da filial de Caldas Novas.');return;}
   const expeditions=supplierExpeditions(data,registered.id);
   const origin=expeditions.length===1?expeditions[0].nome:'';
-  const next={...blank(),numero:confirmation.os,fornecedorId:registered.id,unidadeId:buyer.id,origem:origin,ciplanPortalNumber:confirmation.numero,
+  const next={...blank(),...intakeDriverFields(),numero:confirmation.os,fornecedorId:registered.id,unidadeId:buyer.id,origem:origin,ciplanPortalNumber:confirmation.numero,
    numeroPedidoFornecedor:confirmation.numero,origemPreenchimento:'PORTAL CIPLAN — Gmail fiscal',
    destinoTipo:'A DEFINIR',modalidadeFrete:ciplanPortalFreight,pagamento:ciplanPortalPayment,
    regraPallets:supplierPalletRule(registered)||PALLETS[1],
@@ -945,8 +949,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const terms=row.prazoRecebido?supplierTerms(data,row.fornecedorId).filter(term=>JSON.stringify(paymentDays(term))===JSON.stringify([row.prazoRecebido])):[];
   const next={...blank(),numero:row.os||'',intakeId:row.os?row.id:'',fornecedorId:row.fornecedorId,unidadeId:buyers.length===1?buyers[0].id:'',
    ...(terms.length===1?{pagamento:terms[0]}:{}),
-   motoristaId:pickable?driver.id:'',veiculoId:pickable?row.veiculoRecebidoId||'':'',
-   placaVeiculo:pickable?row.placa||'':'',
+   ...(row.motoristaRecebidoId?(pickable?{motoristaId:driver.id,veiculoId:row.veiculoRecebidoId||'',placaVeiculo:row.placa||''}:{}):intakeDriverFields()),
    numeroPedidoFornecedor:row.numero||'',origem:matchingOrigins.length===1?matchingOrigins[0].nome:origins.length===1?origins[0].nome:'',
    origemPreenchimento:row.channel+' — '+row.contact+' — '+row.messageId,
    modalidadeFrete:supplierFreightMode(supplierRecord),destinoTipo:'A DEFINIR',
