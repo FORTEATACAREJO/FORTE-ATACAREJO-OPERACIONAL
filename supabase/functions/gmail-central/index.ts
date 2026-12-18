@@ -230,7 +230,7 @@ async function worker(target?:{empresa:string,queries:string[]}){const owner=cry
  let notificationError:string|null=null;
  if(c.topic&&(!c.watch_updated_at||Date.parse(c.watch_updated_at)<Date.now()-24*3600000||!c.watch_expires||Date.parse(c.watch_expires)<Date.now()+24*3600000)){try{const w=await api(t,'/watch',{topicName:c.topic,labelIds:['INBOX'],labelFilterBehavior:'INCLUDE'});await workerPatch({watch_expires:new Date(Number(w.expiration)).toISOString(),watch_updated_at:new Date().toISOString(),error:null});}catch{notificationError='NOTIFICACOES_GOOGLE_PENDENTES';}}
  if(!target&&Date.now()<deadline-15000){
-  try{await autoSupplierDocuments(db,c.empresa_id);}catch{console.warn('Anexos de fornecedor aguardam o próximo ciclo.');}
+  try{await autoSupplierDocuments(db,c.empresa_id);await implantationFiscalCards(db,c.empresa_id);}catch{console.warn('Anexos de fornecedor aguardam o próximo ciclo.');}
   if(Date.now()<deadline-15000)try{
    await autoCustomerDocuments(db,c.empresa_id,CENTRAL_EMAIL,path=>api(t,path),Date.now()-2*86400000);
   }catch{console.warn('Documentos de clientes na caixa fiscal aguardam o próximo ciclo.');}

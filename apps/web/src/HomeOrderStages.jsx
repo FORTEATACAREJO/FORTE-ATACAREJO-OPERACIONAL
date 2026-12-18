@@ -248,7 +248,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      disabled={!order.cargaId||!rows.some(load=>load.id===order.cargaId)} onClick={()=>setLoadId(order.cargaId)}>{order.numero}</button>)}</p>:
      canEdit&&<>
       <OrdersWorkspace key={draft.id} standalone data={data} currentUser={currentUser}
-       initialTab="fornecedor" initialSupplierIntakeId={draft.id} initialIntakeDriver={fiscalCards[draft.id]?.driver} onCommit={async body=>{
+       initialTab="fornecedor" initialSupplierIntakeId={draft.id} initialIntakeDriver={(draft.fiscalGmail||fiscalCards[draft.id])?.driver} onCommit={async body=>{
         const result=await onCommit(body);
         if(body.action==='SUPPLIER_CREATE'&&result.cargaId)setLoadId(result.cargaId);
         return result;
@@ -281,7 +281,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      {!customerMailbox.authorized&&<button type="button" className="secondary" onClick={()=>connectMailbox('CONNECT_CUSTOMER_MAILBOX','Gmail Entradas Forte Atacarejo')}>Autorizar Gmail Entradas Forte Atacarejo</button>}
     </div>}
     <ul>{stage.id==='implantacao'&&reservations.map(entry=>{
-     const fiscal=fiscalCards[entry.id];
+     const fiscal=entry.fiscalGmail||fiscalCards[entry.id];
      const numbers=fiscal?.numbers||(fiscal?.number?[fiscal.number]:[]);
      const documents=fiscal?.documents||(fiscal?.danfeId?[{id:fiscal.danfeId,kind:'DANFE',number:fiscal.number}]:[]);
      const driver=entry.motoristaRecebidoNome||fiscal?.driver?.name;
