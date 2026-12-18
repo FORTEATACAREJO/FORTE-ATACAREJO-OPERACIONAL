@@ -148,3 +148,17 @@ test('folha A4 detalha compra, vendas e comprovantes pelos respectivos clientes'
  const cif=osPrintCover({...d,carga:{...d.carga,modalidadeFrete:'CIF'}},[],1,attachments).output();
  assert(cif.includes('Frete CIF'));assert(!cif.includes('frete@example.test'));
 });
+
+test('OS imprime a data da compra, a emissão fiscal e os vencimentos dos boletos vinculados',()=>{
+ const d=fixture();
+ d.order={id:'buy',criadaEm:'2026-12-17T01:10:00Z'};
+ d.printDetails={supplierDates:{invoiceDates:['2026-12-16T16:15:26-03:00'],boletoDueDates:['2026-12-30','2027-01-06']}};
+ const customerBoleto=doc('customer','BOLETO CLIENTE',{vendaId:'g',vencimento:'2026-12-22'});
+ const otherOS=doc('another','BOLETO FORNECEDOR',{cargaId:'outra-os',vencimento:'2026-12-19'});
+ const original=doc('supplier','BOLETO FORNECEDOR',{vencimento:'2026-12-30'});
+ const pdf=osPrintCover(d,[],1,[customerBoleto,otherOS,original]),content=pdf.output();
+ for(const date of ['16/12/2026','30/12/2026','06/01/2027'])assert(content.includes(date),date);
+ assert.equal(content.split('16/12/2026').length,3);
+ assert(!content.includes('22/12/2026'));assert(!content.includes('19/12/2026'));
+ assert.equal(pdf.getNumberOfPages(),1);
+});
