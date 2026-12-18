@@ -16,7 +16,7 @@ import {applyPalletReturn,palletDecision} from '../orders-workflow/pallet-return
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
 import {classifyCustomerPdf,customerDocumentQueries,customerDocumentScope} from './customer-documents.mjs';
 import {intakePlate,matchIntakeDriver,readBuyerTransport,readSupplierIntakeMail,resolveSupplierIntake,supplierContacts,supplierIntakeQueries,supplierRecordedReturns,supplierWhatsappIntake,votorantimIntakeContact} from './supplier-intake.mjs';
-import {autoSupplierDocuments,autoCustomerDocuments} from './automatic-os-sync.ts';
+import {autoSupplierDocuments,autoCustomerDocuments,implantationFiscalCards} from './automatic-os-sync.ts';
 import {officialNumberKey,officialNumberConflict} from '../orders-workflow/official-number.mjs';
 const CUSTOMER_MAILBOX='entradasforteatacarejo@gmail.com';
 const VOTORANTIM_SENDER='vc-crc-votorantimcimentos@vcimentos.com';
@@ -316,8 +316,9 @@ Deno.serve(async req=>{
     autoSupplierDocuments(db,empresa).catch(()=>{errors.push('Os anexos fiscais serão consultados novamente.');return 0;}),
     scanCustomerMailbox(c).catch(error=>{errors.push(error.message);return {imported:0,status:'AUTORIZACAO_PENDENTE',incomplete:false};})
    ]);
+   const fiscalCards=await implantationFiscalCards(db,empresa).catch(()=>{errors.push('A identificação das notas em Implantação será consultada novamente.');return null;});
    if(c.refresh_secret_id&&c.status!=='ERRO')EdgeRuntime.waitUntil(worker().catch(()=>{}));
-   return reply({imported:ciplanCount+primaryCount+attached+secondary.imported,incomplete:incomplete||secondary.incomplete,warnings:errors,
+   return reply({imported:ciplanCount+primaryCount+attached+secondary.imported,incomplete:incomplete||secondary.incomplete,warnings:errors,fiscalCards,
     customerMailbox:{email:CUSTOMER_MAILBOX,authorized:Boolean(c.supplier_refresh_secret_id)&&secondary.status!=='AUTORIZACAO_PENDENTE',status:secondary.status}});
   }
   const t=await token(c),profile=await api(t,'/profile');
