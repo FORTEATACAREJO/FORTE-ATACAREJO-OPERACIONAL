@@ -16,8 +16,8 @@ const stages=[
  {id:'protocolo',name:'Protocolo'}
 ];
 
-export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh,openImplantation=false}){
- const [stage,setStage]=useState(openImplantation?stages[0]:null),[loadId,setLoadId]=useState('');
+export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh}){
+ const [stage,setStage]=useState(stages[0]),[loadId,setLoadId]=useState('');
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const [picked,setPicked]=useState([]),[note,setNote]=useState('');
  const lock=useRef(false),pendingRequest=useRef(null);
@@ -56,7 +56,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  },[canSync,loadId,stage]);
 
  function choose(next){
-  setStage(stage===next?null:next);
+  if(stage===next)return;
+  setStage(next);
   setLoadId('');
   setError('');
   setMessage('');

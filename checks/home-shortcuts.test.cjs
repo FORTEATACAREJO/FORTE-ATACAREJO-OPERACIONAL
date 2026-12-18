@@ -3,11 +3,30 @@ const assert=require('node:assert/strict');
 const {build}=require('esbuild');
 const {JSDOM}=require('jsdom');
 
-const harness=build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import Home from './apps/web/src/HomeCompactV47.jsx';import{workspaceNavigation}from'./apps/web/src/workspace-navigation.mjs';const can=(screen,action)=>window.role==='full'||(window.role==='reader'&&action!=='editar');createRoot(document.getElementById('root')).render(<Home navigation={workspaceNavigation(()=>window.role!=='none',can)} canSell={window.role==='full'} canBuy={window.role==='full'} canAccess={can} data={{vendas:[{status:'PENDENTE'},{status:'CONCLUÍDA'},{status:'CANCELADA'}],cargas:[]}} onNavigate={id=>window.events.push(id)} onSale={()=>window.events.push('nova-venda')} onPurchase={()=>window.events.push('nova-compra')}/>);`,resolveDir:process.cwd(),loader:'jsx'},bundle:true,write:false,jsx:'automatic',format:'iife',outfile:'home-harness.js'});
+const harness=build({
+ stdin:{contents:`import React from 'react';
+ import {createRoot} from 'react-dom/client';
+ import Home from './apps/web/src/HomeCompactV47.jsx';
+ import Stages from './apps/web/src/HomeOrderStages.jsx';
+ const canView=window.role!=='none',canEdit=window.role==='full';
+ const data={cargas:[{id:'c1',numeroOS:'OS-000007',fornecedor:'CIPLAN'}]};
+ createRoot(document.getElementById('root')).render(
+  <Home orderStages={canView&&<Stages data={data} canEdit={canEdit}/>}
+   onNewOrder={canEdit?()=>window.events.push('nova-compra'):undefined}/>
+ );`,resolveDir:process.cwd(),loader:'jsx'},
+ bundle:true,write:false,jsx:'automatic',format:'iife',outfile:'home-harness.js',
+ plugins:[{name:'home-dependencies',setup(builder){
+  builder.onResolve({filter:/OrdersWorkspace\.jsx$/},()=>({path:'workspace',namespace:'fixture'}));
+  builder.onResolve({filter:/^\.\/supabase$/},()=>({path:'supabase',namespace:'fixture'}));
+  builder.onLoad({filter:/^workspace$/,namespace:'fixture'},()=>({contents:'export default function Workspace(){return null;}'}));
+  builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:'export const supabase=null;'}));
+ }}]
+});
 
 async function fixture(role){
  const result=await harness;
  const dom=new JSDOM('<div id="root"></div>',{url:'https://fixture.test',runScripts:'outside-only'});
+ Object.assign(dom.window,{TextEncoder,TextDecoder});
  dom.window.role=role;dom.window.events=[];
  dom.window.eval(result.outputFiles.find(x=>x.path.endsWith('.js')).text);
  for(let i=0;i<100&&!dom.window.document.querySelector('.forte-home');i++)await new Promise(r=>setTimeout(r,5));
@@ -15,29 +34,30 @@ async function fixture(role){
  return dom;
 }
 
-test('home shortcuts open authorized workflows without retired or repeated shortcuts',async()=>{
+test('Início abre Implantação com as cargas e um único atalho para Novo pedido',async()=>{
  const dom=await fixture('full');const d=dom.window.document;
  try{
-  assert.doesNotMatch(d.querySelector('.forte-home').textContent,/Central Forte|WhatsApp/);
+  assert.doesNotMatch(d.querySelector('.forte-home').textContent,/Painéis de trabalho|Vendas em aberto|Cargas cadastradas/);
+  assert.equal(d.querySelector('.home-order-stages button').getAttribute('aria-expanded'),'true');
+  assert.match(d.querySelector('.home-stage-panel').textContent,/Cargas a implantar.*OS-000007/);
   const shortcut=d.querySelector('.home-new-order');
   assert.equal(shortcut.textContent,'Novo pedido');
   assert.equal(d.querySelectorAll('.home-new-order').length,1);
   shortcut.click();
   assert.deepEqual(Array.from(dom.window.events),['nova-compra']);
-  const panels=[...d.querySelectorAll('.home-panel-links button')];for(const button of panels)button.click();
-  assert.deepEqual(Array.from(dom.window.events).slice(-3),['comprasFornecedor','estoque','group:cadastros']);
-  assert.equal(d.querySelector('.home-summary strong').textContent,'1');
-  d.querySelector('.home-summary button').click();assert.equal(dom.window.events.at(-1),'painelUnicoVendas');
+  d.querySelectorAll('.home-order-stages button')[1].click();
+  for(let i=0;i<100&&d.querySelector('.home-stage-panel h3').textContent!=='Carregamento';i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(d.querySelector('.home-stage-panel h3').textContent,'Carregamento');
  }finally{dom.window.close();}
 });
 
-test('read-only and unapproved users do not gain creation shortcuts or panel summaries',async()=>{
+test('usuário de consulta vê a fila e acesso sem permissão mantém o atalho pelo menu',async()=>{
  for(const role of ['reader','none']){
   const dom=await fixture(role);const d=dom.window.document;
   try{
    assert.equal(d.querySelectorAll('.home-new-order').length,0);
-   assert.equal(d.querySelectorAll('.home-panel-links button').length,role==='reader'?3:0);
-   assert.equal(d.querySelectorAll('.home-summary button').length,role==='reader'?2:0);
+   assert.equal(!!d.querySelector('.home-stage-panel'),role==='reader');
+   if(role==='none')assert.match(d.querySelector('.forte-home').textContent,/Abra o menu/);
   }finally{dom.window.close();}
  }
 });

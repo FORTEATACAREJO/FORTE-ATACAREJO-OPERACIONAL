@@ -857,11 +857,7 @@ export default function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const workflowBusy = useRef(false);
   const [workflowInitialTab,setWorkflowInitialTab]=useState("dossie");
-  const [openImplantation,setOpenImplantation]=useState(false);
-  function goToImplantation(){
-    setOpenImplantation(true);
-    setTab("home");
-  }
+  const goToImplantation=()=>setTab("home");
   const [purchaseLoadId,setPurchaseLoadId]=useState("");
   const [counterInitialMode,setCounterInitialMode]=useState("VENDA");
   useEffect(() => {
@@ -997,9 +993,6 @@ export default function App() {
     supabase.from("fc_clientes").select("id",{count:"exact",head:true}).eq("empresa_id",centralEmpresaId).abortSignal(controller.signal).then(({count,error})=>{if(active&&!error&&Number.isInteger(count))setCentralCustomerCount(count);},()=>{});
     return()=>{active=false;controller.abort();};
   },[tab,centralEmpresaId]);
-  useEffect(()=>{
-    if(tab!=="home"&&openImplantation)setOpenImplantation(false);
-  },[tab]);
   const salesArea=salesAreaFor(tab);
   const salesPanel=tab==="painelUnicoVendas";
   const integratedPurchases=tab==="comprasFornecedor"&&isMaster&&workflowInitialTab!=="venda";
@@ -2367,22 +2360,19 @@ export default function App() {
               </section>
             );
           })()}
-        {!salesPanel&&!integratedPurchases&&!directOrder&&<OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>}
+        {tab!=="home"&&!salesPanel&&!integratedPurchases&&!directOrder&&<OperationContextNav screen={tab} canAccess={canAccessTab} onNavigate={navigateOperation}/>}
         {tab === "prospeccao" && isAdmin && <CommercialCapture client={supabase} empresaId={centralEmpresaId}/>}
         {tab === "home" && (
           <HomeCompactV47
-            data={data}
-            orderStages={canAccessTab("painelUnicoVendas")&&<HomeOrderStages openImplantation={openImplantation} data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas","editar")} onCommit={commitPurchaseWorkflow} onRefresh={refreshPurchases}/>}
-            onSale={()=>{setWorkflowInitialTab("venda");setTab("comprasFornecedor");}}
-            onPurchase={()=>{setPurchaseLoadId("");setWorkflowInitialTab("fornecedor");setTab("comprasFornecedor");}}
-            canAccess={canAccessTab}
-            canBuy={canAccessTab("comprasFornecedor","editar")}
-            navigation={navigation}
-            canSell={canAccessGroup("vendas","editar")}
-            onNavigate={screen=>{if(screen==="balcao")setCounterInitialMode("VENDA");navigateOperation(screen);}}
+            orderStages={canAccessTab("painelUnicoVendas")&&<HomeOrderStages data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas","editar")} onCommit={commitPurchaseWorkflow} onRefresh={refreshPurchases}/>}
+            onNewOrder={canAccessTab("comprasFornecedor","editar")?()=>{
+              setPurchaseLoadId("");
+              setWorkflowInitialTab("fornecedor");
+              setTab("comprasFornecedor");
+            }:undefined}
           />
         )}
-        {!salesPanel&&<div className="systemDate">
+        {tab!=="home"&&!salesPanel&&<div className="systemDate">
           <b>DATA/HORA DO SISTEMA:</b> {stamp()}
         </div>}
         <BottomNav active={salesBottomTab(tab)} items={[{id:"home",label:"Início",icon:"home"},...(canAccessGroup("vendas")?[{id:"painelUnicoVendas",label:"Vendas",icon:"file"},{id:"new-sale",label:"Vender",icon:"plus",primary:true}]:[]),...(canAccessTab("painelCargas")?[{id:"painelCargas",label:"Cargas",icon:"truck"}]:[])]} onSelect={id=>{if(id==="new-sale"){setWorkflowInitialTab("venda");setTab("comprasFornecedor");}else setTab(id);}} onMore={()=>drawer.setOpen(true)}/>
