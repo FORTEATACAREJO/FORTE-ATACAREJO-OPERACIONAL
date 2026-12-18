@@ -45,6 +45,21 @@ function parseOrderLines(body){
  return explicit.length===1?[{numero:explicit[0]}]:[];
 }
 
+export function votorantimPurchaseDetails(message){
+ const normalized=String(message||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/\s+/g,' ');
+ const items=[...normalized.matchAll(/Item\s+\d+\s+Quantidade\s*:\s*(\d+)(?:[.,]0{3})?\s+S\d+\.?\s+Descricao\s+do\s+Produto\s*:\s*(.+?)\s*\.\s*Condicao\s+de\s+Pagamento\s*:\s*(\d+)\s+DDL\b/gi)]
+  .map(match=>({qtd:Number(match[1]),produto:match[2].trim().slice(0,140),prazo:Number(match[3])}))
+  .filter(item=>item.qtd>0&&item.qtd<=100000&&item.produto&&item.prazo>0);
+ const dates=normalized.match(/gerado em (\d{2})\.(\d{2})\.(\d{4})/i);
+ const orig=normalized.match(/Entrega por:\s*(.+?)\.\s*Incoterms:\s*(CIF|FOB)\b/i);
+ if(!items.length)return {};
+ const days=[...new Set(items.map(item=>item.prazo))];
+ return {itensRecebidos:items,qtd:items.reduce((sum,item)=>sum+item.qtd,0),
+  prazoRecebido:days.length===1?days[0]:null,
+  origemRecebida:orig?.[1]?.slice(0,100)||'',freteRecebido:orig?.[2]?.toUpperCase()||'',
+  dataPedidoRecebida:dates?dates[3]+'-'+dates[2]+'-'+dates[1]:''};
+}
+
 function intakeEntries({id,channel,subject='',message='',at,supplier,contact}){
  const excerpt=String(message).split(/\r?\n\s*(?:De:|From:|Em .+ escreveu:|On .+ wrote:|Esta mensagem pode conter informa)/i)[0].trim().slice(0,1200);
  if(!relevant.test(subject+' '+excerpt))return [];
@@ -53,7 +68,8 @@ function intakeEntries({id,channel,subject='',message='',at,supplier,contact}){
  const lines=parseOrderLines(excerpt);
  if(!lines.length)lines.push(...parseOrderLines(subject));
  const orders=/cancelad|cancelamento|n[aã]o\s+(?:foi|confirm)/i.test(subject+' '+excerpt)?[]:lines;
- return (orders.length?orders:[{}]).map(order=>({...data,...order,cnpjComprador:cnpj,id:channel+':'+id+':'+(order.numero||'retorno')}));
+ const details=orders.length===1&&contact==='vc-crc-votorantimcimentos@vcimentos.com'?votorantimPurchaseDetails(message):{};
+ return (orders.length?orders:[{}]).map(order=>({...data,...order,...details,cnpjComprador:cnpj,id:channel+':'+id+':'+(order.numero||'retorno')}));
 }
 
 export function votorantimIntakeContact(message,contacts,sender){
