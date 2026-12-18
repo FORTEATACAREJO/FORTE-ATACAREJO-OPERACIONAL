@@ -19,7 +19,7 @@ const harness=build({
     {...load,etapasConcluidas:{...load.etapasConcluidas,[stage]:{em:'2026-12-18'}}}:load)}));
    return {cargaId};
   }
-  return <Home orderStages={canView&&<Stages data={data} canEdit={canEdit} onCommit={commit}/>}
+  return <Home orderStages={canView&&<Stages data={data} currentUser={{perfil:'MASTER'}} canEdit={canEdit} onCommit={commit}/>}
    onNewOrder={canEdit?()=>window.events.push('nova-compra'):undefined}/>;
  }
  createRoot(document.getElementById('root')).render(<Fixture/>);`,resolveDir:process.cwd(),loader:'jsx'},
@@ -27,8 +27,8 @@ const harness=build({
  plugins:[{name:'home-dependencies',setup(builder){
   builder.onResolve({filter:/OrdersWorkspace\.jsx$/},()=>({path:'workspace',namespace:'fixture'}));
   builder.onResolve({filter:/^\.\/supabase$/},()=>({path:'supabase',namespace:'fixture'}));
-  builder.onLoad({filter:/^workspace$/,namespace:'fixture'},()=>({contents:'export default function Workspace(){return null;}'}));
-  builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:'export const supabase=null;'}));
+  builder.onLoad({filter:/^workspace$/,namespace:'fixture'},()=>({resolveDir:process.cwd(),contents:"export {PrintOSDocuments} from './apps/web/src/OrdersWorkspace';export default function Workspace(){return null;}"}));
+  builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:'export const supabase=null;export const getAuthContext=()=>null;'}));
  }}]
 });
 
@@ -98,6 +98,19 @@ test('cada etapa libera a próxima para a mesma OS depois da confirmação grava
    open.click();
    for(let i=0;i<100&&!d.querySelector('.home-stage-panel h3').textContent.startsWith(next);i++)await new Promise(r=>setTimeout(r,5));
    assert.match(d.querySelector('.home-stage-panel h3').textContent,new RegExp('^'+next));
+   const printButtons=()=>[...d.querySelectorAll('.home-stage-panel button')].filter(b=>b.textContent==='Imprimir documentação da OS');
+   assert.equal(printButtons().length,next==='Conferência'?1:0);
+   if(next==='Conferência'){
+    const w=dom.window,opened=[];
+    const preview={document:{body:{}},location:{replace:url=>opened.push(url)}};
+    w.open=()=>preview;
+    w.URL.createObjectURL=blob=>{assert.equal(blob.type,'application/pdf');assert.ok(blob.size>100);return 'blob:os-documentacao';};
+    w.URL.revokeObjectURL=()=>{};
+    printButtons()[0].click();
+    for(let i=0;i<100&&!opened.length;i++)await new Promise(r=>setTimeout(r,5));
+    assert.deepEqual(opened,['blob:os-documentacao']);
+    assert.equal(printButtons().length,1);
+   }
   }
   assert.equal((await find('input[aria-label="Selecionar OS-000007"]')).checked,true);
   assert.equal((await find('.home-stage-complete[data-stage-action="ready"]')).textContent,'Gerar protocolo');

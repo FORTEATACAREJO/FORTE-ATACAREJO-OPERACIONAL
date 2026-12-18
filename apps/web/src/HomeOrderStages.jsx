@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {
  MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary
 } from '../../../supabase/functions/orders-workflow/os-stages.mjs';
-import OrdersWorkspace from './OrdersWorkspace.jsx';
+import OrdersWorkspace,{PrintOSDocuments} from './OrdersWorkspace.jsx';
 import {implantationIntake} from './implantation-intake.mjs';
 import {supabase} from './supabase';
 import {operationRows} from './operation-sheet-model.mjs';
@@ -181,6 +181,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      </>}
    </>:selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
+    {canEdit&&stage.id==='conferencia'&&String(currentUser?.perfil||'').toUpperCase()==='MASTER'&&
+     <PrintOSDocuments key={selected.id} data={data} load={selected}/>}
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
      focusCargaId={selected.id} operationStage={stage.id}
      initialTab={stage.id==='carregamento'?'ordem':'cargas'} onCommit={onCommit} onRefresh={onRefresh}/>}
