@@ -12,6 +12,30 @@ const lineTotal=(item,price,total)=>total??(item.qtd!=null&&item.qtd!==''&&price
 const clean=value=>String(value??'').trim()||'—';
 const day=value=>/^\d{4}-\d{2}-\d{2}/.test(value||'')?value.slice(0,10).split('-').reverse().join('/'):'—';
 
+const fiscalDate=value=>{
+ const iso=String(value||'').slice(0,10);
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return '';
+ const parsed=new Date(iso+'T12:00:00Z');
+ return Number.isFinite(+parsed)&&parsed.toISOString().slice(0,10)===iso?iso:'';
+};
+const dateList=values=>[...new Set(values.map(fiscalDate).filter(Boolean))].sort().map(day).join(' / ')||'A conferir';
+
+export function osSupplierDates(d,documents=[]){
+ const c=d.carga,order=d.order;
+ const created=[order?.dataPedido,order?.criadaEm,c.criadaEm].find(fiscalDate);
+ const purchase=created?.includes('T')?new Date(created).toLocaleDateString('pt-BR',{timeZone:'America/Sao_Paulo'}):created?day(created):'A conferir';
+ const details=d.printDetails?.supplierDates||{};
+ const scoped=documents.filter(doc=>!doc.vendaId&&(!doc.cargaId||doc.cargaId===c.id)&&
+  (!doc.compraFornecedorId||doc.compraFornecedorId===order?.id));
+ const notes=scoped.filter(doc=>['PDF NF','XML NF','NF FORNECEDOR'].includes(doc.categoria));
+ const slips=scoped.filter(doc=>doc.categoria==='BOLETO FORNECEDOR');
+ return {
+  purchase,
+  issued:dateList([c.nfPreenchimento?.emitidaEm,order?.nfPreenchimento?.emitidaEm,...notes.map(doc=>doc.emitidaEm||doc.dataEmissao),...(details.invoiceDates||[])]),
+  due:dateList([...slips.map(doc=>doc.vencimento||doc.dataVencimento),...(details.boletoDueDates||[])])
+ };
+}
+
 const keyOf=value=>String(value||'').trim().replace(/\s+/g,' ').toUpperCase();
 
 export function osSupplierInvoiceNumbers(d,documents){
@@ -137,6 +161,8 @@ export function osPrintCover(d,index,offset=0,documents=[]){
  const notas=osSupplierInvoiceNumbers(d,documents);
  fields([['Nota fiscal do fornecedor',notas.join(' / ')],['Placas do conjunto',(d.carga.placas||[]).join(' / ')]]);
  const mode=keyOf(d.carga.modalidadeFrete||d.order?.modalidadeFrete||d.finance?.modalidadeFrete);
+ const dates=osSupplierDates(d,documents);
+ fields([['Data da compra',dates.purchase],['Emissão da nota fiscal',dates.issued],['Vencimento do boleto fornecedor',dates.due]]);
  const shipping=[d.carga.localCarregamento||d.carga.origem,d.pallets?.label].filter(Boolean);
  if(shipping.length)row(shipping.join(' · '),{color:muted});
  const freight=d.finance.freteDescontado??d.carga.freteValor;
