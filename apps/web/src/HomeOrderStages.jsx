@@ -45,7 +45,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const lock=useRef(false),pendingRequest=useRef(null);
  const intakeLock=useRef(false),refreshIntake=useRef(null),intakeManual=useRef(false);
  const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState('');
- const [supplierMailbox,setSupplierMailbox]=useState(null);
+ const [customerMailbox,setCustomerMailbox]=useState(null);
  const canPrint=String(currentUser?.perfil||'').toUpperCase()==='MASTER';
  const canSync=!!supabase&&['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
  const loads=operationRows(data).map(row=>row.load).filter(load=>load?.numeroOS&&load.status!=='CANCELADA');
@@ -75,7 +75,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   try{
    const {data:result,error}=await supabase.functions.invoke('gmail-central',{body:{action:'SYNC_SUPPLIER_INTAKE'}});
    if(error||result?.error)throw Error(result?.error||error?.message||'Não foi possível consultar as cargas recebidas.');
-   setSupplierMailbox(result.supplierMailbox||null);
+   setCustomerMailbox(result.customerMailbox||null);
    await onRefresh?.();
    setIntakeNotice((result.warnings||[]).concat(result.incomplete?['Consulta parcial do Gmail.']:[]).join(' ')||
     (manual?'Cargas recebidas atualizadas.':''));
@@ -89,12 +89,12 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   return ()=>clearInterval(timer);
  },[canSync,loadId,stage]);
 
- async function connectSupplierMailbox(){
+ async function connectCustomerMailbox(){
   const popup=window.open('','_blank');
   if(popup)popup.opener=null;
   try{
-   const {data:result,error}=await supabase.functions.invoke('gmail-central',{body:{action:'CONNECT_SUPPLIER_MAILBOX'}});
-   if(error||!result?.url)throw Error(result?.error||'Não foi possível abrir a autorização do Fiscal Votorantim.');
+   const {data:result,error}=await supabase.functions.invoke('gmail-central',{body:{action:'CONNECT_CUSTOMER_MAILBOX'}});
+   if(error||!result?.url)throw Error(result?.error||'Não foi possível abrir a autorização do Entradas Forte Atacarejo.');
    if(popup)popup.location.replace(result.url);
    else window.location.assign(result.url);
   }catch(error){
@@ -256,9 +256,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      <button type="button" data-stage-action="blocked" disabled>Abrir {nextStage.name}</button>
     </div>}
    </>:<>
-    {stage.id==='implantacao'&&canSync&&supplierMailbox&&<div>
-     {!supplierMailbox.authorized&&<button type="button" className="secondary" onClick={connectSupplierMailbox}>Autorizar Gmail Fiscal Votorantim</button>}
-     {supplierMailbox.status==='AGENDADO'&&<p>Busca do Fiscal Votorantim a partir de {new Date(supplierMailbox.startAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'})}.</p>}
+    {stage.id==='implantacao'&&canSync&&customerMailbox&&<div>
+     {!customerMailbox.authorized&&<button type="button" className="secondary" onClick={connectCustomerMailbox}>Autorizar Gmail Entradas Forte Atacarejo</button>}
     </div>}
     <ul>{stage.id==='implantacao'&&reservations.map(entry=><li key={entry.id}>
      <button type="button" disabled={!canEdit} onClick={()=>{setError('');setMessage('');setLoadId(entry.id);}}>
