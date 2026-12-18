@@ -62,3 +62,27 @@ test('o mesmo número de pedido mantém a OS reservada entre Gmail, WhatsApp e C
  assert.equal(officialNumberConflict(state,'12345').os,'OS-000021');
  assert.equal(implantationIntake(state).length,0);
 });
+
+test('recebimento em dinheiro gera registro por venda e exige comprovante sem exigir leitura bancária',()=>{
+ const cash={...sale,formaPagamento:'DINHEIRO',clienteId:'cliente'};
+ const base={cargas:[load],vendas:[cash],documentos:[]};
+ const body={categoria:'COMPROVANTE PAGAMENTO CLIENTE',vendaId:cash.id,path:'e/recibo.pdf',hash:'a'.repeat(64),filename:'recibo.pdf',
+  recebimentoDinheiro:{valor:'1,00',data:'2026-12-18'}};
+ const master={...actor,empresa_id:'e'};
+ const save=(state,b=body)=>applyWorkflow(state,{...b,action:'DOCUMENT_ADD',cargaId:load.id,requestId:String(++events)},master,
+  {id:String(events),at:'2026-12-18T14:00:00Z'});
+ assert.throws(()=>save({...base,vendas:[{...cash,atendimento:'VENDA BALCÃO'}]}),/fora do balcão/);
+ assert.throws(()=>save(base,{...body,recebimentoDinheiro:{valor:'0',data:'2026-12-18'}}),/valor positivo/);
+ assert.match(paymentSummary(base,load,{}).pendencias.join(' '),/Registre o recebimento em dinheiro/);
+ const saved=save(base).state;
+ assert.equal(saved.documentos[0].recebimentoDinheiro.valorCentavos,100);
+ assert.equal(saved.documentos[0].recebimentoDinheiro.registradoPor,'Master');
+ assert.equal(save(saved).state.documentos.length,1);
+ const reviewed=run(saved,'PAYMENT_CONFERENCE_ANALYZE',{internalPaymentReadings:{}}).state;
+ assert.equal(reviewed.cargas[0].conferenciaPagamento.vendas[0].recebido,100);
+ assert.deepEqual(reviewed.cargas[0].conferenciaPagamento.pendencias,[]);
+ const finished=run(reviewed,'OS_STAGE_COMPLETE',{stage:'conferencia'}).state;
+ assert.ok(finished.cargas[0].conferenciaPagamento.confirmadoEm);
+ assert.throws(()=>save(finished),/fora do balcão/);
+ assert.equal(paymentSummary({...base,vendas:[],vendasBalcao:[cash]},load,{}).vendas.length,0);
+});
