@@ -1,6 +1,7 @@
 import {ciplanPortalBuyer,ciplanPortalFreight,ciplanPortalItems,existingCiplanOrders} from '../gmail-central/ciplan-portal.mjs';
 import {queueInternalCancellation} from './internal-os-cancellation.mjs';
 import {saveOperationalRules} from './operational-rules.mjs';
+import {confirmPaymentSummary,paymentSummary} from './payment-conference.mjs';
 import {OS_STAGES,MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary} from './os-stages.mjs';
 import {assertSupplierTransport} from './capacity.mjs';
 import {purgeTestOrder} from './purge-test-order.mjs';
@@ -161,6 +162,14 @@ export function applyWorkflow(original,b,p,{id,at}){
  const confirmCapacity=(m,weight)=>{const check=requireCapacity(m,weight,b.capacityConfirmation,{request:b.action.startsWith('SUPPLIER_')});capacityDecision={...check,actor:p.user_id,at};return capacityDecision;};
  const purchase=()=>arr(s,'comprasFornecedor').find(x=>x.id===b.id&&(b.action==='SUPPLIER_CANCEL'||x.status!=='CANCELADO'))||fail('Pedido não localizado.');
  const load=()=>arr(s,'cargas').find(x=>x.id===b.cargaId&&x.status!=='CANCELADA')||fail('Carga não localizada.');
+ if(b.action==='PAYMENT_CONFERENCE_ANALYZE'){
+  if(!privileged(p)||!b.internalPaymentReadings)fail('Leitura de pagamentos indisponível.');
+  const c=load();
+  if(pendingOSStage(c)!=='conferencia')fail('Abra uma OS que esteja na Conferência.');
+  c.conferenciaPagamento={...paymentSummary(s,c,b.internalPaymentReadings),analisadoEm:at};
+  result={cargaId:c.id,pendencias:c.conferenciaPagamento.pendencias.length};
+  return record();
+ }
  if(b.action==='OS_STAGE_COMPLETE'){
   if(!OS_STAGES.includes(b.stage)||b.stage==='protocolo')fail('Etapa inválida.');
   const c=load();
@@ -178,6 +187,7 @@ export function applyWorkflow(original,b,p,{id,at}){
    const pending=billingStagePending(s,c);
    if(pending.length)fail(pending.join('. ')+'.');
   }
+  if(b.stage==='conferencia')confirmPaymentSummary(s,c,at,p.user_id);
   c.etapasConcluidas={...c.etapasConcluidas,[b.stage]:completion};
   return record();
  }

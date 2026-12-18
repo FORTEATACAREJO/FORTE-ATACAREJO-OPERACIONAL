@@ -2,11 +2,31 @@ import {useEffect,useRef,useState} from 'react';
 import {
  MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary
 } from '../../../supabase/functions/orders-workflow/os-stages.mjs';
+import {paymentInputs} from '../../../supabase/functions/orders-workflow/payment-conference.mjs';
 import OrdersWorkspace,{PrintOSDocuments} from './OrdersWorkspace.jsx';
 import {implantationIntake} from './implantation-intake.mjs';
 import {supabase} from './supabase';
 import {operationRows} from './operation-sheet-model.mjs';
 import {protocolLoadDate,protocolPDF} from './os-protocol-pdf.mjs';
+
+const moeda=centavos=>centavos==null?'A conferir':(centavos/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+
+function PaymentReview({review}){
+ return <section aria-label="Resultado da conferência de pagamentos">
+  {review.vendas.map(venda=><div className="ow-record" key={venda.id}>
+   <strong>{venda.cliente} · {venda.numero}</strong>
+   <p>Venda {moeda(venda.total)} · Recebido {moeda(venda.recebido)} · Boletos emitidos {moeda(venda.emitido)} · Em aberto {moeda(venda.aberto)}</p>
+  </div>)}
+  {review.documentos.length>0&&<details>
+   <summary>Números e valores dos documentos</summary>
+   <ul>{review.documentos.map(doc=><li key={doc.documentoId}>
+    {doc.arquivo} · {moeda(doc.valorCentavos)} · {doc.reference||'Número a conferir'}
+   </li>)}</ul>
+  </details>}
+  {review.pendencias.length>0?<ul>{review.pendencias.map(issue=><li key={issue}>{issue}</li>)}</ul>:
+   <p role="status">Valores conferem. Revise os originais e toque em Conferido para gravar os números.</p>}
+ </section>;
+}
 
 const stages=[
  {id:'implantacao',name:'Implantação',action:'Implantado'},
@@ -31,8 +51,13 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const selected=rows.find(load=>load.id===loadId);
  const reservations=implantationIntake(data);
  const draft=stage?.id==='implantacao'?reservations.find(row=>row.id===loadId):null;
+ const payment=selected&&stage.id==='conferencia'?paymentInputs(data,selected):null;
+ const paymentRequired=payment&&(payment.docs.length>0||payment.groups.size>0);
+ const review=selected?.conferenciaPagamento;
+ const paymentCurrent=paymentRequired&&review?.signature===payment.signature;
  const checks=selected&&stage.id==='carregamento'?loadingStagePending(data,selected):
-  selected&&stage.id==='faturamento'?billingStagePending(data,selected):[];
+  selected&&stage.id==='faturamento'?billingStagePending(data,selected):
+  paymentRequired?paymentCurrent?review.pendencias:['Faça a conferência dos pagamentos da OS.']:[];
  const protocolRows=stage?.id==='protocolo'?rows.map(load=>protocolLoadSummary(data,load)):[];
  const selectedIds=protocolRows.filter(row=>picked.includes(row.cargaId)).map(row=>row.cargaId);
  const nextStage=stages[stages.indexOf(stage)+1];
@@ -186,11 +211,18 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
      focusCargaId={selected.id} operationStage={stage.id}
      initialTab={stage.id==='carregamento'?'ordem':'cargas'} onCommit={onCommit} onRefresh={onRefresh}/>}
-    {checks.length>0&&<p id="stage-pending">Pendências: {checks.join(' · ')}</p>}
+    {canEdit&&paymentRequired&&canSync&&<section aria-label="Conferência dos pagamentos">
+     <button type="button" disabled={busy} onClick={()=>save({action:'PAYMENT_CONFERENCE_ANALYZE',cargaId:selected.id},
+      ()=>setMessage('Leitura concluída. Confira os valores e os números dos documentos.'))}>
+      {busy?'Processando…':'Conferir pagamentos com IA'}
+     </button>
+     {paymentCurrent&&<PaymentReview review={review}/>}
+    </section>}
+    {checks.length>0&&!paymentCurrent&&<p id="stage-pending">Pendências: {checks.join(' · ')}</p>}
     {canEdit&&<div className="home-stage-actions">
      <button type="button" className="home-stage-complete" disabled={busy||checks.length>0}
       data-stage-action={checks.length?'blocked':'ready'}
-      aria-describedby={checks.length?'stage-pending':undefined} onClick={complete}>{busy?'Gravando…':stage.action}</button>
+      aria-describedby={checks.length&&!paymentCurrent?'stage-pending':undefined} onClick={complete}>{busy?'Gravando…':stage.action}</button>
      <button type="button" data-stage-action="blocked" disabled>Abrir {nextStage.name}</button>
     </div>}
    </>:<>

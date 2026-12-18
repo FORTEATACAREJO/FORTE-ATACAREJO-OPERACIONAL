@@ -16,7 +16,7 @@ import {applyPalletReturn,palletDecision} from '../orders-workflow/pallet-return
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
 import {classifyCustomerPdf,customerDocumentQueries,customerDocumentScope} from './customer-documents.mjs';
 import {intakePlate,matchIntakeDriver,readBuyerTransport,readSupplierIntakeMail,resolveSupplierIntake,supplierContacts,supplierIntakeQueries,supplierRecordedReturns,supplierWhatsappIntake} from './supplier-intake.mjs';
-import {officialNumberConflict} from '../orders-workflow/official-number.mjs';
+import {officialNumberKey,officialNumberConflict} from '../orders-workflow/official-number.mjs';
 const env=(s:string)=>Deno.env.get(s)||'',url=env('SUPABASE_URL'),callback=url+'/functions/v1/gmail-central/callback',pushURL=url+'/functions/v1/gmail-central/push';
 const origins:Record<string,{project:string,app:string}>={'https://pedidos-ft.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas-app.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-fiscal.onrender.com':{project:'xmfpvvmvdkepmnvtdoio',app:'fiscal'},'https://forte-financeiro.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'financeiro'},'https://forte-frete.onrender.com':{project:'nkynfboqwfxhhxcsrawl',app:'frete'}};
 const db=createClient(url,env('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false}}),jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
@@ -91,14 +91,18 @@ async function stageSupplierIntake(empresa:string,entries:any[]){
   const known:any[]=row.estado.supplierIntake||[];
   let changed=0;
   for(const entry of entries){
-   const previous=known.find(item=>item.id===entry.id||entry.numero&&item.numero===entry.numero&&item.fornecedorId===entry.fornecedorId);
+   const orderKey=officialNumberKey(entry.numero);
+   const portal=(row.estado.ciplanPortalOrders||[]).find((item:any)=>orderKey&&officialNumberKey(item.numero)===orderKey);
+   const previous=known.find(item=>item.id===entry.id||orderKey&&officialNumberKey(item.numero)===orderKey);
+   if((previous&&previous.fornecedorId!==entry.fornecedorId)||(portal&&entry.fornecedorId!=='f-ciplan'))continue;
    const updated={...entry,...previous};
    if(entry.placa){
     for(const field of ['placa','motoristaInformado','telefoneInformado','mensagemMotoristaId'])updated[field]=entry[field];
     for(const field of ['motoristaRecebidoId','motoristaRecebidoNome','veiculoRecebidoId'])delete updated[field];
     Object.assign(updated,matchIntakeDriver(updated,fleet,row.estado.motoristas||[]));
    }
-   if(!updated.os&&updated.numero&&['Gmail','WhatsApp'].includes(updated.channel)&&!updated.cargaId&&
+   if(portal&&!updated.os)updated.os=portal.os;
+   if(!updated.os&&orderKey&&!updated.cargaId&&
     !resolveSupplierIntake(row.estado,updated)&&!officialNumberConflict(row.estado,updated.numero)){
     updated.os=nextOS(row.estado);
    }
@@ -125,7 +129,18 @@ async function supplierIntakeFromThread(t:string,full:any,contacts:any[]){
 }
 async function worker(target?:{empresa:string,queries:string[]}){const owner=crypto.randomUUID();if(!ok(await db.rpc('gmail_hub_claim',{p_owner:owner})))return {busy:true};const workerPatch=async(p:any)=>ok(await db.from('gmail_hub_config').update({...p,updated_at:new Date().toISOString()}).eq('id',true).eq('lease_owner',owner));try{
  const deadline=Date.now()+65000;
- const c=await config();if(!c?.refresh_secret_id)return {pending:'AUTORIZACAO_SERVIDOR_PENDENTE'};const t=await token(c),profile=await api(t,'/profile');if(profile.emailAddress.toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
+ const c=await config();
+ if(!target&&c?.empresa_id){
+  try{
+   const inbox=ok(await db.from('whatsapp_inbox_state').select('estado').eq('empresa_id',c.empresa_id).maybeSingle());
+   if(inbox?.estado){
+    const state=ok(await db.from('fc_app_state').select('estado').eq('empresa_id',c.empresa_id).single()).estado;
+    const entries=supplierWhatsappIntake(inbox.estado,supplierContacts(state));
+    if(entries.length)await stageSupplierIntake(c.empresa_id,entries);
+   }
+  }catch{console.warn('Consulta das entradas do WhatsApp será repetida no próximo ciclo.');}
+ }
+ if(!c?.refresh_secret_id)return {pending:'AUTORIZACAO_SERVIDOR_PENDENTE'};const t=await token(c),profile=await api(t,'/profile');if(profile.emailAddress.toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');
  let selected:any=null;
  if(target){if(target.empresa!==c.empresa_id)throw Error('Integração de outra empresa.');const pages=[];for(const q of target.queries)pages.push(await api(t,'/messages?'+new URLSearchParams({q,maxResults:'20'})));selected=selectSearchMessages(pages);await enqueue(selected.ids);if(selected.ids.length)ok(await db.from('gmail_hub_messages').update({status:'PENDENTE',attempts:0,error:null}).eq('email',CENTRAL_EMAIL).in('message_id',selected.ids));}
  else {

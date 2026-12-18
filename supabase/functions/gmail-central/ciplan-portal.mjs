@@ -1,6 +1,6 @@
 import {decodeBytes} from './domain.mjs';
 import {matchesOrder, parseCiplan} from './supplier-confirmation.mjs';
-import {officialNumberConflict} from '../orders-workflow/official-number.mjs';
+import {officialNumberConflict,officialNumberKey} from '../orders-workflow/official-number.mjs';
 
 export const ciplanPortalFreight = 'CIF';
 export const ciplanPortalPayment = '14 dias';
@@ -53,9 +53,12 @@ export function existingCiplanOrders(state, confirmation) {
 
 export function pendingCiplanOrder(state, confirmation, reserveOS) {
  const pending = state.ciplanPortalOrders || [];
- if (!confirmation || officialNumberConflict(state, confirmation.numero) ||
-     pending.some(row => row.numero === confirmation.numero || row.messageId === confirmation.messageId)) return false;
- state.ciplanPortalOrders = [...pending, {...confirmation, os:reserveOS(state)}];
+ const key=officialNumberKey(confirmation?.numero);
+ if (!key || officialNumberConflict(state, confirmation.numero) ||
+     pending.some(row => officialNumberKey(row.numero) === key || row.messageId === confirmation.messageId)) return false;
+ const earlier=(state.supplierIntake||[]).find(row=>row.os&&officialNumberKey(row.numero)===key);
+ if(earlier&&earlier.fornecedorId!=='f-ciplan')return false;
+ state.ciplanPortalOrders = [...pending, {...confirmation, os:earlier?.os||reserveOS(state)}];
  return true;
 }
 

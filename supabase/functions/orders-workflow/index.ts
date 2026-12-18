@@ -8,6 +8,8 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { applyWorkflow, matchingSupplierInvoices, matchingPalletInvoices, supplierProducts } from './domain.mjs';
 import {previewSupplierInvoice,loadSupplierInvoiceSources} from '../gmail-central/supplier-invoice-preview.mjs';
 import { palletReleaseNeeded,mayReadDriverPayment } from './complements.mjs';
+import {readPaymentDocuments} from './payment-reading.ts';
+import {pendingOSStage} from './os-stages.mjs';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type','Content-Type':'application/json'};
 Deno.serve(async(req)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers:cors});
@@ -24,7 +26,7 @@ Deno.serve(async(req)=>{
   const b=await req.json();
   // Apenas o backend autenticado define a fonte do veículo. Nunca confiar em
   // um suposto snapshot interno enviado pelo navegador.
-  delete b.internalFleetVehicle;delete b.internalSupplierInvoice;delete b.internalRegisteredDriver;
+   delete b.internalPaymentReadings;delete b.internalFleetVehicle;delete b.internalSupplierInvoice;delete b.internalRegisteredDriver;
   if(b.action==='IMPORT_DRIVERS'){
    const response=await fetch(Deno.env.get('SUPABASE_URL')+'/functions/v1/sync-frete-drivers',{method:'POST',headers:{Authorization:auth,apikey:Deno.env.get('SUPABASE_ANON_KEY')!,'Content-Type':'application/json'},body:'{}',signal:AbortSignal.timeout(25000)});
    const result=await response.json();return Response.json(result,{status:response.status,headers:cors});
@@ -47,7 +49,15 @@ Deno.serve(async(req)=>{
   const permission=await client.rpc('fc_operacao_autorizada');if(permission.error||permission.data!==true)return Response.json({error:'Aplicativo sem aprovação operacional.'},{status:403,headers:cors});
   const stateClient=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
   const {data:row,error:loadError}=await stateClient.from('fc_app_state').select('estado,versao').eq('empresa_id',p.empresa_id).single();if(loadError||!row)throw new Error('Base não encontrada. Atualize os dados.');
-  // All bulk operations use the authenticated master, tenant state and optimistic version checks.
+   if(b.action==='PAYMENT_CONFERENCE_ANALYZE'){
+    if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))throw Error('Conferência de pagamentos restrita à administração.');
+    const load=(row.estado.cargas||[]).find((c:any)=>c.id===b.cargaId&&c.status!=='CANCELADA');
+    if(!load||pendingOSStage(load)!=='conferencia')throw Error('Abra uma OS que esteja na Conferência.');
+    if(!(row.estado.workflowEvents||[]).some((event:any)=>event.requestId===b.requestId)){
+     b.internalPaymentReadings=await readPaymentDocuments(stateClient,p.empresa_id,row.estado,load,Deno.env.get('OPENAI_API_KEY')||'');
+    }
+   }
+   // All bulk operations use the authenticated master, tenant state and optimistic version checks.
   if(['REGISTRY_STATUS','REGISTRY_NEXT','REGISTRY_RETRY_ERRORS','REGISTRY_APPLY','REGISTRY_REVERSE'].includes(b.action)){
    if(p.perfil!=='MASTER')return Response.json({error:'Saneamento restrito ao Master.'},{status:403,headers:cors});
    const state=row.estado,now=Date.now(),at=new Date(now).toISOString();

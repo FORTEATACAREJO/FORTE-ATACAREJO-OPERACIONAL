@@ -1,5 +1,8 @@
 // A reference is reserved globally in the operational company, not just per supplier.
-export const officialNumberKey=v=>String(v??'').normalize('NFKC').trim().toUpperCase().replace(/\s+/g,'');
+export const officialNumberKey=v=>{
+ const key=String(v??'').normalize('NFKC').trim().toUpperCase().replace(/\s+/g,'');
+ return /^\d+$/.test(key)?key.replace(/^0+(?=\d)/,''):key;
+};
 export function officialNumberConflict(state,number,{cargaId='',orderId=''}={}){
  const key=officialNumberKey(number);if(!key)return null;
  const loads=state.cargas||[],orders=state.comprasFornecedor||[];
