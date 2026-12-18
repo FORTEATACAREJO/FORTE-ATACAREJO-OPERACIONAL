@@ -108,12 +108,12 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   }
  }
 
- async function openFiscalDanfe(sourceId){
+ async function openFiscalDocument(sourceId){
   const popup=window.open('','_blank');
   if(popup)popup.opener=null;
   try{
    const {data:result,error}=await supabase.functions.invoke('gmail-central',{body:{action:'DOWNLOAD',id:sourceId}});
-   if(error||!result?.signedUrl)throw Error('Não foi possível abrir o DANFE.');
+   if(error||!result?.signedUrl)throw Error('Não foi possível abrir o documento fiscal.');
    if(popup)popup.location.replace(result.signedUrl);
    else window.location.assign(result.signedUrl);
   }catch(error){
@@ -282,15 +282,17 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     </div>}
     <ul>{stage.id==='implantacao'&&reservations.map(entry=>{
      const fiscal=fiscalCards[entry.id];
+     const numbers=fiscal?.numbers||(fiscal?.number?[fiscal.number]:[]);
+     const documents=fiscal?.documents||(fiscal?.danfeId?[{id:fiscal.danfeId,kind:'DANFE',number:fiscal.number}]:[]);
      const driver=entry.motoristaRecebidoNome||fiscal?.driver?.name;
      const plate=entry.placa||fiscal?.driver?.plate||fiscal?.plate;
      return <li key={entry.id}>
       <button type="button" disabled={!canEdit} onClick={()=>{setError('');setMessage('');setLoadId(entry.id);}}>
        <strong>{entry.os||entry.fornecedor}</strong> {entry.os&&entry.fornecedor+' · '}Pedido {entry.numero}
-       <small>{entry.channel||'Retorno'}{fiscal?.number&&' · NF-e '+fiscal.number}</small>
+       <small>{entry.channel||'Retorno'}{numbers.length>0&&' · NF-e '+numbers.join(' / ')}</small>
        {(driver||plate)&&<small>{[driver,plate].filter(Boolean).join(' · ')}</small>}
       </button>
-      {fiscal?.danfeId&&<button type="button" className="secondary" onClick={()=>openFiscalDanfe(fiscal.danfeId)}>Abrir DANFE · NF-e {fiscal.number}</button>}
+      {documents.map(doc=><button key={doc.id} type="button" className="secondary" onClick={()=>openFiscalDocument(doc.id)}>Abrir {doc.kind} · NF-e {doc.number}</button>)}
      </li>;
     })}{rows.map(load=>{
      const notes=stage.id==='implantacao'?[...new Set([load.nfPreenchimento?.numero,
