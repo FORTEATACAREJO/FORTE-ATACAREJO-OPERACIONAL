@@ -20,6 +20,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const [stage,setStage]=useState(stages[0]),[loadId,setLoadId]=useState('');
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const [picked,setPicked]=useState([]),[note,setNote]=useState('');
+ const [handoff,setHandoff]=useState(null),[generatedProtocol,setGeneratedProtocol]=useState(null);
  const lock=useRef(false),pendingRequest=useRef(null);
  const intakeLock=useRef(false),refreshIntake=useRef(null);
  const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState('');
@@ -33,6 +34,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const checks=selected&&stage.id==='carregamento'?loadingStagePending(data,selected):[];
  const protocolRows=stage?.id==='protocolo'?rows.map(load=>protocolLoadSummary(data,load)):[];
  const selectedIds=protocolRows.filter(row=>picked.includes(row.cargaId)).map(row=>row.cargaId);
+ const nextStage=stages[stages.indexOf(stage)+1];
+ const handoffReady=handoff&&queues[handoff.next.id].some(load=>load.id===handoff.cargaId);
 
  refreshIntake.current=async (manual=false)=>{
   if(!canSync||intakeLock.current)return;
@@ -61,6 +64,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   setLoadId('');
   setError('');
   setMessage('');
+  setHandoff(null);
  }
 
  async function save(body,onSaved){
@@ -89,11 +93,19 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
 
  function complete(){
   if(!selected||checks.length)return;
-  const next=stages[stages.indexOf(stage)+1];
   save({action:'OS_STAGE_COMPLETE',stage:stage.id,cargaId:selected.id},()=>{
    setLoadId('');
-   setMessage(selected.numeroOS+' encaminhada para '+next.name+'.');
+   setHandoff({cargaId:selected.id,numeroOS:selected.numeroOS,next:nextStage});
+   setMessage(selected.numeroOS+' encaminhada para '+nextStage.name+'.');
   });
+ }
+
+ function openNextStage(){
+  if(!handoffReady)return;
+  const {next,cargaId}=handoff;
+  choose(next);
+  if(next.id==='protocolo')setPicked([cargaId]);
+  else setLoadId(cargaId);
  }
 
  function generateProtocol(){
@@ -101,6 +113,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   save({action:'OS_PROTOCOL_CREATE',cargaIds:selectedIds,observacao:note.trim()},({protocolo})=>{
    setPicked([]);
    setNote('');
+   setGeneratedProtocol(protocolo);
    setMessage(protocolo.numero+' gerado para '+protocolo.cargas.map(c=>c.os).join(', ')+'.');
    download(protocolo);
   });
@@ -116,7 +129,13 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    <h3>{stage.id==='implantacao'?'Cargas a implantar':stage.name}{(selected?.numeroOS||draft?.os)&&' · '+(selected?.numeroOS||draft?.os)}</h3>
    {error&&<p role="alert">{error}</p>}
    {message&&<p role="status">{message}</p>}
-   {stage.id==='protocolo'?<>
+   {handoff?<div className="home-stage-actions">
+    <button type="button" disabled data-stage-action="done">{stage.action}</button>
+    <button type="button" data-stage-action={handoffReady?'ready':'blocked'} disabled={!handoffReady} onClick={openNextStage}>
+     Abrir {handoff.next.name} · {handoff.numeroOS}
+    </button>
+    <button type="button" className="secondary" onClick={()=>{setHandoff(null);setMessage('');}}>Voltar às OS</button>
+   </div>:stage.id==='protocolo'?<>
     {protocolRows.length>0?<div className="home-protocol-table" tabIndex={0} role="region" aria-label="OS conferidas para gerar protocolo">
      <table><thead><tr><th scope="col">Selecionar</th><th scope="col">OS</th><th scope="col">Motorista</th><th scope="col">Cliente / destino</th><th scope="col">Data</th></tr></thead>
       <tbody>{protocolRows.map(row=>{
@@ -132,8 +151,12 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {canEdit&&protocolRows.length>0&&<div className="home-protocol-form">
      <label>Observação do protocolo<textarea rows={2} maxLength={MAX_PROTOCOL_NOTE} value={note} disabled={busy} onChange={e=>setNote(e.target.value)}/></label>
      <small>{selectedIds.length} de até {MAX_PROTOCOL_LOADS} OS por folha A4</small>
-     <button type="button" className="home-stage-complete" disabled={busy||!selectedIds.length} onClick={generateProtocol}>{busy?'Gerando…':'Gerar protocolo'}</button>
+     <button type="button" className="home-stage-complete" disabled={busy||!selectedIds.length}
+      data-stage-action={selectedIds.length?'ready':'blocked'} onClick={generateProtocol}>{busy?'Gerando…':'Gerar protocolo'}</button>
     </div>}
+    {generatedProtocol&&<button type="button" data-stage-action="ready" onClick={()=>download(generatedProtocol)}>
+     Baixar {generatedProtocol.numero}
+    </button>}
     {(data.protocolosOS||[]).length>0&&<details>
      <summary>Protocolos gerados</summary>
      <ul>{[...data.protocolosOS].reverse().map(protocol=><li key={protocol.id}>
@@ -146,17 +169,27 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     <button type="button" className="secondary" onClick={()=>setLoadId('')}>Voltar às OS</button>
     {draft.existing?.length?<p>Confira o pedido na OS já aberta. {draft.existing.map(order=><button type="button" key={order.id}
      disabled={!order.cargaId||!rows.some(load=>load.id===order.cargaId)} onClick={()=>setLoadId(order.cargaId)}>{order.numero}</button>)}</p>:
-     canEdit&&<OrdersWorkspace key={draft.id} standalone data={data} currentUser={currentUser}
-      initialTab="fornecedor" initialSupplierIntakeId={draft.id} onCommit={onCommit} onRefresh={onRefresh}/>}
+     canEdit&&<>
+      <OrdersWorkspace key={draft.id} standalone data={data} currentUser={currentUser}
+       initialTab="fornecedor" initialSupplierIntakeId={draft.id} onCommit={async body=>{
+        const result=await onCommit(body);
+        if(body.action==='SUPPLIER_CREATE'&&result.cargaId)setLoadId(result.cargaId);
+        return result;
+       }} onRefresh={onRefresh}/>
+      <button type="button" className="home-stage-complete" data-stage-action="blocked" disabled>Implantado</button>
+     </>}
    </>:selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
      focusCargaId={selected.id} operationStage={stage.id}
      initialTab={stage.id==='carregamento'?'ordem':'cargas'} onCommit={onCommit} onRefresh={onRefresh}/>}
     {checks.length>0&&<p id="loading-stage-pending">Pendências: {checks.join(' · ')}</p>}
-    {canEdit&&<button type="button" className="home-stage-complete" disabled={busy||checks.length>0}
-     data-loading-action={stage.id==='carregamento'?checks.length?'blocked':'ready':undefined}
-     aria-describedby={checks.length?'loading-stage-pending':undefined} onClick={complete}>{busy?'Gravando…':stage.action}</button>}
+    {canEdit&&<div className="home-stage-actions">
+     <button type="button" className="home-stage-complete" disabled={busy||checks.length>0}
+      data-stage-action={checks.length?'blocked':'ready'}
+      aria-describedby={checks.length?'loading-stage-pending':undefined} onClick={complete}>{busy?'Gravando…':stage.action}</button>
+     <button type="button" data-stage-action="blocked" disabled>Abrir {nextStage.name}</button>
+    </div>}
    </>:<>
     {stage.id==='implantacao'&&canSync&&<button type="button" className="secondary" disabled={intakeBusy} onClick={()=>refreshIntake.current?.(true)}>
      {intakeBusy?'Buscando cargas…':'Buscar no Gmail e WhatsApp'}
