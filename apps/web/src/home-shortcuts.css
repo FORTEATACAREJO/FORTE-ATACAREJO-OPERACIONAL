@@ -33,13 +33,20 @@
  margin-bottom:12px;
 }
 .forte-home .home-order-stages button {
+ background:#e4eef9!important;
+ color:#163454!important;
+ opacity:1;
  min-height:44px;
  padding:6px 3px;
  font-size:12px;
  white-space:normal;
  text-transform:none;
 }
-.forte-home .home-order-stages button[aria-expanded=true] {background:#163d72}
+.forte-home .home-order-stages button[aria-expanded=true] {
+ background:#163d72!important;
+ color:#fff!important;
+}
+.forte-home .home-order-stages .home-stage-count {color:inherit!important}
 .forte-home .home-stage-panel {min-width:0;margin-bottom:12px}
 .forte-home .home-stage-panel ul {display:grid;gap:6px;padding:0;list-style:none}
 .forte-home .home-stage-panel li button {width:100%;text-align:left;text-transform:none}
