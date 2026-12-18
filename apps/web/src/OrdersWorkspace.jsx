@@ -1002,7 +1002,8 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    {error&&<p role="alert" className="ow-error">{error}</p>}
    {message&&<p role="status" className="ow-success">{message}</p>}
    {billing?dossier?.clients?.flatMap(client=>client.salesGroups.map(group=>{
-    const items=client.deliverySales.filter(sale=>(sale.grupoPedidoId||sale.id)===group.id&&!sale.excluidaEm&&!/REPROVAD|ANULAD/i.test(sale.status||''));
+    const items=dossier.sales.filter(sale=>String(sale.clienteId||sale.cliente||sale.id)===client.id&&
+     (sale.grupoPedidoId||sale.id)===group.id&&!sale.excluidaEm&&!/REPROVAD|ANULAD/i.test(sale.status||''));
     const sale=items[0];
     if(!sale)return null;
     const ids=new Set([group.id,...items.map(item=>item.id)]);
