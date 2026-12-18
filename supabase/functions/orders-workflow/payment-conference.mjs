@@ -143,10 +143,11 @@ export function paymentSummary(state,load,readings){
   if(paid.some(pay=>pay.barcode&&boletos.some(row=>row.barcode===pay.barcode&&row.valorCentavos!==pay.valorCentavos))){
    issues.push(group.numero+' · O comprovante diverge do valor do boleto vinculado.');
   }
-  if(group.total===null||recebido+(group.boleto?aberto:0)!==group.total||(!group.boleto&&aberto)){
+  const documentado=recebido+(group.boleto?aberto:0);
+  if(group.total===null||documentado!==group.total||(!group.boleto&&aberto)){
    issues.push(group.numero+' · Os documentos não cobrem o valor da venda conforme a forma de pagamento.');
   }
-  return {...group,recebido,emitido,aberto};
+  return {...group,recebido,emitido,aberto,documentado};
  });
  return {signature,documentos:rows,vendas,pendencias:[...new Set(issues)]};
 }
