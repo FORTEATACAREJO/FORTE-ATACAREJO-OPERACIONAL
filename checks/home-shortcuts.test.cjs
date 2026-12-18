@@ -14,7 +14,12 @@ const harness=build({
  function Fixture(){
   const [data,setData]=useState({cargas:[carga],documentos:[{cargaId:'c1',categoria:'XML NF',validationStatus:'RECEBIDO'}]});
   useEffect(()=>{window.confirmOrder=()=>setData({...data,cargas:[{...data.cargas[0],ordemRevisadaEm:'2026-12-18'}]});},[data]);
-  return <Home orderStages={canView&&<Stages data={data} canEdit={canEdit}/>}
+  async function commit({stage,cargaId}){
+   setData(previous=>({...previous,cargas:previous.cargas.map(load=>load.id===cargaId?
+    {...load,etapasConcluidas:{...load.etapasConcluidas,[stage]:{em:'2026-12-18'}}}:load)}));
+   return {cargaId};
+  }
+  return <Home orderStages={canView&&<Stages data={data} canEdit={canEdit} onCommit={commit}/>}
    onNewOrder={canEdit?()=>window.events.push('nova-compra'):undefined}/>;
  }
  createRoot(document.getElementById('root')).render(<Fixture/>);`,resolveDir:process.cwd(),loader:'jsx'},
@@ -66,7 +71,7 @@ test('usuário de consulta vê a fila e acesso sem permissão mantém o atalho p
  }
 });
 
-test('Carregado muda de bloqueado para disponível ao receber a confirmação gravada',async()=>{
+test('cada etapa libera a próxima para a mesma OS depois da confirmação gravada',async()=>{
  const dom=await fixture('loading');const d=dom.window.document;
  const find=async selector=>{
   for(let i=0;i<100&&!d.querySelector(selector);i++)await new Promise(r=>setTimeout(r,5));
@@ -75,11 +80,27 @@ test('Carregado muda de bloqueado para disponível ao receber a confirmação gr
  try{
   d.querySelectorAll('.home-order-stages button')[1].click();
   (await find('.home-stage-panel li button')).click();
-  assert.equal((await find('[data-loading-action="blocked"]')).disabled,true);
+  assert.equal((await find('[data-stage-action="blocked"].home-stage-complete')).disabled,true);
   dom.window.confirmOrder();
-  const ready=await find('[data-loading-action="ready"]');
+  const ready=await find('[data-stage-action="ready"].home-stage-complete');
   assert.equal(ready.disabled,false);
   assert.equal(ready.textContent,'Carregado');
+  for(const [action,next] of [['Carregado','Faturamento'],['Faturado','Conferência'],['Conferido','Protocolo']]){
+   const button=await find('.home-stage-complete[data-stage-action="ready"]');
+   assert.equal(button.textContent,action);
+   const blocked=await find('.home-stage-actions button[data-stage-action="blocked"]:not(.home-stage-complete)');
+   assert.equal(blocked.textContent,'Abrir '+next);
+   assert.equal(blocked.disabled,true);
+   button.click();
+   assert.equal((await find('[data-stage-action="done"]')).textContent,action);
+   const open=await find('.home-stage-actions button[data-stage-action="ready"]:not(.home-stage-complete)');
+   assert.equal(open.textContent,'Abrir '+next+' · OS-000007');
+   open.click();
+   for(let i=0;i<100&&!d.querySelector('.home-stage-panel h3').textContent.startsWith(next);i++)await new Promise(r=>setTimeout(r,5));
+   assert.match(d.querySelector('.home-stage-panel h3').textContent,new RegExp('^'+next));
+  }
+  assert.equal((await find('input[aria-label="Selecionar OS-000007"]')).checked,true);
+  assert.equal((await find('.home-stage-complete[data-stage-action="ready"]')).textContent,'Gerar protocolo');
  }finally{dom.window.close();}
 });
 
