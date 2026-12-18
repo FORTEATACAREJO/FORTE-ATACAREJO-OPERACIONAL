@@ -35,7 +35,21 @@ test('boleto e sua baixa são conferidos por venda e não somados duas vezes',()
  const open=paymentSummary({...state(),documentos:[boleto]},load,readings);
  assert.equal(open.vendas[0].recebido,0);
  assert.equal(open.vendas[0].aberto,100);
+ assert.equal(open.vendas[0].documentado,100);
+ assert.equal(result.vendas[0].documentado,100);
  assert.deepEqual(open.pendencias,[]);
+});
+
+test('boleto, Pix e depósito documentam suas próprias vendas sem dar baixa no boleto',()=>{
+ const pix={...sale,id:'pix',numeroVenda:'VEN-PIX',formaPagamento:'PIX',totalGeral:1.25};
+ const deposit={...sale,id:'deposito',numeroVenda:'VEN-DEP',formaPagamento:'DEPÓSITO',totalGeral:2};
+ const p1={...payment,id:'pix-doc',vendaId:pix.id,hash:'pix-hash'};
+ const p2={...payment,id:'dep-doc',vendaId:deposit.id,hash:'dep-hash'};
+ const state={cargas:[load],vendas:[sale,pix,deposit],documentos:[boleto,p1,p2]};
+ const result=paymentSummary(state,load,{boleto:readings.boleto,'pix-doc':{...readings.paid,barcode:'',valorCentavos:125},
+  'dep-doc':paymentReading({instituicao:'BANCO',autenticacao:'ABC12345678',valorCentavos:200,efetivado:true},'pagamento')});
+ assert.deepEqual(result.pendencias,[]);
+ assert.deepEqual(result.vendas.map(v=>[v.documentado,v.recebido]),[[100,0],[125,125],[200,200]]);
 });
 
 test('conferência grava a identificação, detecta o mesmo pagamento reanexado e exige revisão se mudar o valor',()=>{
@@ -86,3 +100,4 @@ test('recebimento em dinheiro gera registro por venda e exige comprovante sem ex
  assert.throws(()=>save(finished),/fora do balcão/);
  assert.equal(paymentSummary({...base,vendas:[],vendasBalcao:[cash]},load,{}).vendas.length,0);
 });
+

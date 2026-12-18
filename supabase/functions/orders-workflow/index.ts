@@ -77,7 +77,7 @@ Deno.serve(async(req)=>{
     };
     const {docs,signature}=paymentInputs(state,load);
     const reviewed=load.conferenciaPagamento?.signature===signature?load.conferenciaPagamento.documentos||[]:[];
-    const missing=new Set<string>(docs.filter(({doc,tipo,vendaId}:any)=>vendaId&&tipo==='pagamento'&&!doc.recebimentoDinheiro&&
+    const missing=new Set<string>(docs.filter(({doc,vendaId}:any)=>vendaId&&!doc.recebimentoDinheiro&&
      !reviewed.some((item:any)=>item.documentoId===doc.id&&item.hash===doc.hash&&Number.isSafeInteger(item.valorCentavos))).map(({doc}:any)=>doc.id));
     const [pix,readings]=await Promise.all([
      readFreightPix().catch(()=>null),
