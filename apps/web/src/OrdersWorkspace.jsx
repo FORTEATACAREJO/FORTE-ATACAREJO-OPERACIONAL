@@ -172,7 +172,9 @@ export function PrintOSDocuments({data,load}){
   try{
    const dossier=buildPedidosFTDossier(data,load.id);
    const documents=documentsForLoad(data,load,true,dossier);
-   const bytes=await assembleOSPrintPDF(dossier,documents,readPrintDocument);
+   const details=supabase?await supabase.functions.invoke('orders-workflow',{body:{action:'OS_PRINT_DETAILS',cargaId:load.id}})
+    .then(({data,error})=>error?{}:data||{}).catch(()=>({})):{};
+   const bytes=await assembleOSPrintPDF({...dossier,printDetails:details},documents,readPrintDocument);
    const pdfUrl=URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
    setUrl(pdfUrl);
    if(preview&&!preview.closed)preview.location.replace(pdfUrl);

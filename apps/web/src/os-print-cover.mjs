@@ -1,10 +1,14 @@
 import {jsPDF} from 'jspdf';
+import {paymentInputs} from '../../../supabase/functions/orders-workflow/payment-conference.mjs';
 import {validKey} from '../../../supabase/functions/gmail-central/intake.mjs';
 
 const navy=[21,46,64],muted=[72,88,102],pale=[237,245,247],red=[173,19,55];
 const fmt=value=>value==null||value===''||!Number.isFinite(Number(value))?'Pendente':
  Number(value).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
-const qty=value=>Number(value).toLocaleString('pt-BR');
+const qty=value=>value==null||value===''?'—':Number(value).toLocaleString('pt-BR');
+const unit=value=>value==null||value===''||!Number.isFinite(Number(value))?'Pendente':
+ Number(value).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:4});
+const lineTotal=(item,price,total)=>total??(item.qtd!=null&&item.qtd!==''&&price!=null&&price!==''?Number(item.qtd)*Number(price):null);
 const clean=value=>String(value??'').trim()||'—';
 const day=value=>/^\d{4}-\d{2}-\d{2}/.test(value||'')?value.slice(0,10).split('-').reverse().join('/'):'—';
 
@@ -40,7 +44,8 @@ function salesByDestination(d){
   const vendas=groups.get(destination).vendas;
   const groupKey=JSON.stringify([clientId,id]);
   const venda=vendas.get(groupKey)||{nome:client?.nome||sale.cliente||'Cliente',numero:sale.numeroVenda||client?.salesGroups.find(group=>group.id===id)?.numero,
-   total:0,pagamentos:new Set()};
+   id,items:[],total:0,pagamentos:new Set()};
+  venda.items.push(sale);
   const quantity=sale.qtd, unit=sale.precoUnitario;
   const amount=sale.totalGeral??sale.totalVenda??(quantity!=null&&unit!=null?Number(quantity)*Number(unit):null);
   venda.total=amount!=null&&amount!==''&&Number.isFinite(Number(amount))&&venda.total!=null?venda.total+Math.round(Number(amount)*100):null;
@@ -49,6 +54,18 @@ function salesByDestination(d){
   vendas.set(groupKey,venda);
  }
  return groups;
+}
+
+function proofText(entries,review,readings){
+ if(!entries.length)return 'Comprovantes: nenhum anexado';
+ const values=entries.map(({doc})=>{
+  if(doc.recebimentoDinheiro)return {amount:doc.recebimentoDinheiro.valorCentavos};
+  const registered=review.find(r=>r.documentoId===doc.id&&r.hash===doc.hash);
+  const reading=Number.isSafeInteger(registered?.valorCentavos)?registered:readings[doc.id];
+  return {amount:reading?.valorCentavos, caution:reading?.efetivado!==true?' (sem confirmação)':registered?'':' (lido no anexo)'};
+ });
+ return 'Comprovantes: '+values.map(value=>Number.isSafeInteger(value.amount)?
+  fmt(value.amount/100)+(value.caution||''):'valor a conferir').join(' + ');
 }
 
 export function osPrintCover(d,index,offset=0,documents=[]){
@@ -62,21 +79,21 @@ export function osPrintCover(d,index,offset=0,documents=[]){
  function fill(color,x,top,w,h){pdf.setFillColor(...color);pdf.rect(x,top,w,h,'F');}
  function page(){
   if(y)pdf.addPage();
-  fill(navy,0,0,210,36);fill(red,0,0,2,36);
-  font(9,true,[218,233,238]);pdf.text('FORTE ATACAREJO  •  USO INTERNO',left,11);
-  font(19,true,[255,255,255]);pdf.text('Ordem de serviço',left,25);
-  font(13,true,[255,255,255]);pdf.text(os,right,25,{align:'right'});
-  y=44;
+  fill(navy,0,0,210,29);fill(red,0,0,2,29);
+  font(9,true,[218,233,238]);pdf.text('FORTE ATACAREJO  •  USO INTERNO',left,9);
+  font(19,true,[255,255,255]);pdf.text('Ordem de serviço',left,21);
+  font(13,true,[255,255,255]);pdf.text(os,right,21,{align:'right'});
+  y=34;
  }
  function room(height){if(y+height>277)page();}
  function section(title){
-  room(20);fill(pale,left,y,width,8);font(11,true);pdf.text(title,left+3,y+5.5);y+=12;
+  room(13);fill(pale,left,y,width,6);font(10,true);pdf.text(title,left+3,y+4.2);y+=9;
  }
  function fields(entries){
   const col=width/entries.length;
   font(11,true);
   const values=entries.map(([,value])=>pdf.splitTextToSize(clean(value),col-7));
-  const h=Math.max(...values.map(lines=>lines.length))*4.7+8;
+  const h=Math.max(...values.map(lines=>lines.length))*4.4+6;
   room(h);
   entries.forEach(([label],i)=>{
    const x=left+i*col;
@@ -86,20 +103,31 @@ export function osPrintCover(d,index,offset=0,documents=[]){
   y+=h;
  }
  function row(value,{bold=false,color=navy}={}){
-  font(10,bold,color);
+  font(9.4,bold,color);
   const lines=pdf.splitTextToSize(value,width);
-  for(const line of lines){room(5);font(10,bold,color);pdf.text(line,left,y+3.4);y+=4.7;}
+  for(const line of lines){room(5);font(9.4,bold,color);pdf.text(line,left,y+3.4);y+=4.15;}
+ }
+ function itemLine(name,amount,price,total,heading=false){
+  const columns=[left+106,left+144,right];
+  const labels=heading?['Qtd.','Unitário','Total']:[qty(amount),unit(price),fmt(total)];
+  font(9,heading);
+  const lines=pdf.splitTextToSize(name,columns[0]-left-11);
+  const height=lines.length*4+1;
+  room(height);font(9,heading);
+  pdf.text(lines,left,y+3,{lineHeightFactor:1.18});
+  labels.forEach((label,i)=>pdf.text(label,columns[i],y+3,{align:'right'}));
+  y+=height;
  }
  function indexRow(entry){
-  font(10);
+  font(9.4);
   const lines=pdf.splitTextToSize(entry.title,width-18);
   const lineCount=lines.length;
-  room(lineCount*4.7+2);
-  font(10);pdf.text(lines,left+3,y+3.5,{lineHeightFactor:1.2});
+  room(lineCount*4+2);
+  font(9.4);pdf.text(lines,left+3,y+3.5,{lineHeightFactor:1.2});
   font(10,true);
   const first=entry.first+offset,last=entry.last+offset;
   pdf.text(first===last?String(first):first+'–'+last,right-3,y+3.5,{align:'right'});
-  y+=lineCount*4.7+1;
+  y+=lineCount*4+1;
  }
 
  page();
@@ -107,20 +135,47 @@ export function osPrintCover(d,index,offset=0,documents=[]){
  fields([['Motorista',d.carga.motorista||d.driver?.nome],['Data de carregamento',day(d.carga.dataCarregamento)]]);
  const notas=osSupplierInvoiceNumbers(d,documents);
  fields([['Nota fiscal do fornecedor',notas.join(' / ')],['Placas do conjunto',(d.carga.placas||[]).join(' / ')]]);
- const shipping=[d.carga.localCarregamento||d.carga.origem,d.carga.modalidadeFrete,d.pallets?.label].filter(Boolean);
+ const mode=keyOf(d.carga.modalidadeFrete||d.order?.modalidadeFrete||d.finance?.modalidadeFrete);
+ const shipping=[d.carga.localCarregamento||d.carga.origem,d.pallets?.label].filter(Boolean);
  if(shipping.length)row(shipping.join(' · '),{color:muted});
- if(!d.sales.length&&d.carga.destino)fields([['Destino da carga',d.carga.destino]]);
- const products=new Map();
- for(const item of d.carga.itens||d.items||[]){
-  if(!item.produto||!Number.isFinite(Number(item.qtd)))continue;
-  products.set(item.produto,(products.get(item.produto)||0)+Number(item.qtd));
+ const freight=d.finance.freteDescontado??d.carga.freteValor;
+ const payment=mode==='FOB'?'Frete FOB combinado '+fmt(freight)
+  +(Number(d.carga.fretePorTon)>0?' · '+fmt(d.carga.fretePorTon)+'/t':''):'Frete '+(mode||'a conferir');
+ row(payment,{bold:true});
+ if(mode==='FOB')row('Chave Pix do frete · '+(d.printDetails?.pix||'A conferir'),{color:muted});
+ if(!d.sales.length&&d.carga.destino)row('Destino · '+d.carga.destino);
+ y+=3;
+ section('Compra do fornecedor');
+ const purchased=d.order?.itens?.length?d.order.itens:d.carga.itensPedido?.length?d.carga.itensPedido:d.items||[];
+ if(purchased.length)itemLine('Produto',0,0,0,true);
+ for(const item of purchased)itemLine(clean(item.produto),item.qtd,item.custoUnitario,lineTotal(item,item.custoUnitario,item.total));
+ row('Total da compra '+fmt(d.finance.custoFornecedor)+'   |   Total das vendas '+fmt(d.finance.receitaVendas)+
+  '   |   Resultado após frete '+fmt(d.finance.resultadoAposFrete),{bold:true});
+ const proofState={cargas:[d.carga],vendas:d.sales,documentos:documents};
+ const {docs}=paymentInputs(proofState,d.carga);
+ const receiptDocs=docs.filter(entry=>entry.tipo==='pagamento');
+ const review=d.carga.conferenciaPagamento?.documentos||[];
+ const readings=d.printDetails?.proofs||{};
+ const shown=new Set();
+ if(d.sales.length){
+  y+=3;section('Clientes, entregas e valores de venda');
+  for(const {destino,vendas} of salesByDestination(d).values()){
+   room(17);row(destino?'Entrega · '+destino:'Endereço da entrega a conferir',{bold:true,color:muted});
+   for(const venda of vendas.values()){
+    room(17);
+    const total=venda.total===null?null:venda.total/100;
+    const identity=[venda.nome,venda.numero].filter(Boolean).join(' · ');
+    const terms=[...venda.pagamentos].join(' / ');
+    row(identity+'  |  Total '+fmt(total)+(terms?'  |  '+terms:''),{bold:true});
+    itemLine('Produto',0,0,0,true);
+    for(const item of venda.items)itemLine(clean(item.produto),item.qtd,item.precoUnitario,lineTotal(item,item.precoUnitario,item.totalVenda));
+    const proofs=receiptDocs.filter(entry=>entry.vendaId===venda.id);
+    if(!shown.has(venda.id))row(proofText(proofs,review,readings),{color:muted});
+    shown.add(venda.id);y+=2;
+   }
+  }
  }
- if(products.size)row([...products].map(([name,amount])=>name+' × '+qty(amount)).join(' · '),{color:muted});
- y+=2;
- section('Resumo financeiro');
- fields([['Compra',fmt(d.finance.custoFornecedor)],['Vendas',fmt(d.finance.receitaVendas)],['Resultado após frete',fmt(d.finance.resultadoAposFrete)]]);
- row('Frete descontado '+fmt(d.finance.freteDescontado)+'   •   Distribuição '+clean(d.reconciliation.status),{color:muted});
- y+=5;
+ y+=3;
  section('Índice da documentação');
  if(!index.length)row('Nenhum documento vinculado.');
  let lastGroup='';
@@ -128,22 +183,9 @@ export function osPrintCover(d,index,offset=0,documents=[]){
   if(entry.group!==lastGroup){
    room(13);font(10,true,muted);pdf.text(entry.group,left+3,y+3.5);
    pdf.text('Pág.',right-3,y+3.5,{align:'right'});
-   y+=5.5;lastGroup=entry.group;
+   y+=4.6;lastGroup=entry.group;
   }
   indexRow(entry);
- }
- if(d.sales.length){
-  y+=4;section('Clientes, entregas e valores de venda');
-  for(const {destino,vendas} of salesByDestination(d).values()){
-   room(15);row(destino?'Entrega · '+destino:'Endereço da entrega a conferir',{bold:true});
-   for(const venda of vendas.values()){
-    const total=venda.total===null?null:venda.total/100;
-    const identity=[venda.nome,venda.numero].filter(Boolean).join(' · ');
-    const terms=[...venda.pagamentos].join(' / ');
-    row(identity+'  |  '+fmt(total)+(terms?'  |  '+terms:''));
-   }
-   y+=2;
-  }
  }
  for(let i=1;i<=pdf.getNumberOfPages();i++){
   pdf.setPage(i);font(8,false,muted);

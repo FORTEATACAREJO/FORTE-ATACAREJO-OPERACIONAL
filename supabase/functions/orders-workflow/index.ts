@@ -8,6 +8,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { applyWorkflow, matchingSupplierInvoices, matchingPalletInvoices, supplierProducts } from './domain.mjs';
 import {previewSupplierInvoice,loadSupplierInvoiceSources} from '../gmail-central/supplier-invoice-preview.mjs';
 import { palletReleaseNeeded,mayReadDriverPayment } from './complements.mjs';
+import {paymentInputs} from './payment-conference.mjs';
 import {readPaymentDocuments} from './payment-reading.ts';
 import {pendingOSStage} from './os-stages.mjs';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type','Content-Type':'application/json'};
@@ -49,6 +50,43 @@ Deno.serve(async(req)=>{
   const permission=await client.rpc('fc_operacao_autorizada');if(permission.error||permission.data!==true)return Response.json({error:'Aplicativo sem aprovação operacional.'},{status:403,headers:cors});
   const stateClient=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
   const {data:row,error:loadError}=await stateClient.from('fc_app_state').select('estado,versao').eq('empresa_id',p.empresa_id).single();if(loadError||!row)throw new Error('Base não encontrada. Atualize os dados.');
+   if(b.action==='OS_PRINT_DETAILS'){
+    if(p.perfil!=='MASTER')return Response.json({error:'Documentação completa restrita ao Master.'},{status:403,headers:cors});
+    const state=row.estado;
+    const load=(state.cargas||[]).find((c:any)=>c.id===b.cargaId);
+    if(!load)throw Error('OS não localizada.');
+    const mode=String(load.modalidadeFrete||(state.comprasFornecedor||[]).find((o:any)=>o.id===load.compraFornecedorId)?.modalidadeFrete||'').toUpperCase();
+    const readFreightPix=async()=>{
+     if(mode!=='FOB'||!load.motoristaId)return '';
+     const scopes=stateClient.from('fc_frota_vinculos').select('veiculo_id').eq('empresa_id',p.empresa_id).eq('motorista_operacional_id',load.motoristaId);
+     const {data:link,error}=await (load.vinculoFrotaId?scopes.eq('id',load.vinculoFrotaId):scopes.is('fim_em',null)).maybeSingle();
+     if(error)throw error;
+     if(link){
+      if(load.veiculoId&&load.veiculoId!==link.veiculo_id)return '';
+      const vehicle=await stateClient.from('fc_veiculos').select('id,placa').eq('empresa_id',p.empresa_id).eq('id',link.veiculo_id).maybeSingle();
+      if(vehicle.error)throw vehicle.error;
+      const plate=(value:unknown)=>String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+      if(!vehicle.data||!plate(load.placas?.[0])||plate(vehicle.data.placa)!==plate(load.placas?.[0]))return '';
+      const pix=await stateClient.from('fc_veiculo_pix').select('chave_pix').eq('veiculo_id',vehicle.data.id).maybeSingle();
+      if(pix.error)throw pix.error;
+      return pix.data?.chave_pix||'';
+     }
+     if(load.vinculoFrotaId||load.veiculoId)return '';
+     const driver=(state.motoristas||[]).find((m:any)=>m.id===load.motoristaId);
+     return driver?.chavePix||driver?.pix||driver?.chave_pix||'';
+    };
+    const {docs,signature}=paymentInputs(state,load);
+    const reviewed=load.conferenciaPagamento?.signature===signature?load.conferenciaPagamento.documentos||[]:[];
+    const missing=new Set<string>(docs.filter(({doc,tipo,vendaId}:any)=>vendaId&&tipo==='pagamento'&&!doc.recebimentoDinheiro&&
+     !reviewed.some((item:any)=>item.documentoId===doc.id&&item.hash===doc.hash&&Number.isSafeInteger(item.valorCentavos))).map(({doc}:any)=>doc.id));
+    const [pix,readings]=await Promise.all([
+     readFreightPix().catch(()=>null),
+     readPaymentDocuments(stateClient,p.empresa_id,state,load,Deno.env.get('OPENAI_API_KEY')||'',missing).catch(()=>({}))
+    ]);
+    const proofs=Object.fromEntries(Object.entries(readings).filter(([_,r]:any)=>Number.isSafeInteger(r.valorCentavos))
+     .map(([id,r]:any)=>[id,{valorCentavos:r.valorCentavos,efetivado:r.efetivado}]));
+    return Response.json({pix,proofs},{headers:cors});
+   }
    if(b.action==='PAYMENT_CONFERENCE_ANALYZE'){
     if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))throw Error('Conferência de pagamentos restrita à administração.');
     const load=(row.estado.cargas||[]).find((c:any)=>c.id===b.cargaId&&c.status!=='CANCELADA');
