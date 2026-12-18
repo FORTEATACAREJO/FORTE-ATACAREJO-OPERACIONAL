@@ -8,7 +8,7 @@ const toBase64 = (bytes: Uint8Array) => {
 };
 
 export async function readPaymentDocuments(db:any,empresa:string,state:any,load:any,key:string){
- const {docs} = paymentInputs(state,load);
+ const docs=paymentInputs(state,load).docs.filter(({doc})=>!doc.recebimentoDinheiro);
  if(!docs.length)return {};
  if(!key)throw Error('Leitura de pagamentos por IA indisponível. A chave de IA não está configurada.');
  const out:Record<string,any>={};
