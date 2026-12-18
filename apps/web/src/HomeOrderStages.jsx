@@ -37,14 +37,15 @@ const stages=[
  {id:'protocolo',name:'Protocolo'}
 ];
 
-export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh}){
+export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh,renderHeading}){
  const [stage,setStage]=useState(stages[0]),[loadId,setLoadId]=useState('');
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const [picked,setPicked]=useState([]),[note,setNote]=useState('');
  const [handoff,setHandoff]=useState(null),[generatedProtocol,setGeneratedProtocol]=useState(null);
  const lock=useRef(false),pendingRequest=useRef(null);
- const intakeLock=useRef(false),refreshIntake=useRef(null);
+ const intakeLock=useRef(false),refreshIntake=useRef(null),intakeManual=useRef(false);
  const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState('');
+ const [supplierMailbox,setSupplierMailbox]=useState(null);
  const canPrint=String(currentUser?.perfil||'').toUpperCase()==='MASTER';
  const canSync=!!supabase&&['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
  const loads=operationRows(data).map(row=>row.load).filter(load=>load?.numeroOS&&load.status!=='CANCELADA');
@@ -69,10 +70,12 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   if(!canSync||intakeLock.current)return;
   intakeLock.current=true;
   setIntakeBusy(true);
+  intakeManual.current=manual;
   if(manual)setIntakeNotice('');
   try{
    const {data:result,error}=await supabase.functions.invoke('gmail-central',{body:{action:'SYNC_SUPPLIER_INTAKE'}});
    if(error||result?.error)throw Error(result?.error||error?.message||'Não foi possível consultar as cargas recebidas.');
+   setSupplierMailbox(result.supplierMailbox||null);
    await onRefresh?.();
    setIntakeNotice((result.warnings||[]).concat(result.incomplete?['Consulta parcial do Gmail.']:[]).join(' ')||
     (manual?'Cargas recebidas atualizadas.':''));
@@ -85,6 +88,20 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   const timer=setInterval(()=>{if(document.visibilityState==='visible')refreshIntake.current?.();},120000);
   return ()=>clearInterval(timer);
  },[canSync,loadId,stage]);
+
+ async function connectSupplierMailbox(){
+  const popup=window.open('','_blank');
+  if(popup)popup.opener=null;
+  try{
+   const {data:result,error}=await supabase.functions.invoke('gmail-central',{body:{action:'CONNECT_SUPPLIER_MAILBOX'}});
+   if(error||!result?.url)throw Error(result?.error||'Não foi possível abrir a autorização do Fiscal Votorantim.');
+   if(popup)popup.location.replace(result.url);
+   else window.location.assign(result.url);
+  }catch(error){
+   popup?.close();
+   setIntakeNotice(error.message);
+  }
+ }
 
  function choose(next){
   if(stage===next)return;
@@ -147,7 +164,12 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   });
  }
 
+ const searchButton=canSync&&<button type="button" className="home-gmail-search" disabled={busy||intakeBusy} onClick={()=>refreshIntake.current?.(true)}>
+  {intakeBusy?'Buscando…':'Buscar no Gmail'}
+ </button>;
  return <>
+  {renderHeading?renderHeading(searchButton):searchButton}
+  {intakeNotice&&(stage.id==='implantacao'||intakeManual.current)&&<p role="status" className="home-intake-notice">{intakeNotice}</p>}
   <nav className="home-order-stages" aria-label="Etapas da OS">
    {stages.map(item=><button key={item.id} type="button" aria-expanded={stage===item} disabled={busy} onClick={()=>choose(item)}>
     {item.name} <span className="home-stage-count">{queues[item.id].length+(item.id==='implantacao'?reservations.length:0)}</span>
@@ -234,10 +256,10 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      <button type="button" data-stage-action="blocked" disabled>Abrir {nextStage.name}</button>
     </div>}
    </>:<>
-    {stage.id==='implantacao'&&canSync&&<button type="button" className="secondary" disabled={intakeBusy} onClick={()=>refreshIntake.current?.(true)}>
-     {intakeBusy?'Buscando cargas…':'Buscar no Gmail e WhatsApp'}
-    </button>}
-    {stage.id==='implantacao'&&intakeNotice&&<p role="status">{intakeNotice}</p>}
+    {stage.id==='implantacao'&&canSync&&supplierMailbox&&<div>
+     {!supplierMailbox.authorized&&<button type="button" className="secondary" onClick={connectSupplierMailbox}>Autorizar Gmail Fiscal Votorantim</button>}
+     {supplierMailbox.status==='AGENDADO'&&<p>Busca do Fiscal Votorantim a partir de {new Date(supplierMailbox.startAt).toLocaleString('pt-BR',{timeZone:'America/Sao_Paulo',dateStyle:'short',timeStyle:'short'})}.</p>}
+    </div>}
     <ul>{stage.id==='implantacao'&&reservations.map(entry=><li key={entry.id}>
      <button type="button" disabled={!canEdit} onClick={()=>{setError('');setMessage('');setLoadId(entry.id);}}>
       <strong>{entry.os||entry.fornecedor}</strong> {entry.os&&entry.fornecedor+' · '}Pedido {entry.numero}

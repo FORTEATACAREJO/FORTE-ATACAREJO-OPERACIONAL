@@ -8,7 +8,7 @@ const harness=build({
  import {createRoot} from 'react-dom/client';
  import Home from './apps/web/src/HomeCompactV47.jsx';
  import Stages from './apps/web/src/HomeOrderStages.jsx';
- const canView=window.role!=='none',canEdit=['full','loading'].includes(window.role);
+ const canView=window.role!=='none',canEdit=['full','loading','gmail'].includes(window.role);
  const carga={id:'c1',numeroOS:'OS-000007',fornecedor:'CIPLAN'};
  if(window.role==='loading')Object.assign(carga,{motoristaId:'m1',numeroPedidoFornecedor:'1234',etapasConcluidas:{implantacao:{em:'2026-12-17'}}});
  function Fixture(){
@@ -28,7 +28,7 @@ const harness=build({
   builder.onResolve({filter:/OrdersWorkspace\.jsx$/},()=>({path:'workspace',namespace:'fixture'}));
   builder.onResolve({filter:/^\.\/supabase$/},()=>({path:'supabase',namespace:'fixture'}));
   builder.onLoad({filter:/^workspace$/,namespace:'fixture'},()=>({resolveDir:process.cwd(),contents:"export {PrintOSDocuments} from './apps/web/src/OrdersWorkspace';export default function Workspace(){return null;}"}));
-  builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:'export const supabase=null;export const getAuthContext=()=>null;'}));
+  builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:"export const supabase=window.role==='gmail'?{functions:{invoke:async(name,{body})=>{window.events.push(body.action);return {data:{warnings:[]}};}}}:null;export const getAuthContext=()=>null;"}));
  }}]
 });
 
@@ -152,4 +152,22 @@ test('Forte Gestão installs one canonical application with the approved icon',(
  assert.match(sw,/forte-gestao-20261211-2/);
  assert.doesNotMatch(sw,/forte-op-icon|icons\/forte-op-/);
  assert.match(read('src/gestao-brand.js'),/GESTAO_ICON = '\/icons\/forte-gestao-192.png'/);
+});
+
+test('Buscar no Gmail aparece entre Operações e Novo pedido e funciona no Protocolo',async()=>{
+ const dom=await fixture('gmail');const d=dom.window.document;
+ try{
+  const heading=d.querySelector('.home-heading');
+  const protocol=[...d.querySelectorAll('.home-order-stages button')].find(button=>button.textContent.startsWith('Protocolo'));
+  protocol.click();
+  for(let i=0;i<100&&d.querySelector('.home-stage-panel h3').textContent!=='Protocolo';i++)await new Promise(r=>setTimeout(r,5));
+  assert.deepEqual([...heading.children].map(el=>el.className||el.textContent),['Operações','home-gmail-search','home-new-order']);
+  const before=dom.window.events.length;
+  heading.querySelector('.home-gmail-search').click();
+  for(let i=0;i<100&&dom.window.events.length===before;i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(dom.window.events.at(-1),'SYNC_SUPPLIER_INTAKE');
+  assert.equal(dom.window.events.length,before+1);
+  assert.equal(d.querySelector('.home-stage-panel h3').textContent,'Protocolo');
+  assert.equal(d.querySelectorAll('.home-gmail-search').length,1);
+ }finally{dom.window.close();}
 });

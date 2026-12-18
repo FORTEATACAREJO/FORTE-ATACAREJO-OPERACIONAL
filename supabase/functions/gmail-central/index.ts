@@ -15,8 +15,10 @@ import {discoverSupplierInvoice,supplierInvoiceReferences,loadSupplierInvoiceSou
 import {applyPalletReturn,palletDecision} from '../orders-workflow/pallet-return.mjs';
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
 import {classifyCustomerPdf,customerDocumentQueries,customerDocumentScope} from './customer-documents.mjs';
-import {intakePlate,matchIntakeDriver,readBuyerTransport,readSupplierIntakeMail,resolveSupplierIntake,supplierContacts,supplierIntakeQueries,supplierRecordedReturns,supplierWhatsappIntake} from './supplier-intake.mjs';
+import {intakePlate,matchIntakeDriver,readBuyerTransport,readSupplierIntakeMail,resolveSupplierIntake,supplierContacts,supplierIntakeQueries,supplierRecordedReturns,supplierWhatsappIntake,votorantimIntakeContact,VOTORANTIM_INTAKE_START} from './supplier-intake.mjs';
 import {officialNumberKey,officialNumberConflict} from '../orders-workflow/official-number.mjs';
+const SUPPLIER_MAILBOX='fiscalvotorantim@gmail.com';
+const SUPPLIER_START=VOTORANTIM_INTAKE_START;
 const env=(s:string)=>Deno.env.get(s)||'',url=env('SUPABASE_URL'),callback=url+'/functions/v1/gmail-central/callback',pushURL=url+'/functions/v1/gmail-central/push';
 const origins:Record<string,{project:string,app:string}>={'https://pedidos-ft.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-vendas-app.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'vendas'},'https://forte-fiscal.onrender.com':{project:'xmfpvvmvdkepmnvtdoio',app:'fiscal'},'https://forte-financeiro.onrender.com':{project:'gtwecfyffjszghnvtlzr',app:'financeiro'},'https://forte-frete.onrender.com':{project:'nkynfboqwfxhhxcsrawl',app:'frete'}};
 const db=createClient(url,env('SUPABASE_SERVICE_ROLE_KEY'),{auth:{persistSession:false}}),jwks=createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'));
@@ -119,17 +121,72 @@ async function stageSupplierIntake(empresa:string,entries:any[]){
  }
  throw Error('Os dados do Gestão mudaram durante a consulta. Tente novamente.');
 }
-async function supplierIntakeFromThread(t:string,full:any,contacts:any[]){
+async function supplierIntakeFromThread(t:string,full:any,contacts:any[],mailbox=CENTRAL_EMAIL){
  const entries=readSupplierIntakeMail(full,contacts);
  if(!full.threadId||!entries.some(row=>row.numero))return entries;
  try{
   const thread=await api(t,'/threads/'+encodeURIComponent(full.threadId)+'?format=full');
-  return readBuyerTransport(entries,thread.messages||[],CENTRAL_EMAIL);
+  return readBuyerTransport(entries,thread.messages||[],mailbox);
  }catch{return entries;}
+}
+async function scanSupplierMailbox(c:any,contacts:any[]){
+ if(Date.now()<SUPPLIER_START)return {imported:0,status:'AGENDADO'};
+ if(!c.supplier_refresh_secret_id)return {imported:0,status:'AUTORIZACAO_PENDENTE'};
+ const refresh=await db.rpc('gmail_hub_supplier_refresh',{p_empresa:c.empresa_id});
+ if(refresh.error||!refresh.data)throw Error('Autorize novamente o Gmail Fiscal Votorantim.');
+ const s=await secrets();
+ const response=await fetch('https://oauth2.googleapis.com/token',{method:'POST',
+  body:new URLSearchParams({client_id:c.client_id,client_secret:s.client_secret||env('GOOGLE_CLIENT_SECRET'),refresh_token:refresh.data,grant_type:'refresh_token'}),
+  signal:AbortSignal.timeout(15000)});
+ const cached=await response.json();
+ if(!response.ok||!cached.access_token)throw Error('Autorize novamente o Gmail Fiscal Votorantim.');
+ const token=cached.access_token,profile=await api(token,'/profile');
+ if(String(profile.emailAddress).toLowerCase()!==SUPPLIER_MAILBOX)throw Error('Conta Fiscal Votorantim divergente.');
+ const scanStarted=Date.now();
+ const after=Math.max(SUPPLIER_START,(Date.parse(c.supplier_last_sync)||SUPPLIER_START)-600000);
+ const sender='vc-crc-votorantimcimentos@vcimentos.com';
+ const known=[...new Set([...contacts.flatMap(x=>x.emails),sender])];
+ const query='after:'+Math.floor(after/1000)+' -in:sent -in:spam -in:trash {'+known.map(email=>'from:'+email).join(' ')+'}';
+ let pageToken='',incomplete=false,ambiguous=0;
+ const entries:any[]=[];
+ for(let page=0;page<3;page++){
+  const q=new URLSearchParams({q:query,maxResults:'25'});
+  if(pageToken)q.set('pageToken',pageToken);
+  const result=await api(token,'/messages?'+q);
+  const messages=result.messages||[];
+  for(let i=0;i<messages.length;i+=8){
+   const batch=await Promise.allSettled(messages.slice(i,i+8).map((message:any)=>api(token,'/messages/'+encodeURIComponent(message.id)+'?format=full')));
+   for(const item of batch){
+    if(item.status==='rejected'){incomplete=true;continue;}
+    const message=item.value;
+    if(!Number.isFinite(Number(message.internalDate))||Number(message.internalDate)<SUPPLIER_START)continue;
+    const from=String((message.payload?.headers||[]).find((h:any)=>h.name.toLowerCase()==='from')?.value||'').toLowerCase();
+    let matched=contacts;
+    if(from.includes(sender)){
+     const subject=String((message.payload?.headers||[]).find((h:any)=>h.name.toLowerCase()==='subject')?.value||'');
+     if(!/confirma[çc][aã]o de pedido/i.test(subject))continue;
+     matched=votorantimIntakeContact(message,contacts,sender);
+     if(!matched.length){ambiguous++;continue;}
+    }
+    entries.push(...readSupplierIntakeMail(message,matched).filter(entry=>entry.numero)
+     .map(entry=>({...entry,id:'Gmail:'+SUPPLIER_MAILBOX+':'+entry.messageId+':'+entry.numero,mailbox:SUPPLIER_MAILBOX})));
+   }
+  }
+  pageToken=result.nextPageToken||'';
+  if(!pageToken)break;
+ }
+ const imported=await stageSupplierIntake(c.empresa_id,entries);
+ if(!incomplete&&!pageToken)await db.from('gmail_hub_config').update({supplier_last_sync:new Date(scanStarted).toISOString()})
+  .eq('id',true).eq('empresa_id',c.empresa_id).or('supplier_last_sync.is.null,supplier_last_sync.lt.'+new Date(scanStarted).toISOString());
+ return {imported,status:'CONECTADO',incomplete:incomplete||Boolean(pageToken),ambiguous};
 }
 async function worker(target?:{empresa:string,queries:string[]}){const owner=crypto.randomUUID();if(!ok(await db.rpc('gmail_hub_claim',{p_owner:owner})))return {busy:true};const workerPatch=async(p:any)=>ok(await db.from('gmail_hub_config').update({...p,updated_at:new Date().toISOString()}).eq('id',true).eq('lease_owner',owner));try{
  const deadline=Date.now()+65000;
  const c=await config();
+ if(!target&&c?.empresa_id&&c.supplier_refresh_secret_id&&Date.now()>=SUPPLIER_START){
+  try{const state=ok(await db.from('fc_app_state').select('estado').eq('empresa_id',c.empresa_id).single()).estado;
+   await scanSupplierMailbox(c,supplierContacts(state));}catch{console.warn('Busca secundária do Gmail será repetida no próximo ciclo.');}
+ }
  if(!target&&c?.empresa_id){
   try{
    const inbox=ok(await db.from('whatsapp_inbox_state').select('estado').eq('empresa_id',c.empresa_id).maybeSingle());
@@ -206,7 +263,13 @@ Deno.serve(async req=>{
   const pending=ok(await db.from('gmail_hub_oauth').delete().eq('state',state).gt('expires_at',new Date().toISOString()).select().maybeSingle());if(!pending)return reply({error:'Autorização expirada. Abra a conexão novamente no sistema.'},400);
   if(!code)return new Response('Autorização cancelada. Volte ao Forte Vendas e tente novamente.',{status:400});const c=await config(),s=await secrets();
   const r=await fetch('https://oauth2.googleapis.com/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({client_id:c.client_id,client_secret:s.client_secret||env('GOOGLE_CLIENT_SECRET'),code,redirect_uri:callback,grant_type:'authorization_code',code_verifier:pending.verifier}),signal:AbortSignal.timeout(20000)}),j=await r.json();if(!r.ok||!j.access_token||!j.refresh_token)throw Error('Google não forneceu autorização permanente. Tente autorizar novamente.');
-  const p=await api(j.access_token,'/profile');if(p.emailAddress.toLowerCase()!==CENTRAL_EMAIL)throw Error('Selecione somente '+CENTRAL_EMAIL);
+  const mailbox=pending.mailbox||CENTRAL_EMAIL;
+  if(![CENTRAL_EMAIL,SUPPLIER_MAILBOX].includes(mailbox)||c?.empresa_id!==pending.empresa_id)throw Error('Autorização inválida.');
+  const p=await api(j.access_token,'/profile');if(p.emailAddress.toLowerCase()!==mailbox)throw Error('Selecione somente '+mailbox);
+  if(mailbox===SUPPLIER_MAILBOX){
+   ok(await db.rpc('gmail_hub_supplier_refresh',{p_empresa:pending.empresa_id,p_value:j.refresh_token}));
+   return new Response('Fiscal Votorantim autorizado. Feche esta janela e volte à Implantação.',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
+  }
   ok(await db.rpc('gmail_hub_secret_save',{p_kind:'refresh',p_value:j.refresh_token}));await patch({status:'SERVIDOR_CONECTADO',history_id:p.historyId,history_page:null,backfill_done:false,backfill_page:null,error:null});EdgeRuntime.waitUntil(worker().catch(()=>{}));
   return new Response('Gmail autorizado no servidor. Você pode fechar esta janela e atualizar o painel da integração.',{headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store'}});
  }
@@ -231,7 +294,11 @@ Deno.serve(async req=>{
  if(body.action==='STATUS'){const s=await secrets();const pendingCount=await db.from('gmail_hub_messages').select('message_id',{count:'exact',head:true}).in('status',['PENDENTE','ERRO']);const counts=await db.from('gmail_hub_sources').select('id',{count:'exact',head:true}).eq('empresa_id',empresa);return reply({email:CENTRAL_EMAIL,status:c?.status||'CONFIGURACAO_PENDENTE',client_id:c?.client_id||'',secret_configured:Boolean(s.client_secret||env('GOOGLE_CLIENT_SECRET')),server_authorized:Boolean(c?.refresh_secret_id&&c?.status==='SERVIDOR_CONECTADO'),credentials_configured:Boolean(c?.refresh_secret_id),notifications_configured:Boolean(c?.topic&&c?.push_email),notifications_verified:pushReady(c||{}),watch_expires:c?.watch_expires,last_push:c?.last_push,last_sync:c?.last_sync,error:c?.error,documents:counts.count||0,pending_messages:pendingCount.count||0,callback,push_url:pushURL,topic:c?.topic||'',push_email:c?.push_email||''});}
  if(!c)throw Error('Configure o Client ID da conta central.');
  if(source.app==='financeiro'&&['CONNECT','SYNC'].includes(body.action))return reply({error:'Ação exige administrador Vendas'},403);
- if(body.action==='CONNECT'){const s=await secrets();if(!s.client_secret&&!env('GOOGLE_CLIENT_SECRET'))throw Error('Salve a chave secreta Google no campo protegido da integração.');const state=crypto.randomUUID()+crypto.randomUUID(),verifier=crypto.randomUUID()+crypto.randomUUID(),challenge=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');ok(await db.from('gmail_hub_oauth').insert({state,empresa_id:empresa,actor,origin,verifier,expires_at:new Date(Date.now()+10*60000).toISOString()}));const q=new URLSearchParams({client_id:c.client_id,redirect_uri:callback,response_type:'code',scope:'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send',access_type:'offline',prompt:'consent',login_hint:CENTRAL_EMAIL,state,code_challenge:challenge,code_challenge_method:'S256'});return reply({url:'https://accounts.google.com/o/oauth2/v2/auth?'+q});}
+ if(['CONNECT','CONNECT_SUPPLIER_MAILBOX'].includes(body.action)){
+  const secondary=body.action==='CONNECT_SUPPLIER_MAILBOX';
+  if(secondary&&source.app!=='vendas')return reply({error:'Conexão disponível na administração de Vendas.'},403);
+  const mailbox=secondary?SUPPLIER_MAILBOX:CENTRAL_EMAIL;
+  const s=await secrets();if(!s.client_secret&&!env('GOOGLE_CLIENT_SECRET'))throw Error('Salve a chave secreta Google no campo protegido da integração.');const state=crypto.randomUUID()+crypto.randomUUID(),verifier=crypto.randomUUID()+crypto.randomUUID(),challenge=btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');ok(await db.from('gmail_hub_oauth').insert({state,empresa_id:empresa,actor,origin,verifier,mailbox,expires_at:new Date(Date.now()+10*60000).toISOString()}));const q=new URLSearchParams({client_id:c.client_id,redirect_uri:callback,response_type:'code',scope:secondary?'https://www.googleapis.com/auth/gmail.readonly':'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send',access_type:'offline',prompt:'consent',login_hint:mailbox,state,code_challenge:challenge,code_challenge_method:'S256'});return reply({url:'https://accounts.google.com/o/oauth2/v2/auth?'+q});}
  if(['SYNC_CIPLAN_PORTAL','SYNC_SUPPLIER_INTAKE'].includes(body.action)){
   if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Importação restrita à administração de Vendas.'},403);
   const scoped=createClient(url,env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:auth}}});
@@ -264,7 +331,13 @@ Deno.serve(async req=>{
    }catch{errors.push('Gmail fiscal indisponível.');}
    confirmations.sort((a,b)=>a.receivedAt.localeCompare(b.receivedAt));
    const ciplanCount=await stageCiplanOrders(empresa,confirmations);
-   return reply({imported:ciplanCount+await stageSupplierIntake(empresa,entries),incomplete,warnings:errors});
+   const primaryCount=await stageSupplierIntake(empresa,entries);
+   const secondary=await scanSupplierMailbox(c,contacts).catch(error=>{
+    errors.push(error.message);return {imported:0,status:'AUTORIZACAO_PENDENTE',incomplete:false,ambiguous:0};
+   });
+   if(secondary.ambiguous)errors.push(secondary.ambiguous+' confirmação(ões) do Fiscal Votorantim precisam de identificação do fornecedor na caixa de e-mail.');
+   return reply({imported:ciplanCount+primaryCount+secondary.imported,incomplete:incomplete||secondary.incomplete,warnings:errors,
+    supplierMailbox:{email:SUPPLIER_MAILBOX,authorized:Boolean(c.supplier_refresh_secret_id)&&secondary.status!=='AUTORIZACAO_PENDENTE',status:secondary.status,startAt:new Date(SUPPLIER_START).toISOString()}});
   }
   const t=await token(c),profile=await api(t,'/profile');
   if(String(profile.emailAddress).toLowerCase()!==CENTRAL_EMAIL)throw Error('CONTA_GOOGLE_DIVERGENTE');

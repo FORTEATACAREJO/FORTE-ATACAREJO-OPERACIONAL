@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {implantationIntake} from '../../../apps/web/src/implantation-intake.mjs';
-import {matchIntakeDriver,readBuyerTransport,readSupplierIntakeMail,resolveSupplierIntake,supplierContacts,supplierIntakeQueries,supplierWhatsappIntake} from '../../../supabase/functions/gmail-central/supplier-intake.mjs';
+import {matchIntakeDriver,readBuyerTransport,readSupplierIntakeMail,resolveSupplierIntake,supplierContacts,supplierIntakeQueries,supplierWhatsappIntake,votorantimIntakeContact,VOTORANTIM_INTAKE_START} from '../../../supabase/functions/gmail-central/supplier-intake.mjs';
 
 const from='vendas.cimentocsn@csn.com.br';
 const state={fornecedores:[
@@ -71,4 +71,17 @@ test('resposta da própria Forte associa duas placas às quantidades únicas na 
  assert.equal(matched.motoristaRecebidoId,'edson');
  assert.deepEqual(matchIntakeDriver(enriched[0],[{placa:'QWK3C38',motoristaId:'marcos'}],[{id:'marcos',nome:'Marcos'}]),{});
  assert.deepEqual(readBuyerTransport([rows[0],{...rows[1],qtd:760}],[reply],'fiscal@example.com').map(row=>row.placa),[undefined,undefined]);
+});
+
+test('confirmação corporativa Votorantim só é associada quando a marca está identificada',()=>{
+ const sender='vc-crc-votorantimcimentos@vcimentos.com';
+ const contacts=[{id:'f-voto-t',nome:'Votorantim / Tocantins',emails:[]},{id:'f-voto-i',nome:'Votorantim / Itaú',emails:[]}];
+ const message={id:'abc123',internalDate:String(VOTORANTIM_INTAKE_START),snippet:'Seu pedido de compra n° 2053748609 foi gerado. Produto: Cimento Tocantins.',
+  payload:{headers:[{name:'From',value:sender},{name:'Subject',value:'Confirmação de Pedido'},
+   {name:'Authentication-Results',value:'mx.google.com; dmarc=pass header.from=vcimentos.com'}]}};
+ assert.equal(new Date(VOTORANTIM_INTAKE_START).toISOString(),'2027-12-18T15:10:00.000Z');
+ const parsed=readSupplierIntakeMail(message,votorantimIntakeContact(message,contacts,sender));
+ assert.equal(parsed[0].numero,'2053748609');
+ assert.equal(parsed[0].fornecedorId,'f-voto-t');
+ assert.deepEqual(votorantimIntakeContact({...message,snippet:'Pedido gerado. Produto: Argamassa ACI.'},contacts,sender),[]);
 });
