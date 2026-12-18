@@ -130,3 +130,21 @@ test('OS consolidada reúne pedidos, entregas e nota fiscal em uma folha antes d
  assert.equal(pdf.getPageCount(),2);
  assert.equal(pdf.getPage(1).getWidth(),420);
 });
+
+test('folha A4 detalha compra, vendas e comprovantes pelos respectivos clientes',()=>{
+ const d=fixture();
+ Object.assign(d.carga,{modalidadeFrete:'FOB',freteValor:880,fretePorTon:22,motorista:'Motorista Teste',freteRegistradoEm:'2026-12-18'});
+ d.finance.freteDescontado=880;
+ d.printDetails={pix:'frete@example.test',proofs:{pixA:{valorCentavos:1750,efetivado:true}}};
+ Object.assign(d.sales[0],{cargaId:'c',destino:'Rua A',numeroVenda:'VEN-1'});
+ d.sales.push({id:'outro',cargaId:'c',cliente:'Cliente B',destino:'Rua B',numeroVenda:'VEN-2',produto:'ITEM-B',qtd:8,precoUnitario:32.5,totalVenda:260});
+ const attachments=[doc('pixA','COMPROVANTE PAGAMENTO CLIENTE',{vendaId:'g'}),
+  doc('boletoB','BOLETO CLIENTE',{vendaId:'outro'}),
+  doc('cashB','COMPROVANTE PAGAMENTO CLIENTE',{vendaId:'outro',recebimentoDinheiro:{valorCentavos:26000}})];
+ const index=attachments.map((entry,i)=>({group:i?'Cliente B':'Cliente A',title:entry.categoria,first:i+1,last:i+1}));
+ const pdf=osPrintCover(d,index,1,attachments),content=pdf.output();
+ for(const value of ['ITEM-CUSTO','13,4567','26,91','ITEM-VENDA','28,75','57,50','ITEM-B','32,50','260,00','17,50','880,00','frete@example.test','Rua A','Rua B','Motorista Teste'])assert(content.includes(value),value);
+ assert.equal(pdf.getNumberOfPages(),1);
+ const cif=osPrintCover({...d,carga:{...d.carga,modalidadeFrete:'CIF'}},[],1,attachments).output();
+ assert(cif.includes('Frete CIF'));assert(!cif.includes('frete@example.test'));
+});
