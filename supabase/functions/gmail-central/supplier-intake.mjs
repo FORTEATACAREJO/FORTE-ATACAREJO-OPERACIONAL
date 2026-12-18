@@ -50,7 +50,8 @@ function intakeEntries({id,channel,subject='',message='',at,supplier,contact}){
  const data={messageId:id,channel,recebidoEm:at,fornecedorId:supplier.id,fornecedor:supplier.nome,contact,subject:subject.slice(0,220),excerpt};
  const cnpj=excerpt.match(/\b\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2}\b/)?.[0]?.replace(/\D/g,'')||'';
  const lines=parseOrderLines(excerpt);
- const orders=/cancelad|cancelamento|n[aã]o\s+(?:foi|confirm)/i.test(excerpt)?[]:lines;
+ if(!lines.length)lines.push(...parseOrderLines(subject));
+ const orders=/cancelad|cancelamento|n[aã]o\s+(?:foi|confirm)/i.test(subject+' '+excerpt)?[]:lines;
  return (orders.length?orders:[{}]).map(order=>({...data,...order,cnpjComprador:cnpj,id:channel+':'+id+':'+(order.numero||'retorno')}));
 }
 
