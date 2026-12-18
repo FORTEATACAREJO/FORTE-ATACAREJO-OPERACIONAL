@@ -12,18 +12,19 @@ export function supplierInvoiceReferences(number){
 export async function loadSupplierInvoiceSources(db,empresa,number){
  const [original,short=original]=supplierInvoiceReferences(number);
  const sources=()=>db.from('gmail_hub_sources').select('id,dossier_id,kind,allowed,metadata').eq('empresa_id',empresa).eq('allowed',true);
- const [direct,danfe]=await Promise.all([
+ const [direct,danfe,withoutZeros]=await Promise.all([
   sources().eq('kind','XML_NFE').contains('metadata',{supplier_order_references:[original]}).limit(100),
-  sources().eq('kind','DANFE').contains('metadata',{ciplan_sap_order:short}).limit(100)
+  sources().eq('kind','DANFE').contains('metadata',{ciplan_sap_order:short}).limit(100),
+  short===original?Promise.resolve({data:[],error:null}):sources().eq('kind','XML_NFE').contains('metadata',{supplier_order_references:[short]}).limit(100)
  ]);
- if(direct.error||danfe.error)throw Error('Consulta fiscal indisponível.');
+ if(direct.error||danfe.error||withoutZeros.error)throw Error('Consulta fiscal indisponível.');
  const eligible=danfe.data.filter(d=>d.dossier_id&&/^\d{44}$/.test(d.metadata?.key||''));
  const keys=[...new Set(eligible.map(d=>d.metadata.key))];
- if(!keys.length)return direct.data;
+ if(!keys.length)return [...direct.data,...withoutZeros.data];
  const linked=await sources().eq('kind','XML_NFE').in('metadata->>key',keys).limit(100);
  if(linked.error)throw Error('Consulta fiscal indisponível.');
  const withEvidence=linked.data.filter(s=>eligible.some(d=>d.dossier_id===s.dossier_id&&d.metadata.key===s.metadata.key)).map(s=>({...s,metadata:{...s.metadata,ciplan_sap_confirmed:original,vehicle_plate:s.metadata.vehicle_plate||eligible.find(d=>d.dossier_id===s.dossier_id&&d.metadata.key===s.metadata.key)?.metadata.vehicle_plate}}));
- return [...direct.data,...withEvidence];
+ return [...direct.data,...withoutZeros.data,...withEvidence];
 }
 export function invoiceLineCost(line){
  const taxes=line.taxes||{};
