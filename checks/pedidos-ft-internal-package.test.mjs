@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PDFDocument} from 'pdf-lib';
-import {internalCover,internalPackageSelection,assembleInternalPDF,billingImagePDF,CLIENT_GALLERY_ACCEPT,CLIENT_BILLING_ACCEPT,prepareBillingFile,isBillingPDF} from '../apps/web/src/pedidos-ft-internal-package.mjs';
+import {internalCover,internalPackageSelection,assembleInternalPDF,assembleOSPrintPDF,billingImagePDF,CLIENT_GALLERY_ACCEPT,CLIENT_BILLING_ACCEPT,prepareBillingFile,isBillingPDF} from '../apps/web/src/pedidos-ft-internal-package.mjs';
 const doc=(id,categoria,extra={})=>({id,categoria,filename:id+'.pdf',storagePath:'tenant/'+id,storageBucket:'private',cargaId:'c',validationStatus:'RECEBIDO',...extra});
 const fixture=()=>({carga:{id:'c',numeroOS:'OS-TESTE',fornecedor:'FORNECEDOR-TESTE'},reconciliation:{status:'CONCILIADA'},clients:[{id:'a',nome:'CLIENTE-TESTE',items:[{id:'s'}],salesGroups:[{id:'g',numero:'VEN-1'}]}],sales:[{id:'s',grupoPedidoId:'g',clienteId:'a',produto:'ITEM-VENDA',qtd:2,precoUnitario:28.75,totalVenda:57.5}],items:[{produto:'ITEM-CUSTO',qtd:2,custoUnitario:13.4567,total:26.91}],finance:{custoFornecedor:26.91,receitaVendas:57.5,freteDescontado:0,resultadoAposFrete:30.59},documents:[doc('nf','PDF NF'),doc('xml','XML NF',{filename:'nf.xml'}),doc('boleto','BOLETO CLIENTE',{clienteId:'a',vendaId:'g'}),doc('outro','BOLETO CLIENTE',{clienteId:'b',vendaId:'g'}),doc('solto','BOLETO CLIENTE'),doc('outra-os','PDF NF',{cargaId:'x'}),doc('frete','COMPROVANTE FRETE')]});
 test('capas são internas e Juliana recebe preços de venda sem resumo de custo',()=>{
@@ -17,6 +17,24 @@ test('incorpora páginas originais e falha sem produzir pacote quando falta um P
  const result=await assembleInternalPDF(d,'JULIANA',async x=>{read.push(x.id);return bytes;});
  const combined=await PDFDocument.load(result);assert.equal(combined.getPageCount(),internalCover(d,'JULIANA').getNumberOfPages()+2);assert.deepEqual(read,['nf','boleto']);
  await assert.rejects(assembleInternalPDF(d,'JULIANA',async x=>{if(x.id==='boleto')throw Error('indisponível');return bytes;}),/boleto.pdf/);
+});
+
+test('impressão da OS reúne PDF e foto, exclui XML e arquivo de outra carga',async()=>{
+ const d=fixture(),original=await PDFDocument.create();
+ original.addPage([420,600]);original.addPage([420,600]);
+ const pdf=new Blob([await original.save()],{type:'application/pdf'});
+ const png=new Blob([Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jG1sAAAAASUVORK5CYII=','base64')],{type:'image/png'});
+ const billing=[doc('boleto','BOLETO CLIENTE'),doc('pix','COMPROVANTE PAGAMENTO CLIENTE',{filename:'pix.png',fileId:'foto'}),
+  doc('xml','XML NF'),doc('xml-2','ANEXO DA VENDA',{filename:'nota.XML'}),
+  doc('outra-os','PDF NF',{cargaId:'x'})];
+ const read=[];
+ const combined=await PDFDocument.load(await assembleOSPrintPDF(d,billing,async a=>{
+  read.push(a.id);
+  return a.id==='pix'?png:pdf;
+ }));
+ assert.deepEqual(read,['boleto','pix']);
+ assert.deepEqual(combined.getPages().slice(-3).map(page=>Math.round(page.getWidth())),[420,420,595]);
+ await assert.rejects(assembleOSPrintPDF(d,[billing[1]],async()=>undefined),/pix\.png.*indisponível/);
 });
 
 test('foto PNG torna-se PDF A4 e entra no dossiê sem mudar o vínculo',async()=>{
