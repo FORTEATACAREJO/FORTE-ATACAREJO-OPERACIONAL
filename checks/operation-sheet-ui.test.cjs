@@ -191,3 +191,35 @@ test('Excluir venda confirma no cartão e envia o grupo ao Histórico',async()=>
   assert.equal(w.location.search,'?forte_view=painelUnicoVendas');
  }finally{w.close();}
 });
+
+test('Faturamento abre a OS completa e mostra o documento adequado de cada venda',async()=>{
+ const source=`import React from 'react';import {createRoot} from 'react-dom/client';import OrdersWorkspace from './apps/web/src/OrdersWorkspace.jsx';
+ const data={cargas:[{id:'c',numeroOS:'OS-000007',vendaIds:['romeu-a','romeu-b','cleuber']}],vendas:[
+  {id:'romeu-a',grupoPedidoId:'romeu',cargaId:'c',cliente:'Romeu',numeroVenda:'VEN-009',formaPagamento:'BOLETO',condicaoPagamento:'7 DIAS',produto:'Cimento',qtd:60,status:'APROVADO'},
+  {id:'romeu-b',grupoPedidoId:'romeu',cargaId:'c',cliente:'Romeu',numeroVenda:'VEN-009',formaPagamento:'BOLETO',condicaoPagamento:'7 DIAS',produto:'Argamassa',qtd:40,status:'APROVADO'},
+  {id:'cleuber',grupoPedidoId:'pix',cargaId:'c',cliente:'Cleuber',numeroVenda:'VEN-010',formaPagamento:'PIX',condicaoPagamento:'Pix',produto:'Cimento',qtd:100,status:'APROVADO'}
+ ],documentos:[{id:'doc',cargaId:'c',vendaId:'romeu',categoria:'BOLETO CLIENTE',filename:'boleto-romeu.pdf',fileId:'arquivo',validationStatus:'RECEBIDO'}]};
+ createRoot(document.getElementById('root')).render(<OrdersWorkspace data={data} currentUser={{perfil:'MASTER'}} embedded initialTab="cargas" focusCargaId="c" operationStage="faturamento"/>);`;
+ const code=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'jsx'},bundle:true,write:false,format:'iife',jsx:'automatic',outfile:'billing-harness.js',plugins:[{name:'fixture',setup(builder){
+  builder.onResolve({filter:/^\.\/supabase(?:\.js)?$/},()=>({path:'mock',namespace:'fixture'}));
+  builder.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const supabase=null;export const getAuthContext=()=>null;'}));
+ }}]});
+ const dom=new JSDOM('<div id="root"></div>',{url:'https://fixture.test',runScripts:'outside-only'});
+ const w=dom.window;
+ try{
+  Object.assign(w,{TextEncoder,TextDecoder});
+  const renderingErrors=[];
+  w.addEventListener('error',event=>renderingErrors.push(event.error?.message||event.message));
+  w.eval(code.outputFiles.find(file=>file.path.endsWith('.js')).text);
+  const panel=()=>w.document.querySelector('[aria-label="Faturamento da OS"]');
+  for(let i=0;i<100&&!panel()&&!renderingErrors.length;i++)await new Promise(resolve=>setTimeout(resolve,5));
+  assert.deepEqual(renderingErrors,[]);
+  assert.ok(panel());
+  const romeu=panel().querySelector('[aria-label="Faturamento de Romeu · VEN-009"]');
+  const cleuber=panel().querySelector('[aria-label="Faturamento de Cleuber · VEN-010"]');
+  assert.match(romeu.textContent,/Cimento.*Argamassa/);
+  assert.match(romeu.textContent,/boleto-romeu\.pdf/);
+  assert.ok(cleuber.querySelector('[aria-label="Anexar Comprovante de pagamento do cliente"]'));
+  assert.equal(cleuber.querySelector('[aria-label="Anexar Boleto do cliente"]'),null);
+ }finally{w.close();}
+});
