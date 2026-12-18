@@ -6,6 +6,7 @@ const addresses=value=>String(value||'').toLowerCase().match(/[\w.+-]+@[\w.-]+\.
 const relevant=/\bpedido[s]?\b|\borde(?:m|ns)\b|\bcarregamento\b|\bplaca[s]?\b|nota fiscal|\bdanfe\b|\bcnpj\b|\bpalet|\bboleto\b|\.xml\b/i;
 const ciplanSender='br_svc_relaysap@ciplan.com.br';
 const blocked=['SENT','SPAM','TRASH','DRAFT'];
+export const VOTORANTIM_INTAKE_START=Date.parse('2027-12-18T12:10:00-03:00');
 export const intakePlate=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 
 export function supplierContacts(state){
@@ -40,7 +41,7 @@ function plainBody(payload){
 function parseOrderLines(body){
  const matches=[...body.matchAll(/^\s*(\d{5,20})\s*[-–—:]\s*(\d{1,7})\s+(?:sacos?|unidades?)\b/gim)];
  if(matches.length)return [...new Map(matches.map(m=>[m[1],{numero:m[1],qtd:Number(m[2])}])).values()];
- const explicit=[...new Set([...body.matchAll(/\b(?:pedido|ordem\s+sap)\s*(?:n[ºo.°]+\s*[:#-]?\s*|[:#-]\s*)?(\d{5,20})\b/gi)].map(m=>m[1]))];
+ const explicit=[...new Set([...body.matchAll(/\b(?:pedido|ordem\s+sap)(?:\s+de\s+compra)?\s*(?:n[ºo.°]+\s*[:#-]?\s*|[:#-]\s*)?(\d{5,20})\b/gi)].map(m=>m[1]))];
  return explicit.length===1?[{numero:explicit[0]}]:[];
 }
 
@@ -53,6 +54,14 @@ function intakeEntries({id,channel,subject='',message='',at,supplier,contact}){
  if(!lines.length)lines.push(...parseOrderLines(subject));
  const orders=/cancelad|cancelamento|n[aã]o\s+(?:foi|confirm)/i.test(subject+' '+excerpt)?[]:lines;
  return (orders.length?orders:[{}]).map(order=>({...data,...order,cnpjComprador:cnpj,id:channel+':'+id+':'+(order.numero||'retorno')}));
+}
+
+export function votorantimIntakeContact(message,contacts,sender){
+ const text=(plainBody(message.payload)||message.snippet||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+ const itau=/\bitau\b/i.test(text),tocantins=/\btocantins\b/i.test(text);
+ if(itau===tocantins)return [];
+ const id=itau?'f-voto-i':'f-voto-t';
+ return contacts.filter(contact=>contact.id===id).map(contact=>({...contact,emails:[...contact.emails,sender]}));
 }
 
 export function readSupplierIntakeMail(message,contacts){
