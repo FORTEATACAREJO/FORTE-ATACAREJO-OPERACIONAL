@@ -16,7 +16,7 @@ export function SalePaymentEditor({row,run,busy,onSaved}){
    run({action:'SALE_PAYMENT_EDIT',cargaId:row.load.id,vendaId:id,anterior,formaPagamento,condicaoPagamento}).then(onSaved).catch(()=>{})}/>}
  </>;
 }
-function SalePaymentFields({sale,busy,onSave}){
+export function SalePaymentFields({sale,busy,onSave}){
  const [anterior]=useState(()=>({formaPagamento:sale.formaPagamento||'',condicaoPagamento:sale.condicaoPagamento||''}));
  const [forma,setForma]=useState(anterior.formaPagamento),[prazo,setPrazo]=useState(anterior.condicaoPagamento);
  const changed=forma!==anterior.formaPagamento||prazo.trim()!==anterior.condicaoPagamento;

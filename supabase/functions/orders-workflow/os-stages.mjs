@@ -16,6 +16,19 @@ export function loadingStagePending(state,load){
  return pending;
 }
 
+export function billingStagePending(state,load){
+ const pending=new Set();
+ for(const sale of state.vendas||[]){
+  const linked=sale.cargaId?sale.cargaId===load.id:
+   (load.vendaIds||[]).includes(sale.id)&&!(state.cargas||[]).some(other=>other.id!==load.id&&(other.vendaIds||[]).includes(sale.id));
+  if(!linked||sale.excluidaEm||/CANCELAD|ANULAD|REPROVAD|EXCLUI/i.test(sale.status||''))continue;
+  if(!String(sale.formaPagamento||'').trim()||!String(sale.condicaoPagamento||'').trim()){
+   pending.add('Informe o pagamento de '+(sale.cliente||sale.numeroVenda||'uma venda'));
+  }
+ }
+ return [...pending];
+}
+
 export function protocolLoadSummary(state,load){
  const sales=(state.vendas||[]).filter(sale=>{
   const linked=sale.cargaId?sale.cargaId===load.id:(load.vendaIds||[]).includes(sale.id);

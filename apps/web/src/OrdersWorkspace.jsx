@@ -33,7 +33,8 @@ import {PALLETS,norm,isResaleProduct,supplierProducts,supplierTerms,supplierCost
 import {PURCHASE_MODES,searchKey,filterOrders,canEditPurchase,palletReleaseNeeded} from '../../../supabase/functions/orders-workflow/complements.mjs';
 import './orders-workspace.css';
 import PedidosFTQuickRegistry from './PedidosFTQuickRegistry.jsx';
-import PedidosFT,{LoadAttachment} from './PedidosFT.jsx';
+import PedidosFT,{BillingSaleDocuments,LoadAttachment} from './PedidosFT.jsx';
+import {SalePaymentFields} from './SaleEditor.jsx';
 import {OperationIcon,OperationStatusTabs,operationStatus} from './PedidosFTLoadPanel.jsx';
 import {customerDisplayName,customerSearchText} from './customer-search.mjs';
 import {driverOptionsFrom,isDriverSelectable,isDriverDraftSelectable,driverRegistrationWarnings,hasMissingSupplierTransport,supplierTransportDiffers,linkedTransportDiffers} from './pedidos-ft-drivers.mjs';
@@ -963,8 +964,9 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const visibleOperationLoads=tab==='cargas'?ordersForUnit(data.cargas,(focusCargaId||standalone&&dossierFocus)?'':selectedUnit).filter(c=>(focusCargaId||standalone&&dossierFocus)?c.id===(focusCargaId||dossierFocus)&&c.status!=='CANCELADA':standalone?operationStatus(c)==='Pendentes':!operationFilter||operationStatus(c)===operationFilter):[];
  const stageLoad=operationStage?(data.cargas||[]).find(c=>c.id===focusCargaId):null;
  const stageOrderConfirmed=operationStage==='carregamento'&&!!lo?.ordemRevisadaEm&&!assignmentChanged(lo)&&loading.dataCarregamento===lo.dataCarregamento&&loading.numeroPedidoFornecedor===lo.numeroPedidoFornecedor&&loading.evidencia===(lo.evidenciaPedido||lo.numeroPedidoFornecedor||'');
- function stageDocuments(load,{invoiceOnly=false,validate=false}={}){
+ function stageDocuments(load,{invoiceOnly=false,validate=false,withoutSales=false}={}){
   const documents=loadDocuments(load).filter(d=>(d.storagePath||d.fileId||d.gmailSourceId)&&
+   (!withoutSales||!d.vendaId)&&
    (!invoiceOnly||SUPPLIER_INVOICE_TYPES.includes(d.categoria)));
   return <section aria-label={invoiceOnly?'Nota fiscal do fornecedor':'Documentos da OS'}>
    <h4>{invoiceOnly?'Nota fiscal do fornecedor':'Documentos da OS'}</h4>
@@ -993,12 +995,39 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  if(stageLoad&&['faturamento','conferencia'].includes(operationStage)){
   const billing=operationStage==='faturamento';
   const dossier=buildPedidosFTDossier(data,stageLoad.id);
+  const canEditPayment=['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
+  const canChangeDocs=!busy&&!stageLoad.finalizadaEm;
+  const openStageFile=doc=>doc.storagePath||doc.gmailSourceId?openDoc(doc):openFile(doc.fileId).catch(e=>setError(e.message));
   return <section className="ow" aria-label={billing?'Faturamento da OS':'Conferência da OS'}>
    {error&&<p role="alert" className="ow-error">{error}</p>}
    {message&&<p role="status" className="ow-success">{message}</p>}
-   {billing&&dossier?.sales?.map(sale=><p key={sale.id}>{sale.cliente} · {sale.produto} · {sale.qtd} un. · {sale.formaPagamento||'Pagamento a definir'}</p>)}
-   {stageDocuments(stageLoad,{validate:!billing})}
-   {billing&&<LoadAttachment data={data} load={stageLoad} clients={dossier?.clients} disabled={busy||!!stageLoad.finalizadaEm} renderInput={fileInput} label="Anexar documentos do faturamento"/>}
+   {billing?dossier?.clients?.flatMap(client=>client.salesGroups.map(group=>{
+    const items=client.deliverySales.filter(sale=>(sale.grupoPedidoId||sale.id)===group.id&&!sale.excluidaEm&&!/REPROVAD|ANULAD/i.test(sale.status||''));
+    const sale=items[0];
+    if(!sale)return null;
+    const ids=new Set([group.id,...items.map(item=>item.id)]);
+    const documents=(dossier.documents||[]).filter(doc=>ids.has(doc.vendaId)&&
+     ['NF VENDA PDF','BOLETO CLIENTE','COMPROVANTE PAGAMENTO CLIENTE','RECIBO A RECEBER'].includes(doc.categoria)&&
+     (doc.storagePath||doc.fileId||doc.gmailSourceId));
+    const canChangePayment=canEditPayment&&!stageLoad.finalizadaEm&&!documents.length&&items.every(item=>!terminalSale(item));
+    return <section className="ow-record" key={group.id} aria-label={'Faturamento de '+client.nome+' · '+group.numero}>
+     <h4>{client.nome} · {group.numero}</h4>
+     <p>{items.map(item=>item.qtd+' × '+item.produto).join(' · ')}</p>
+     <p><strong>{sale.formaPagamento||'Forma de pagamento a definir'}</strong>{sale.condicaoPagamento&&' · '+sale.condicaoPagamento}</p>
+     {canChangePayment&&<details className="ft-subsection">
+      <summary>Editar pagamento desta venda</summary>
+      <SalePaymentFields key={[group.id,sale.formaPagamento,sale.condicaoPagamento].join(':')} sale={sale} busy={busy}
+       onSave={(anterior,formaPagamento,condicaoPagamento)=>action({action:'SALE_PAYMENT_EDIT',cargaId:stageLoad.id,
+        vendaId:group.id,anterior,formaPagamento,condicaoPagamento})}/>
+     </details>}
+     <BillingSaleDocuments sale={{...group,formaPagamento:sale.formaPagamento}} load={stageLoad}
+      documents={documents} disabled={!canChangeDocs} renderInput={fileInput} onOpenDocument={openStageFile}/>
+    </section>;
+   })):stageDocuments(stageLoad,{validate:true})}
+   {billing&&<details className="ft-subsection"><summary>Outros documentos da carga</summary>
+    {stageDocuments(stageLoad,{withoutSales:true})}
+    <LoadAttachment data={data} load={stageLoad} disabled={!canChangeDocs} renderInput={fileInput}/>
+   </details>}
    {isCreditMaster&&supabase&&(billing?billingForLoad(stageLoad):conferenceForLoad(stageLoad))}
   </section>;
  }

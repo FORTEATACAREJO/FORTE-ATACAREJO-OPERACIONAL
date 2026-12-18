@@ -1,7 +1,7 @@
 import {ciplanPortalBuyer,ciplanPortalFreight,ciplanPortalItems,existingCiplanOrders} from '../gmail-central/ciplan-portal.mjs';
 import {queueInternalCancellation} from './internal-os-cancellation.mjs';
 import {saveOperationalRules} from './operational-rules.mjs';
-import {OS_STAGES,MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,loadingStagePending,pendingOSStage,protocolLoadSummary} from './os-stages.mjs';
+import {OS_STAGES,MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary} from './os-stages.mjs';
 import {assertSupplierTransport} from './capacity.mjs';
 import {purgeTestOrder} from './purge-test-order.mjs';
 import {checkLoadSaleProducts} from './load-sale-products.mjs';
@@ -173,6 +173,10 @@ export function applyWorkflow(original,b,p,{id,at}){
   if(b.stage==='carregamento'){
    const pending=loadingStagePending(s,c);
    if(pending.length)fail('Carregamento pendente: '+pending.join(', ')+'.');
+  }
+  if(b.stage==='faturamento'){
+   const pending=billingStagePending(s,c);
+   if(pending.length)fail(pending.join('. ')+'.');
   }
   c.etapasConcluidas={...c.etapasConcluidas,[b.stage]:completion};
   return record();

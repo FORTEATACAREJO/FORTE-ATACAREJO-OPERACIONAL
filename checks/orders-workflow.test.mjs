@@ -560,3 +560,16 @@ test('registro CIF guarda o motorista na OS e só prepara a ordem mediante confe
  assert.equal(dispatched.comunicacoes.at(-1).audience,'MOTORISTA');
  assert.throws(()=>execute(confirmed(),{...change,cargaId:confirmed().cargas[0].id}),/não localizada|CIF/);
 });
+
+test('faturamento confere as duas vendas da OS e ignora a venda de outra carga',()=>{
+ const load={id:'c',numeroOS:'OS-000007',etapasConcluidas:{implantacao:{},carregamento:{}},vendaIds:['a','b','x']};
+ const state={...base(),cargas:[load,{id:'outra',numeroOS:'OS-000008',vendaIds:['x']}],vendas:[
+  {id:'a',cargaId:'c',cliente:'Romeu',formaPagamento:'BOLETO',condicaoPagamento:'7 DIAS'},
+  {id:'b',cargaId:'c',cliente:'Cleuber',formaPagamento:'',condicaoPagamento:''},
+  {id:'x',cargaId:'outra',cliente:'Outra venda'}
+ ]};
+ const body={action:'OS_STAGE_COMPLETE',stage:'faturamento',cargaId:'c'};
+ assert.throws(()=>execute(state,body),/Informe o pagamento de Cleuber/);
+ Object.assign(state.vendas[1],{formaPagamento:'PIX',condicaoPagamento:'Pix'});
+ assert.equal(pendingOSStage(execute(state,body).state.cargas[0]),'conferencia');
+});
