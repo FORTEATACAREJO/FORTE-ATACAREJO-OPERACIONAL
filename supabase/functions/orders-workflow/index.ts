@@ -56,6 +56,34 @@ Deno.serve(async(req)=>{
     const load=(state.cargas||[]).find((c:any)=>c.id===b.cargaId);
     if(!load)throw Error('OS não localizada.');
     const mode=String(load.modalidadeFrete||(state.comprasFornecedor||[]).find((o:any)=>o.id===load.compraFornecedorId)?.modalidadeFrete||'').toUpperCase();
+    const readSupplierDates=async()=>{
+     const attachments=(state.documentos||[]).filter((doc:any)=>doc.gmailSourceId&&!doc.vendaId&&
+      (!doc.cargaId||doc.cargaId===load.id)&&(!doc.compraFornecedorId||doc.compraFornecedorId===load.compraFornecedorId)&&
+      (doc.cargaId||doc.compraFornecedorId)&&['XML NF','PDF NF','NF FORNECEDOR','BOLETO FORNECEDOR'].includes(doc.categoria));
+     if(!attachments.length)return {};
+     const ids=[...new Set(attachments.map((doc:any)=>doc.gmailSourceId))];
+     const {data:sources,error}=await stateClient.from('gmail_hub_sources').select('id,kind,metadata,file_id')
+      .eq('empresa_id',p.empresa_id).eq('allowed',true).in('id',ids);
+     if(error||!sources?.length)return {};
+     const {data:files,error:fileError}=await stateClient.from('gmail_hub_files').select('id,hash,storage_path')
+      .eq('empresa_id',p.empresa_id).in('id',[...new Set(sources.map(source=>source.file_id))]);
+     if(fileError)return {};
+     const invoiceDates:string[]=[],boletoDueDates:string[]=[];
+     for(const doc of attachments){
+      const source=sources.find(s=>s.id===doc.gmailSourceId);
+      const file=files?.find(f=>f.id===source?.file_id&&f.hash===doc.hash&&f.storage_path===doc.storagePath);
+      if(!file||!source)continue;
+      const meta=source.metadata||{};
+      if(doc.categoria==='BOLETO FORNECEDOR'){
+       if(source.kind==='BOLETO'&&meta.valid===true&&typeof meta.due==='string'&&!(meta.issues||[]).includes('FATOR_VENCIMENTO_DIVERGENTE')){
+        boletoDueDates.push(meta.due);
+       }
+      }else if(['XML_NFE','DANFE'].includes(source.kind)&&typeof meta.issued_at==='string'){
+       invoiceDates.push(meta.issued_at);
+      }
+     }
+     return {invoiceDates,boletoDueDates};
+    };
     const readFreightPix=async()=>{
      if(mode!=='FOB'||!load.motoristaId)return '';
      const scopes=stateClient.from('fc_frota_vinculos').select('veiculo_id').eq('empresa_id',p.empresa_id).eq('motorista_operacional_id',load.motoristaId);
@@ -79,13 +107,14 @@ Deno.serve(async(req)=>{
     const reviewed=load.conferenciaPagamento?.signature===signature?load.conferenciaPagamento.documentos||[]:[];
     const missing=new Set<string>(docs.filter(({doc,vendaId}:any)=>vendaId&&!doc.recebimentoDinheiro&&
      !reviewed.some((item:any)=>item.documentoId===doc.id&&item.hash===doc.hash&&Number.isSafeInteger(item.valorCentavos))).map(({doc}:any)=>doc.id));
-    const [pix,readings]=await Promise.all([
+    const [pix,readings,supplierDates]=await Promise.all([
      readFreightPix().catch(()=>null),
-     readPaymentDocuments(stateClient,p.empresa_id,state,load,Deno.env.get('OPENAI_API_KEY')||'',missing).catch(()=>({}))
+     readPaymentDocuments(stateClient,p.empresa_id,state,load,Deno.env.get('OPENAI_API_KEY')||'',missing).catch(()=>({})),
+     readSupplierDates().catch(()=>({}))
     ]);
     const proofs=Object.fromEntries(Object.entries(readings).filter(([_,r]:any)=>Number.isSafeInteger(r.valorCentavos))
      .map(([id,r]:any)=>[id,{valorCentavos:r.valorCentavos,efetivado:r.efetivado}]));
-    return Response.json({pix,proofs},{headers:cors});
+    return Response.json({pix,proofs,supplierDates},{headers:cors});
    }
    if(b.action==='PAYMENT_CONFERENCE_ANALYZE'){
     if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))throw Error('Conferência de pagamentos restrita à administração.');
