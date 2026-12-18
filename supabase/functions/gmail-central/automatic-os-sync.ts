@@ -114,17 +114,58 @@ function invoicesForReservation(state:any,entry:any,cached:any[]){
   ?invoices.sort((left,right)=>left.metadata.csn_shipment.localeCompare(right.metadata.csn_shipment)):[];
 }
 
+async function reservationInvoiceSources(db:any,empresa:string,state:any,entry:any){
+ const cached=await loadSupplierInvoiceSources(db,empresa,entry.numero);
+ return invoicesForReservation(state,entry,cached);
+}
+
+function reservationRecords(state:any){
+ return [
+  ...(state.ciplanPortalOrders||[]).map((record:any)=>({record,entry:{...record,id:'ciplan:'+record.numero,fornecedorId:'f-ciplan',portal:true}})),
+  ...(state.supplierIntake||[]).map((record:any)=>({record,entry:record}))
+ ];
+}
+
+export async function attachReservedFiscalDocuments(db:any,empresa:string,before:any,after:any,request:any,loadId:string){
+ const match=reservationRecords(before).find(({entry})=>
+  request.ciplanPortalNumber?entry.portal&&entry.numero===request.ciplanPortalNumber:
+   !entry.portal&&entry.id===request.intakeId);
+ const load=(after.cargas||[]).find((row:any)=>row.id===loadId);
+ if(!match?.entry.fiscalGmail?.numbers?.length||!load||!openOS(load))return;
+ const {entry}=match;
+ const invoices=await reservationInvoiceSources(db,empresa,before,entry);
+ const scoped=invoices.filter(source=>digits(source.metadata.recipient_cnpj)===digits(load.cnpjComprador));
+ if((entry.fiscalGmail?.numbers||[]).some((number:string)=>!scoped.some(source=>source.metadata.number===number)))
+  throw Error('Confira a unidade compradora e as notas fiscais vinculadas antes de gravar a OS.');
+ const docs=after.documentos??=[];
+ const used=new Set(docs.flatMap((doc:any)=>[doc.hash,doc.gmailSourceId].filter(Boolean)));
+ for(const invoice of scoped){
+  const candidates=checked(await db.from('gmail_hub_sources').select(sources).eq('empresa_id',empresa)
+   .eq('dossier_id',invoice.dossier_id).eq('allowed',true).in('kind',['XML_NFE','DANFE']));
+  for(const source of candidates.filter((row:any)=>row.metadata?.key===invoice.metadata.key&&
+    (row.kind==='DANFE'||row.id===invoice.id))){
+   if(used.has(source.id))continue;
+   const file=checked(await db.from('gmail_hub_files').select('hash,storage_path').eq('empresa_id',empresa).eq('id',source.file_id).single());
+   if(!file?.hash||!file.storage_path||used.has(file.hash))continue;
+   const categoria=source.kind==='XML_NFE'?'XML NF':'PDF NF';
+   docs.push(documentRow(load,categoria,{filename:source.filename,hash:file.hash,storageBucket:'forte-gmail-central',
+    storagePath:file.storage_path,gmailSourceId:source.id,receivedAt:source.gmail_date||new Date().toISOString(),
+    emitidaEm:invoice.metadata.issued_at,numeroNotaFiscal:invoice.metadata.number,chaveNfe:invoice.metadata.key}));
+   used.add(file.hash);
+   used.add(source.id);
+  }
+ }
+}
+
 export async function implantationFiscalCards(db:any,empresa:string){
  const state=checked(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
- const portal=(state.ciplanPortalOrders||[]).map((entry:any)=>({...entry,id:'ciplan:'+entry.numero,fornecedorId:'f-ciplan',portal:true}));
- const reservations=[...portal,...(state.supplierIntake||[])].filter(entry=>entry.os&&entry.numero&&entry.fornecedorId&&!entry.cargaId&&
+ const reservations=reservationRecords(state).map(({entry})=>entry).filter(entry=>entry.os&&entry.numero&&entry.fornecedorId&&!entry.cargaId&&
   !resolveSupplierIntake(state,entry)&&!officialNumberConflict(state,entry.numero));
  const unique=[...new Map(reservations.slice().reverse().map(entry=>[officialNumberKey(entry.numero),entry])).values()];
  const cards=[];
  for(let i=0;i<unique.length;i+=6){
   const batch=await Promise.all(unique.slice(i,i+6).map(async entry=>{
-   const cached=await loadSupplierInvoiceSources(db,empresa,entry.numero);
-   const invoices=invoicesForReservation(state,entry,cached);
+   const invoices=await reservationInvoiceSources(db,empresa,state,entry);
    return invoices.length?{entry,invoices}:null;
   }));
   cards.push(...batch.filter(Boolean));
@@ -152,7 +193,8 @@ export async function implantationFiscalCards(db:any,empresa:string){
    for(const link of links)fleet.push({...byId.get(link.veiculo_id) as any,linkId:link.id,motoristaId:String(link.motorista_operacional_id)});
   }
  }
- return Object.fromEntries(details.map(({entry,fiscalDocuments,plate})=>{
+ const byReservation=new Map(details.map(detail=>[detail.entry.id,detail]));
+ const summaries=Object.fromEntries(details.map(({entry,fiscalDocuments,plate})=>{
   const draft:any={numeroOS:entry.os};
   if(!entry.motoristaRecebidoId&&(!entry.placa||intakePlate(entry.placa)===plate)&&plate)
    attachFiscalTransport(state,draft,{placa:plate,sourceId:fiscalDocuments[0].invoice.id},fleet,new Date().toISOString());
@@ -160,6 +202,22 @@ export async function implantationFiscalCards(db:any,empresa:string){
    documents:fiscalDocuments.map(({invoice,danfe}:any)=>({number:invoice.metadata.number,id:danfe?.id||invoice.id,kind:danfe?'DANFE':'XML'})),plate,
    ...(draft.motoristaId?{driver:{id:draft.motoristaId,name:draft.motorista,vehicleId:draft.veiculoId,plate:draft.placa}}:{})}];
  }));
+ await updateOS(db,empresa,current=>{
+  let linked=0;
+  for(const {entry,record} of reservationRecords(current)){
+   const detail=byReservation.get(entry.id);
+   if(!detail||entry.os!==detail.entry.os||entry.numero!==detail.entry.numero||entry.fornecedorId!==detail.entry.fornecedorId||
+    entry.cargaId||resolveSupplierIntake(current,entry)||officialNumberConflict(current,entry.numero))continue;
+   const confirmed=invoicesForReservation(current,entry,detail.fiscalDocuments.map(({invoice}:any)=>invoice));
+   if(confirmed.length!==detail.fiscalDocuments.length)continue;
+   const summary=summaries[entry.id];
+   if(JSON.stringify(record.fiscalGmail)===JSON.stringify(summary))continue;
+   record.fiscalGmail=summary;
+   linked++;
+  }
+  return linked;
+ });
+ return summaries;
 }
 
 export async function autoCustomerDocuments(db:any,empresa:string,mailbox:string,request:(path:string)=>Promise<any>,from:number){
