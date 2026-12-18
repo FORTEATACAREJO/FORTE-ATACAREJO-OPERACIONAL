@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {PDFDocument} from 'pdf-lib';
+import {osPrintCover,osSupplierInvoiceNumbers} from '../apps/web/src/os-print-cover.mjs';
 import {internalCover,internalPackageSelection,assembleInternalPDF,assembleOSPrintPDF,billingImagePDF,CLIENT_GALLERY_ACCEPT,CLIENT_BILLING_ACCEPT,prepareBillingFile,isBillingPDF} from '../apps/web/src/pedidos-ft-internal-package.mjs';
 const doc=(id,categoria,extra={})=>({id,categoria,filename:id+'.pdf',storagePath:'tenant/'+id,storageBucket:'private',cargaId:'c',validationStatus:'RECEBIDO',...extra});
 const fixture=()=>({carga:{id:'c',numeroOS:'OS-TESTE',fornecedor:'FORNECEDOR-TESTE'},reconciliation:{status:'CONCILIADA'},clients:[{id:'a',nome:'CLIENTE-TESTE',items:[{id:'s'}],salesGroups:[{id:'g',numero:'VEN-1'}]}],sales:[{id:'s',grupoPedidoId:'g',clienteId:'a',produto:'ITEM-VENDA',qtd:2,precoUnitario:28.75,totalVenda:57.5}],items:[{produto:'ITEM-CUSTO',qtd:2,custoUnitario:13.4567,total:26.91}],finance:{custoFornecedor:26.91,receitaVendas:57.5,freteDescontado:0,resultadoAposFrete:30.59},documents:[doc('nf','PDF NF'),doc('xml','XML NF',{filename:'nf.xml'}),doc('boleto','BOLETO CLIENTE',{clienteId:'a',vendaId:'g'}),doc('outro','BOLETO CLIENTE',{clienteId:'b',vendaId:'g'}),doc('solto','BOLETO CLIENTE'),doc('outra-os','PDF NF',{cargaId:'x'}),doc('frete','COMPROVANTE FRETE')]});
@@ -102,4 +103,30 @@ test('dossiê ordena anexos por assunto e preserva as páginas originais',async(
  assert.equal(pdf.getTitle(),'Documentação da OS-TESTE');
  assert.deepEqual(seen,['fabrica','interna','boleto','dinheiro','frete']);
  assert.deepEqual(pdf.getPages().slice(-6).map(page=>Math.round(page.getWidth())),[401,402,403,595,404,405]);
+});
+
+test('OS consolidada reúne pedidos, entregas e nota fiscal em uma folha antes dos anexos',async()=>{
+ const d=fixture();
+ d.order={id:'buy',numero:'OS-TESTE',numeroPedidoFornecedor:'1234',itens:d.items};
+ Object.assign(d.carga,{numeroPedidoFornecedor:'1234',ordemRevisadaEm:'2026-12-18',destino:'Endereço antigo da carga'});
+ d.sales[0].destino='Rua da Entrega, 5';
+ d.sales.push({...d.sales[0],id:'s2',totalVenda:10});
+ const keyBase='3526121234567800019955001000203580123456789';
+ let sum=0,weight=2;
+ for(const digit of [...keyBase].reverse()){sum+=Number(digit)*weight;weight=weight===9?2:weight+1;}
+ const check=11-sum%11;
+ const note=doc('supplier-nf','PDF NF',{filename:keyBase+(check>=10?0:check)+'.pdf'});
+ assert.deepEqual(osSupplierInvoiceNumbers(d,[note]),['203580']);
+ const foreign=doc('foreign','XML NF',{cargaId:'other',filename:note.filename});
+ assert.deepEqual(osSupplierInvoiceNumbers(d,[foreign]),[]);
+ const cover=osPrintCover(d,[{group:'Fornecedor',title:'Nota fiscal do fornecedor',first:1,last:1}],1,[note]);
+ const content=cover.output();
+ for(const value of ['Ordem de servi','Rua da Entrega, 5','67,50','203580','1234'])assert(content.includes(value),value);
+ assert.equal(content.split('Rua da Entrega, 5').length,2);
+ assert(!content.includes('Endere\xe7o antigo da carga'));
+ const original=await PDFDocument.create();original.addPage([420,650]);
+ const bytes=await original.save();
+ const pdf=await PDFDocument.load(await assembleOSPrintPDF(d,[note],()=>new Blob([bytes],{type:'application/pdf'})));
+ assert.equal(pdf.getPageCount(),2);
+ assert.equal(pdf.getPage(1).getWidth(),420);
 });
