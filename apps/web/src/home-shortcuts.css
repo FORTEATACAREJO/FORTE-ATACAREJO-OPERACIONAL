@@ -5,6 +5,17 @@
 .forte-home .home-new-order:hover{background:#1d4b93}
 .forte-home .home-new-order:focus-visible{outline:3px solid #397ffd;outline-offset:3px}
 .home-new-order svg{width:22px;height:22px;flex-shrink:0}
+.forte-home .home-heading h2{flex:1}
+.forte-home .home-gmail-search{min-height:44px;padding:6px 9px;border:1px solid #9ab2cc;border-radius:12px;background:#e4eef9;color:#163454;text-transform:none;font-size:14px;line-height:1.15}
+.forte-home .home-gmail-search:focus-visible{outline:3px solid #397ffd;outline-offset:3px}
+.forte-home .home-intake-notice{margin:0 0 8px;font-size:13px}
+@media(max-width:480px){
+ .forte-home .home-heading{gap:6px}
+ .forte-home .home-heading h2{font-size:clamp(16px,4.7vw,21px)!important}
+ .forte-home .home-heading .home-gmail-search,.forte-home .home-heading .home-new-order{font-size:clamp(12px,3.4vw,15px);padding:6px 7px}
+ .forte-home .home-heading .home-new-order{gap:3px}
+ .forte-home .home-new-order svg{width:17px;height:17px}
+}
 .forte-vendas .forte-header .forte-brand-with-logo img{display:block;width:84px;height:84px;object-fit:contain;background:#fff;border-radius:10px}
 .forte-vendas .forte-header .globalSearchWrap{order:4;max-width:none;flex-basis:100%;min-width:0}
 .forte-vendas .forte-header .headerActions{margin-left:auto;flex:0 1 auto!important}
