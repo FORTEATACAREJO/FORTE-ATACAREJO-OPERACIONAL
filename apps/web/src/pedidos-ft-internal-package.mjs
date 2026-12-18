@@ -1,6 +1,6 @@
 import {PDFDocument} from 'pdf-lib';
 import {buildPedidosFTDossier} from './pedidos-ft-model.mjs';
-import {reportPDF} from './orders-reports.js';
+import {purchaseReport,reportPDF} from './orders-reports.js';
 
 const fmt=n=>n===null||n===undefined||n===''||!Number.isFinite(Number(n))?'Pendente':Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:4});
 const supplierCategories=new Set(['PDF NF','XML NF','BOLETO FORNECEDOR','NF PALLETS']);
@@ -15,14 +15,56 @@ export function internalPackageSelection(d,role){
   return role==='PEDRO'||supplierCategories.has(doc.categoria);
  });
 }
-export function internalCover(d,role,docs=internalPackageSelection(d,role)){
+export function internalCover(d,role,docs=internalPackageSelection(d,role),title='DOSSIÊ INTERNO '+role){
  const os=d.order?.numero||d.carga.numeroOS||'OS não vinculada';
  const groups=d.clients.flatMap(c=>c.salesGroups.map(g=>({title:c.nome+' • '+g.numero,rows:d.sales.filter(v=>(v.grupoPedidoId||v.id)===g.id&&String(v.clienteId||v.cliente||v.id)===String(c.id)).map(v=>v.produto+' • '+v.qtd+' un. • Venda unitária: '+fmt(v.precoUnitario)+' • Total: '+fmt(v.totalVenda??(v.precoUnitario!=null&&v.precoUnitario!==''&&v.qtd!=null?Math.round(Number(v.precoUnitario)*Number(v.qtd)*100)/100:null))+' • Pagamento: '+(v.condicaoPagamento||v.formaPagamento||'Pendente')+(v.ordemCompraCliente?' • OC: '+v.ordemCompraCliente:''))})));
  const sections=[{title:'Identificação — uso interno',rows:['OS: '+os,'Fornecedor: '+(d.carga.fornecedor||'Pendente'),'Pedido oficial: '+(d.carga.numeroPedidoFornecedor||'Pendente'),'Motorista: '+(d.carga.motorista||'Pendente'),'Destino: '+(d.carga.destino||'Pendente'),'Distribuição: '+d.reconciliation.status]},...groups];
  if(role==='PEDRO')sections.push({title:'Compra e resultado — uso interno',rows:[...d.items.map(i=>i.produto+' • '+i.qtd+' un. • Custo unitário: '+fmt(i.custoUnitario)+' • Total: '+fmt(i.total??(i.custoUnitario!=null&&i.qtd!=null?Math.round(Number(i.custoUnitario)*Number(i.qtd)*100)/100:null))),'Total compra: '+fmt(d.finance.custoFornecedor),'Total vendas: '+fmt(d.finance.receitaVendas),'Frete descontado: '+fmt(d.finance.freteDescontado),'Resultado comercial após frete: '+fmt(d.finance.resultadoAposFrete)]});
  sections.push({title:'Índice dos documentos vinculados',rows:docs.length?docs.map(x=>x.categoria+' • '+(x.filename||'Sem nome')+' • '+(x.validationStatus||'Pendente')+(/\.xml$/i.test(x.filename||'')?' • XML original disponível separadamente para download':'')).concat(['Prévia de conferência: a impressão não valida documentos nem encerra a OS.']):['Nenhum documento vinculado.']});
- return reportPDF('DOSSIÊ INTERNO '+role+' • '+os,sections);
+ return reportPDF(title+' • '+os,sections);
 }
+
+async function appendPDF(destination,bytes){
+ const original=await PDFDocument.load(bytes);
+ for(const page of await destination.copyPages(original,original.getPageIndices()))destination.addPage(page);
+}
+
+const isXML=doc=>/\.xml$/i.test(doc.filename||'')||/^(application|text)\/(?:[\w.+-]+\+)?xml$/i.test(doc.mimeType||doc.contentType||'')||doc.categoria==='XML NF';
+
+export async function assembleOSPrintPDF(d,documents,read){
+ if(!d?.carga?.id)throw Error('OS indisponível para impressão.');
+ const docs=documents.filter(doc=>!isXML(doc)&&(doc.fileId||doc.storagePath||doc.gmailSourceId)&&
+  (!doc.cargaId||doc.cargaId===d.carga.id)&&(!doc.compraFornecedorId||doc.compraFornecedorId===d.order?.id));
+ const cover=internalCover(d,'PEDRO',docs,'DOCUMENTAÇÃO DA OS');
+ const pdf=await PDFDocument.load(cover.output('arraybuffer'));
+ if(d.order?.itens?.length)await appendPDF(pdf,purchaseReport(d.order,false,{internal:true}).output('arraybuffer'));
+ if(d.carga.ordemRevisadaEm&&d.carga.numeroPedidoFornecedor){
+  await appendPDF(pdf,purchaseReport(d.carga,true).output('arraybuffer'));
+ }
+ let size=0;
+ for(const doc of docs){
+  try{
+   const file=await read(doc);
+   if(!file?.size)throw Error('Arquivo original indisponível.');
+   size+=file.size;
+   if(size>80*1024*1024)throw Error('O pacote ultrapassa 80 MB.');
+   const bytes=new Uint8Array(await file.arrayBuffer());
+   const prefix=new TextDecoder().decode(bytes.subarray(0,512)).trimStart();
+   if(isXML({...doc,mimeType:file.type})||/^<(?:\?xml|(?:[\w-]+:)?(?:nfeProc|NFe|procEventoNFe|evento))\b/i.test(prefix))continue;
+   if(prefix.startsWith('%PDF-'))await appendPDF(pdf,bytes);
+   else if(bytes[0]===255&&bytes[1]===216)await appendPDF(pdf,await billingImagePDF(bytes,'image/jpeg'));
+   else if(bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71)await appendPDF(pdf,await billingImagePDF(bytes,'image/png'));
+   else if(/^image\//i.test(file.type||'')||/\.(webp|avif|heic|heif|gif|bmp)$/i.test(doc.filename||'')){
+    const converted=await galleryBillingFile(new File([file],doc.filename||'imagem',{type:file.type}));
+    await appendPDF(pdf,await converted.arrayBuffer());
+   }else throw Error('Formato não suportado. Anexe o arquivo em PDF ou imagem.');
+  }catch(error){
+   throw Error('Não foi possível imprimir '+(doc.filename||doc.categoria||'um anexo')+': '+error.message);
+  }
+ }
+ return pdf.save();
+}
+
 export async function assembleInternalPDF(d,role,readDocument){
  const docs=internalPackageSelection(d,role);
  const pdf=await PDFDocument.load(internalCover(d,role,docs).output('arraybuffer'));
@@ -34,8 +76,7 @@ export async function assembleInternalPDF(d,role,readDocument){
   try{
    const bytes=await readDocument(doc);size+=bytes.byteLength;
    if(size>80*1024*1024)throw Error('Limite do pacote excedido.');
-   const original=await PDFDocument.load(bytes);
-   for(const page of await pdf.copyPages(original,original.getPageIndices()))pdf.addPage(page);
+   await appendPDF(pdf,bytes);
   }catch(e){throw Error('Não foi possível incorporar '+doc.filename+': '+e.message);}
  }
  return pdf.save();
