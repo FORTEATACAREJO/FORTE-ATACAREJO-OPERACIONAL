@@ -15,7 +15,8 @@ function PaymentReview({review}){
  return <section aria-label="Resultado da conferência de pagamentos">
   {review.vendas.map(venda=><div className="ow-record" key={venda.id}>
    <strong>{venda.cliente} · {venda.numero}</strong>
-   <p>Venda {moeda(venda.total)} · Recebido {moeda(venda.recebido)} · Boletos emitidos {moeda(venda.emitido)} · Em aberto {moeda(venda.aberto)}</p>
+   <p>Venda {moeda(venda.total)} · Documentado na OS {moeda(venda.documentado??(venda.recebido+(venda.boleto?venda.aberto:0)))}</p>
+   <p>Recebido {moeda(venda.recebido)} · Boletos emitidos {moeda(venda.emitido)} · Boletos em aberto {moeda(venda.aberto)}</p>
   </div>)}
   {review.documentos.length>0&&<details>
    <summary>Números e valores dos documentos</summary>
