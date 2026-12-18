@@ -24,6 +24,15 @@ export function internalCover(d,role,docs=internalPackageSelection(d,role),title
  return reportPDF(title+' • '+os,sections);
 }
 
+export function cashReceiptPDF(doc,numeroOS){
+ const r=doc.recebimentoDinheiro;
+ return reportPDF('REGISTRO DE RECEBIMENTO EM DINHEIRO',[{title:r.numero,rows:[
+  'OS: '+numeroOS,'Venda: '+r.venda,'Cliente: '+r.cliente,'Valor recebido: '+fmt(r.valorCentavos/100),
+  'Data do recebimento: '+r.data.split('-').reverse().join('/'),'Registrado por: '+r.registradoPor,
+  'Comprovante anexado: '+doc.filename
+ ]}],{generatedAt:r.registradoEm});
+}
+
 async function appendPDF(destination,bytes){
  const original=await PDFDocument.load(bytes);
  for(const page of await destination.copyPages(original,original.getPageIndices()))destination.addPage(page);
@@ -51,6 +60,7 @@ export async function assembleOSPrintPDF(d,documents,read){
    const bytes=new Uint8Array(await file.arrayBuffer());
    const prefix=new TextDecoder().decode(bytes.subarray(0,512)).trimStart();
    if(isXML({...doc,mimeType:file.type})||/^<(?:\?xml|(?:[\w-]+:)?(?:nfeProc|NFe|procEventoNFe|evento))\b/i.test(prefix))continue;
+   if(doc.recebimentoDinheiro)await appendPDF(pdf,cashReceiptPDF(doc,d.carga.numeroOS||d.carga.codigo).output('arraybuffer'));
    if(prefix.startsWith('%PDF-'))await appendPDF(pdf,bytes);
    else if(bytes[0]===255&&bytes[1]===216)await appendPDF(pdf,await billingImagePDF(bytes,'image/jpeg'));
    else if(bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71)await appendPDF(pdf,await billingImagePDF(bytes,'image/png'));
