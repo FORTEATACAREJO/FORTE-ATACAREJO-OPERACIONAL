@@ -81,14 +81,16 @@ export async function autoSupplierDocuments(db:any,empresa:string){
  });
 }
 
+import {CSN_FISCAL_BRANCH} from './intake.mjs';
+
 const digits=(value:any)=>String(value||'').replace(/\D/g,'');
 const osKey=(value:any)=>/^OS[-\s]?(\d+)$/i.exec(String(value||'').trim())?.[1].replace(/^0+(?=\d)/,'')||'';
 const invalidInvoice=/^(CHAVE_INVALIDA|CNPJ_INVALIDO|CNPJ_DESTINATARIO_NAO_CADASTRADO|IDENTIDADE_XML_DIVERGENTE|PROTOCOLO_AUTORIZACAO_DIVERGENTE|PRODUTOS_QUANTIDADES_OU_CODIGOS_INVALIDOS|VALORES_PRODUTOS_DIVERGENTES|DUPLICATAS_DIVERGENTES)$/;
 
-function invoiceForReservation(state:any,entry:any,cached:any[]){
+function invoicesForReservation(state:any,entry:any,cached:any[]){
  const supplier=(state.fornecedores||[]).find((f:any)=>f.id===entry.fornecedorId&&f.ativo!==false);
  const issuer=digits(supplier?.cnpj), number=officialNumberKey(entry.numero);
- if(issuer.length!==14||!number)return null;
+ if(issuer.length!==14||!number)return [];
  const units=entry.portal?[ciplanPortalBuyer(state)]:state.unidades||[];
  const buyers=new Set(units.filter((u:any)=>u&&u.ativo!==false&&buyerAllowedForSupplier(entry.fornecedorId,u)&&
   (!entry.cnpjComprador||digits(entry.cnpjComprador)===digits(u.cnpj))).map((u:any)=>digits(u.cnpj)).filter((cnpj:string)=>cnpj.length===14));
@@ -97,13 +99,19 @@ function invoiceForReservation(state:any,entry:any,cached:any[]){
   const refs=[...new Set((m.supplier_order_references||[]).map(officialNumberKey).filter(Boolean))];
   const internal=[...new Set((m.customer_order_references||[]).map(osKey).filter(Boolean))];
   return source.kind==='XML_NFE'&&source.allowed===true&&source.dossier_id&&/^\d{44}$/.test(m.key||'')&&/^\d{1,9}$/.test(String(m.number||''))&&
-   m.protocol?.status==='100'&&digits(m.issuer_cnpj)===issuer&&buyers.has(digits(m.recipient_cnpj))&&
+   m.protocol?.status==='100'&&(digits(m.issuer_cnpj)===issuer||entry.fornecedorId==='f-csn'&&m.issuer_cnpj===CSN_FISCAL_BRANCH)&&buyers.has(digits(m.recipient_cnpj))&&
    refs.length===1&&refs[0]===number&&(!internal.length||internal.length===1&&internal[0]===osKey(entry.os))&&
    !(m.issues||[]).some((issue:string)=>invalidInvoice.test(issue))&&
    !(state.documentos||[]).some((doc:any)=>doc.gmailSourceId===source.id);
  });
  const unique=new Map(matches.map(source=>[source.metadata.key,source]));
- return unique.size===1?unique.values().next().value:null;
+ const invoices=[...unique.values()];
+ if(invoices.length<=1)return invoices;
+ const shipments=new Set(invoices.map(source=>source.metadata.csn_shipment));
+ const buyersInNotes=new Set(invoices.map(source=>source.metadata.recipient_cnpj));
+ return entry.fornecedorId==='f-csn'&&buyersInNotes.size===1&&shipments.size===invoices.length&&
+  invoices.every(source=>source.metadata.issuer_cnpj===CSN_FISCAL_BRANCH&&/^\d{3}$/.test(source.metadata.csn_shipment||''))
+  ?invoices.sort((left,right)=>left.metadata.csn_shipment.localeCompare(right.metadata.csn_shipment)):[];
 }
 
 export async function implantationFiscalCards(db:any,empresa:string){
@@ -116,20 +124,23 @@ export async function implantationFiscalCards(db:any,empresa:string){
  for(let i=0;i<unique.length;i+=6){
   const batch=await Promise.all(unique.slice(i,i+6).map(async entry=>{
    const cached=await loadSupplierInvoiceSources(db,empresa,entry.numero);
-   const invoice=invoiceForReservation(state,entry,cached);
-   return invoice?{entry,invoice}:null;
+   const invoices=invoicesForReservation(state,entry,cached);
+   return invoices.length?{entry,invoices}:null;
   }));
   cards.push(...batch.filter(Boolean));
  }
- const dossiers=[...new Set(cards.map(card=>card.invoice.dossier_id))];
+ const dossiers=[...new Set(cards.flatMap(card=>card.invoices.map((invoice:any)=>invoice.dossier_id)))];
  const danfes:any[]=[];
  for(let i=0;i<dossiers.length;i+=35)danfes.push(...checked(await db.from('gmail_hub_sources').select('id,dossier_id,metadata')
   .eq('empresa_id',empresa).eq('allowed',true).eq('kind','DANFE').in('dossier_id',dossiers.slice(i,i+35))));
- const details=cards.map(({entry,invoice})=>{
-  const matches=danfes.filter(doc=>doc.dossier_id===invoice.dossier_id&&doc.metadata?.key===invoice.metadata.key);
-  const observed=[...new Set([invoice.metadata.vehicle_plate,...matches.map(doc=>doc.metadata?.vehicle_plate)]
-   .map(intakePlate).filter(plate=>/^[A-Z]{3}\d[A-Z\d]\d{2}$/.test(plate)))];
-  return {entry,invoice,danfe:matches[0],plate:observed.length===1?observed[0]:''};
+ const details=cards.map(({entry,invoices})=>{
+  const fiscalDocuments=invoices.map((invoice:any)=>{
+   const matches=danfes.filter(doc=>doc.dossier_id===invoice.dossier_id&&doc.metadata?.key===invoice.metadata.key);
+   return {invoice,danfe:matches[0],plates:[invoice.metadata.vehicle_plate,...matches.map(doc=>doc.metadata?.vehicle_plate)]};
+  });
+  const observed=[...new Set<string>(fiscalDocuments.flatMap((doc:any)=>doc.plates)
+   .map(intakePlate).filter((plate:string)=>/^[A-Z]{3}\d[A-Z\d]\d{2}$/.test(plate)))];
+  return {entry,fiscalDocuments,plate:observed.length===1?observed[0]:''};
  });
  const plates=[...new Set(details.map(card=>card.plate).filter(Boolean))];
  const fleet:any[]=[];
@@ -141,11 +152,12 @@ export async function implantationFiscalCards(db:any,empresa:string){
    for(const link of links)fleet.push({...byId.get(link.veiculo_id) as any,linkId:link.id,motoristaId:String(link.motorista_operacional_id)});
   }
  }
- return Object.fromEntries(details.map(({entry,invoice,danfe,plate})=>{
+ return Object.fromEntries(details.map(({entry,fiscalDocuments,plate})=>{
   const draft:any={numeroOS:entry.os};
   if(!entry.motoristaRecebidoId&&(!entry.placa||intakePlate(entry.placa)===plate)&&plate)
-   attachFiscalTransport(state,draft,{placa:plate,sourceId:invoice.id},fleet,new Date().toISOString());
-  return [entry.id,{number:invoice.metadata.number,danfeId:danfe?.id||'',plate,
+   attachFiscalTransport(state,draft,{placa:plate,sourceId:fiscalDocuments[0].invoice.id},fleet,new Date().toISOString());
+  return [entry.id,{numbers:fiscalDocuments.map(({invoice}:any)=>invoice.metadata.number),
+   documents:fiscalDocuments.map(({invoice,danfe}:any)=>({number:invoice.metadata.number,id:danfe?.id||invoice.id,kind:danfe?'DANFE':'XML'})),plate,
    ...(draft.motoristaId?{driver:{id:draft.motoristaId,name:draft.motorista,vehicleId:draft.veiculoId,plate:draft.placa}}:{})}];
  }));
 }
