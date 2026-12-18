@@ -1,7 +1,7 @@
 import {PDFDocument} from 'pdf-lib';
 import {buildPedidosFTDossier} from './pedidos-ft-model.mjs';
 import {osPrintCover} from './os-print-cover.mjs';
-import {purchaseReport,reportPDF} from './orders-reports.js';
+import {reportPDF} from './orders-reports.js';
 
 const fmt=n=>n===null||n===undefined||n===''||!Number.isFinite(Number(n))?'Pendente':Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:4});
 const supplierCategories=new Set(['PDF NF','XML NF','BOLETO FORNECEDOR','NF PALLETS']);
@@ -70,16 +70,6 @@ export async function assembleOSPrintPDF(d,documents,read){
  const body=await PDFDocument.create();
  const index=[];
  const addEntry=(group,title,first)=>index.push({group,title,first,last:body.getPageCount()});
- if(d.order?.itens?.length){
-  const first=body.getPageCount()+1;
-  await appendPDF(body,purchaseReport(d.order,false,{internal:true}).output('arraybuffer'));
-  addEntry('Operação','Pedido de compra',first);
- }
- if(d.carga.ordemRevisadaEm&&d.carga.numeroPedidoFornecedor){
-  const first=body.getPageCount()+1;
-  await appendPDF(body,purchaseReport(d.carga,true).output('arraybuffer'));
-  addEntry('Operação','Ordem de carregamento',first);
- }
  let size=0;
  for(const {doc,group,title} of orderedPrintAttachments(d,docs)){
   try{
@@ -108,8 +98,8 @@ export async function assembleOSPrintPDF(d,documents,read){
    throw Error('Não foi possível imprimir '+(doc.filename||doc.categoria||'um anexo')+': '+error.message);
   }
  }
- const coverPages=osPrintCover(d,index).getNumberOfPages();
- const cover=osPrintCover(d,index,coverPages);
+ const coverPages=osPrintCover(d,index,0,documents).getNumberOfPages();
+ const cover=osPrintCover(d,index,coverPages,documents);
  const pdf=await PDFDocument.load(cover.output('arraybuffer'));
  for(const page of await pdf.copyPages(body,body.getPageIndices()))pdf.addPage(page);
  pdf.setTitle('Documentação da '+(d.carga.numeroOS||d.order?.numero||'OS'));
