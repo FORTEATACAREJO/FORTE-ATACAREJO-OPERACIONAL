@@ -2,6 +2,12 @@ import {getDocumentProxy,extractText} from 'npm:unpdf@1.8.1';
 import {decodeBytes,partsOf} from './domain.mjs';
 import {attachFiscalTransport,customerSales,matchCustomerAttachment,openOS,supplierDocumentPlan} from './automatic-os-documents.mjs';
 
+import {ciplanPortalBuyer} from './ciplan-portal.mjs';
+import {loadSupplierInvoiceSources} from './supplier-invoice-preview.mjs';
+import {intakePlate,resolveSupplierIntake} from './supplier-intake.mjs';
+import {officialNumberConflict,officialNumberKey} from '../orders-workflow/official-number.mjs';
+import {buyerAllowedForSupplier} from '../orders-workflow/votorantim-buyer.mjs';
+
 const sources='id,file_id,dossier_id,kind,allowed,metadata,filename,gmail_date';
 const checked=(result:any)=>{if(result.error)throw Error(result.error.message);return result.data;};
 const hashOf=async(bytes:Uint8Array)=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))]
@@ -73,6 +79,75 @@ export async function autoSupplierDocuments(db:any,empresa:string){
   }
   return count;
  });
+}
+
+const digits=(value:any)=>String(value||'').replace(/\D/g,'');
+const osKey=(value:any)=>/^OS[-\s]?(\d+)$/i.exec(String(value||'').trim())?.[1].replace(/^0+(?=\d)/,'')||'';
+const invalidInvoice=/^(CHAVE_INVALIDA|CNPJ_INVALIDO|CNPJ_DESTINATARIO_NAO_CADASTRADO|IDENTIDADE_XML_DIVERGENTE|PROTOCOLO_AUTORIZACAO_DIVERGENTE|PRODUTOS_QUANTIDADES_OU_CODIGOS_INVALIDOS|VALORES_PRODUTOS_DIVERGENTES|DUPLICATAS_DIVERGENTES)$/;
+
+function invoiceForReservation(state:any,entry:any,cached:any[]){
+ const supplier=(state.fornecedores||[]).find((f:any)=>f.id===entry.fornecedorId&&f.ativo!==false);
+ const issuer=digits(supplier?.cnpj), number=officialNumberKey(entry.numero);
+ if(issuer.length!==14||!number)return null;
+ const units=entry.portal?[ciplanPortalBuyer(state)]:state.unidades||[];
+ const buyers=new Set(units.filter((u:any)=>u&&u.ativo!==false&&buyerAllowedForSupplier(entry.fornecedorId,u)&&
+  (!entry.cnpjComprador||digits(entry.cnpjComprador)===digits(u.cnpj))).map((u:any)=>digits(u.cnpj)).filter((cnpj:string)=>cnpj.length===14));
+ const matches=cached.filter(source=>{
+  const m=source.metadata||{};
+  const refs=[...new Set((m.supplier_order_references||[]).map(officialNumberKey).filter(Boolean))];
+  const internal=[...new Set((m.customer_order_references||[]).map(osKey).filter(Boolean))];
+  return source.kind==='XML_NFE'&&source.allowed===true&&source.dossier_id&&/^\d{44}$/.test(m.key||'')&&/^\d{1,9}$/.test(String(m.number||''))&&
+   m.protocol?.status==='100'&&digits(m.issuer_cnpj)===issuer&&buyers.has(digits(m.recipient_cnpj))&&
+   refs.length===1&&refs[0]===number&&(!internal.length||internal.length===1&&internal[0]===osKey(entry.os))&&
+   !(m.issues||[]).some((issue:string)=>invalidInvoice.test(issue))&&
+   !(state.documentos||[]).some((doc:any)=>doc.gmailSourceId===source.id);
+ });
+ const unique=new Map(matches.map(source=>[source.metadata.key,source]));
+ return unique.size===1?unique.values().next().value:null;
+}
+
+export async function implantationFiscalCards(db:any,empresa:string){
+ const state=checked(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
+ const portal=(state.ciplanPortalOrders||[]).map((entry:any)=>({...entry,id:'ciplan:'+entry.numero,fornecedorId:'f-ciplan',portal:true}));
+ const reservations=[...portal,...(state.supplierIntake||[])].filter(entry=>entry.os&&entry.numero&&entry.fornecedorId&&!entry.cargaId&&
+  !resolveSupplierIntake(state,entry)&&!officialNumberConflict(state,entry.numero));
+ const unique=[...new Map(reservations.slice().reverse().map(entry=>[officialNumberKey(entry.numero),entry])).values()];
+ const cards=[];
+ for(let i=0;i<unique.length;i+=6){
+  const batch=await Promise.all(unique.slice(i,i+6).map(async entry=>{
+   const cached=await loadSupplierInvoiceSources(db,empresa,entry.numero);
+   const invoice=invoiceForReservation(state,entry,cached);
+   return invoice?{entry,invoice}:null;
+  }));
+  cards.push(...batch.filter(Boolean));
+ }
+ const dossiers=[...new Set(cards.map(card=>card.invoice.dossier_id))];
+ const danfes:any[]=[];
+ for(let i=0;i<dossiers.length;i+=35)danfes.push(...checked(await db.from('gmail_hub_sources').select('id,dossier_id,metadata')
+  .eq('empresa_id',empresa).eq('allowed',true).eq('kind','DANFE').in('dossier_id',dossiers.slice(i,i+35))));
+ const details=cards.map(({entry,invoice})=>{
+  const matches=danfes.filter(doc=>doc.dossier_id===invoice.dossier_id&&doc.metadata?.key===invoice.metadata.key);
+  const observed=[...new Set([invoice.metadata.vehicle_plate,...matches.map(doc=>doc.metadata?.vehicle_plate)]
+   .map(intakePlate).filter(plate=>/^[A-Z]{3}\d[A-Z\d]\d{2}$/.test(plate)))];
+  return {entry,invoice,danfe:matches[0],plate:observed.length===1?observed[0]:''};
+ });
+ const plates=[...new Set(details.map(card=>card.plate).filter(Boolean))];
+ const fleet:any[]=[];
+ if(plates.length){
+  const vehicles=checked(await db.from('fc_veiculos').select('id,placa,placas_carretas').eq('empresa_id',empresa).eq('ativo',true).in('placa',plates));
+  if(vehicles.length){
+   const byId=new Map(vehicles.map((vehicle:any)=>[vehicle.id,vehicle]));
+   const links=checked(await db.from('fc_frota_vinculos').select('id,veiculo_id,motorista_operacional_id').eq('empresa_id',empresa).is('fim_em',null).in('veiculo_id',vehicles.map((vehicle:any)=>vehicle.id)));
+   for(const link of links)fleet.push({...byId.get(link.veiculo_id) as any,linkId:link.id,motoristaId:String(link.motorista_operacional_id)});
+  }
+ }
+ return Object.fromEntries(details.map(({entry,invoice,danfe,plate})=>{
+  const draft:any={numeroOS:entry.os};
+  if(!entry.motoristaRecebidoId&&(!entry.placa||intakePlate(entry.placa)===plate)&&plate)
+   attachFiscalTransport(state,draft,{placa:plate,sourceId:invoice.id},fleet,new Date().toISOString());
+  return [entry.id,{number:invoice.metadata.number,danfeId:danfe?.id||'',plate,
+   ...(draft.motoristaId?{driver:{id:draft.motoristaId,name:draft.motorista,vehicleId:draft.veiculoId,plate:draft.placa}}:{})}];
+ }));
 }
 
 export async function autoCustomerDocuments(db:any,empresa:string,mailbox:string,request:(path:string)=>Promise<any>,from:number){
