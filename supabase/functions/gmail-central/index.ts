@@ -5,7 +5,7 @@ import {createClient} from 'npm:@supabase/supabase-js@2.57.4';
 import {createRemoteJWKSet,jwtVerify} from 'npm:jose@5.9.6';
 import {XMLParser,XMLValidator} from 'npm:fast-xml-parser@5.11.2';
 import {getDocumentProxy,extractText} from 'npm:unpdf@1.8.1';
-import {parseNfe,parsePdfText,supplierDecision,matchDossier,validatePush,pushReady,validCnpj} from './intake.mjs';
+import {parseNfe,parsePdfText,supplierDecision,matchDossier,validatePush,pushReady,validCnpj,CSN_FISCAL_BRANCH} from './intake.mjs';
 import {CENTRAL_EMAIL,partsOf,decodeBytes,describeDocument,historyMessages} from './domain.mjs';
 import {parseCiplan,safeCandidates} from './supplier-confirmation.mjs';
 import {ciplanMailQuery,pendingCiplanOrder,readCiplanPortalMail} from './ciplan-portal.mjs';
@@ -210,7 +210,11 @@ async function worker(target?:{empresa:string,queries:string[]}){const owner=cry
  }else desc={kind:'DOCUMENTO',issues:['TIPO_DOCUMENTAL_A_CLASSIFICAR']};
  }catch(e){desc={kind:'DOCUMENTO',issues:[e instanceof Error?e.message:'EXTRACAO_A_REVISAR']};}
  desc.pallet=classifyPalletDocument(desc,p.filename,headers.subject||'',pdfText);
- const decision=supplierDecision(desc,headers.from,rules);
+ const csnAuthenticated=(full.payload?.headers||[]).find((header:any)=>String(header.name).toLowerCase()==='authentication-results');
+ const csnTrusted=desc.kind!=='XML_NFE'||desc.issuer_cnpj!==CSN_FISCAL_BRANCH||
+  /^mx\.google\.com\s*;/i.test(String(csnAuthenticated?.value||''))&&
+  /\bdmarc=pass\b[^;]*\bheader\.from=csn\.com\.br\b/i.test(String(csnAuthenticated?.value||''));
+ const decision=supplierDecision(desc,headers.from,csnTrusted?rules:[]);
  let candidates=[];if(desc.kind==='BOLETO'&&desc.invoice_number)candidates=ok(await db.from('gmail_hub_dossiers').select('metadata').eq('empresa_id',c.empresa_id).eq('metadata->>number',desc.invoice_number)).map((r:any)=>r.metadata);
  const match=matchDossier(desc,candidates,decision.supplier);
  const file=ok(await db.from('gmail_hub_files').select('id').eq('empresa_id',c.empresa_id).eq('hash',hash).maybeSingle());
