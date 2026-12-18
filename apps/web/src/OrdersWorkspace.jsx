@@ -1177,7 +1177,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   return intake&&<aside className="ow-preview" aria-label="Dados recebidos do fornecedor">
    <h4>{intake.os} · Pedido {intake.numero}</h4>
    <p>{intake.qtd?intake.qtd+' sacos · ':''}{intake.placa||'Placa a informar'} · {intake.motoristaRecebidoNome||intake.motoristaInformado||'Motorista a informar'}</p>
-   {intake.channel==='Gmail'&&/^[a-f0-9]+$/i.test(intake.messageId)&&<a href={'https://mail.google.com/mail/u/?authuser=fiscalforteatacarejo%40gmail.com#all/'+intake.messageId} target="_blank" rel="noreferrer">Abrir e-mail original</a>}
+   {intake.channel==='Gmail'&&/^[a-f0-9]+$/i.test(intake.messageId)&&<a href={'https://mail.google.com/mail/u/?authuser='+encodeURIComponent(intake.mailbox==='fiscalvotorantim@gmail.com'?intake.mailbox:'fiscalforteatacarejo@gmail.com')+'#all/'+intake.messageId} target="_blank" rel="noreferrer">Abrir e-mail original</a>}
    {intake.motoristaRecebidoId&&!supplier.motoristaId&&<p>Motorista identificado pela placa. Confira a situação do cadastro antes de habilitar a ordem de carregamento.</p>}
   </aside>;
  })()}
