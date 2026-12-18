@@ -1,5 +1,6 @@
 import {PDFDocument} from 'pdf-lib';
 import {buildPedidosFTDossier} from './pedidos-ft-model.mjs';
+import {osPrintCover} from './os-print-cover.mjs';
 import {purchaseReport,reportPDF} from './orders-reports.js';
 
 const fmt=n=>n===null||n===undefined||n===''||!Number.isFinite(Number(n))?'Pendente':Number(n).toLocaleString('pt-BR',{style:'currency',currency:'BRL',maximumFractionDigits:4});
@@ -40,18 +41,47 @@ async function appendPDF(destination,bytes){
 
 const isXML=doc=>/\.xml$/i.test(doc.filename||'')||/^(application|text)\/(?:[\w.+-]+\+)?xml$/i.test(doc.mimeType||doc.contentType||'')||doc.categoria==='XML NF';
 
+const printSections=[
+ ['Fornecedor',{'PDF NF':'Nota fiscal do fornecedor','NF FORNECEDOR':'Nota fiscal do fornecedor','BOLETO FORNECEDOR':'Boleto do fornecedor','NF PALLETS':'Nota fiscal de paletes','COMPROVANTE ENVIO FORNECEDOR':'Comprovante de envio ao fornecedor'}],
+ ['Clientes',{'NF VENDA PDF':'Nota fiscal do cliente','BOLETO CLIENTE':'Boleto do cliente','COMPROVANTE PAGAMENTO CLIENTE':'Comprovante de pagamento','RECIBO A RECEBER':'Recibo a receber','ANEXO DA VENDA':'Anexo da venda'}],
+ ['Motorista e entrega',{'COMPROVANTE FRETE':'Comprovante de pagamento do frete','COMPROVANTE ENVIO MOTORISTA':'Comprovante de envio ao motorista','COMPROVANTE ENTREGA':'Comprovante de entrega'}]
+];
+
+function orderedPrintAttachments(d,docs){
+ const sales=new Map(d.sales.flatMap(sale=>[[sale.id,sale],[sale.grupoPedidoId||sale.id,sale]]));
+ const clients=new Map(d.clients.map((client,index)=>[String(client.id),{client,index}]));
+ return docs.map(doc=>{
+  const category=String(doc.categoria||'').trim().toUpperCase();
+  const section=printSections.findIndex(([,labels])=>Object.hasOwn(labels,category));
+  const labels=printSections[section]?.[1]||{};
+  const sale=sales.get(doc.vendaId);
+  const buyer=section===1?clients.get(String(doc.clienteId||sale?.clienteId||sale?.cliente||sale?.id||'')):null;
+  const group=buyer?'Cliente · '+buyer.client.nome:printSections[section]?.[0]||'Outros documentos';
+  const title=category==='ANEXO DA VENDA'||section===-1?doc.filename||labels[category]||'Anexo':labels[category];
+  return {doc,group,title:sale?.numeroVenda&&section===1?title+' · '+sale.numeroVenda:title,section:section===-1?3:section,
+   buyer:buyer?.index??clients.size,categoryOrder:Object.keys(labels).indexOf(category)};
+ }).sort((a,b)=>a.section-b.section||a.buyer-b.buyer||a.categoryOrder-b.categoryOrder);
+}
+
 export async function assembleOSPrintPDF(d,documents,read){
  if(!d?.carga?.id)throw Error('OS indisponível para impressão.');
  const docs=documents.filter(doc=>!isXML(doc)&&(doc.fileId||doc.storagePath||doc.gmailSourceId)&&
   (!doc.cargaId||doc.cargaId===d.carga.id)&&(!doc.compraFornecedorId||doc.compraFornecedorId===d.order?.id));
- const cover=internalCover(d,'PEDRO',docs,'DOCUMENTAÇÃO DA OS');
- const pdf=await PDFDocument.load(cover.output('arraybuffer'));
- if(d.order?.itens?.length)await appendPDF(pdf,purchaseReport(d.order,false,{internal:true}).output('arraybuffer'));
+ const body=await PDFDocument.create();
+ const index=[];
+ const addEntry=(group,title,first)=>index.push({group,title,first,last:body.getPageCount()});
+ if(d.order?.itens?.length){
+  const first=body.getPageCount()+1;
+  await appendPDF(body,purchaseReport(d.order,false,{internal:true}).output('arraybuffer'));
+  addEntry('Operação','Pedido de compra',first);
+ }
  if(d.carga.ordemRevisadaEm&&d.carga.numeroPedidoFornecedor){
-  await appendPDF(pdf,purchaseReport(d.carga,true).output('arraybuffer'));
+  const first=body.getPageCount()+1;
+  await appendPDF(body,purchaseReport(d.carga,true).output('arraybuffer'));
+  addEntry('Operação','Ordem de carregamento',first);
  }
  let size=0;
- for(const doc of docs){
+ for(const {doc,group,title} of orderedPrintAttachments(d,docs)){
   try{
    const file=await read(doc);
    if(!file?.size)throw Error('Arquivo original indisponível.');
@@ -60,18 +90,29 @@ export async function assembleOSPrintPDF(d,documents,read){
    const bytes=new Uint8Array(await file.arrayBuffer());
    const prefix=new TextDecoder().decode(bytes.subarray(0,512)).trimStart();
    if(isXML({...doc,mimeType:file.type})||/^<(?:\?xml|(?:[\w-]+:)?(?:nfeProc|NFe|procEventoNFe|evento))\b/i.test(prefix))continue;
-   if(doc.recebimentoDinheiro)await appendPDF(pdf,cashReceiptPDF(doc,d.carga.numeroOS||d.carga.codigo).output('arraybuffer'));
-   if(prefix.startsWith('%PDF-'))await appendPDF(pdf,bytes);
-   else if(bytes[0]===255&&bytes[1]===216)await appendPDF(pdf,await billingImagePDF(bytes,'image/jpeg'));
-   else if(bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71)await appendPDF(pdf,await billingImagePDF(bytes,'image/png'));
+   if(doc.recebimentoDinheiro){
+    const first=body.getPageCount()+1;
+    await appendPDF(body,cashReceiptPDF(doc,d.carga.numeroOS||d.carga.codigo).output('arraybuffer'));
+    addEntry(group,'Registro de recebimento em dinheiro',first);
+   }
+   const first=body.getPageCount()+1;
+   if(prefix.startsWith('%PDF-'))await appendPDF(body,bytes);
+   else if(bytes[0]===255&&bytes[1]===216)await appendPDF(body,await billingImagePDF(bytes,'image/jpeg'));
+   else if(bytes[0]===137&&bytes[1]===80&&bytes[2]===78&&bytes[3]===71)await appendPDF(body,await billingImagePDF(bytes,'image/png'));
    else if(/^image\//i.test(file.type||'')||/\.(webp|avif|heic|heif|gif|bmp)$/i.test(doc.filename||'')){
     const converted=await galleryBillingFile(new File([file],doc.filename||'imagem',{type:file.type}));
-    await appendPDF(pdf,await converted.arrayBuffer());
+    await appendPDF(body,await converted.arrayBuffer());
    }else throw Error('Formato não suportado. Anexe o arquivo em PDF ou imagem.');
+   addEntry(group,title,first);
   }catch(error){
    throw Error('Não foi possível imprimir '+(doc.filename||doc.categoria||'um anexo')+': '+error.message);
   }
  }
+ const coverPages=osPrintCover(d,index).getNumberOfPages();
+ const cover=osPrintCover(d,index,coverPages);
+ const pdf=await PDFDocument.load(cover.output('arraybuffer'));
+ for(const page of await pdf.copyPages(body,body.getPageIndices()))pdf.addPage(page);
+ pdf.setTitle('Documentação da '+(d.carga.numeroOS||d.order?.numero||'OS'));
  return pdf.save();
 }
 

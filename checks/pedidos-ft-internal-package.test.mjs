@@ -83,3 +83,23 @@ test('foto PNG válida ainda vira PDF quando os decodificadores do celular falha
  const out=await prepareBillingFile(new File([bytes],'comprovante.png',{type:'image/png'}));assert.equal(out.type,'application/pdf');assert.equal((await PDFDocument.load(await out.arrayBuffer())).getPageCount(),1);
  }finally{if(oldBitmap===undefined)delete globalThis.createImageBitmap;else globalThis.createImageBitmap=oldBitmap;if(oldImage===undefined)delete globalThis.Image;else globalThis.Image=oldImage;}
 });
+
+test('dossiê ordena anexos por assunto e preserva as páginas originais',async()=>{
+ const d=fixture();
+ const cash={numero:'DIN-TESTE',venda:'VEN-1',cliente:'CLIENTE-TESTE',valorCentavos:5750,data:'2026-12-18',registradoEm:'2026-12-18T14:00:00Z',registradoPor:'OPERADOR'};
+ const attachments=[doc('frete','COMPROVANTE FRETE'),doc('boleto','BOLETO CLIENTE',{vendaId:'g'}),
+  doc('interna','NF VENDA PDF',{vendaId:'s'}),doc('fabrica','PDF NF'),
+  doc('dinheiro','COMPROVANTE PAGAMENTO CLIENTE',{vendaId:'g',recebimentoDinheiro:cash})];
+ const sizes={fabrica:401,interna:402,boleto:403,dinheiro:404,frete:405};
+ const seen=[];
+ const bytes=await assembleOSPrintPDF(d,attachments,async doc=>{
+  seen.push(doc.id);
+  const original=await PDFDocument.create();
+  original.addPage([sizes[doc.id],650]);
+  return new Blob([await original.save()],{type:'application/pdf'});
+ });
+ const pdf=await PDFDocument.load(bytes);
+ assert.equal(pdf.getTitle(),'Documentação da OS-TESTE');
+ assert.deepEqual(seen,['fabrica','interna','boleto','dinheiro','frete']);
+ assert.deepEqual(pdf.getPages().slice(-6).map(page=>Math.round(page.getWidth())),[401,402,403,595,404,405]);
+});
