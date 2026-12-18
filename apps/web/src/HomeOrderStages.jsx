@@ -46,6 +46,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const intakeLock=useRef(false),refreshIntake=useRef(null),intakeManual=useRef(false);
  const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState('');
  const [customerMailbox,setCustomerMailbox]=useState(null);
+ const [fiscalUnavailable,setFiscalUnavailable]=useState(false);
  const canPrint=String(currentUser?.perfil||'').toUpperCase()==='MASTER';
  const canSync=!!supabase&&['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
  const loads=operationRows(data).map(row=>row.load).filter(load=>load?.numeroOS&&load.status!=='CANCELADA');
@@ -75,9 +76,11 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   try{
    const {data:result,error}=await supabase.functions.invoke('gmail-central',{body:{action:'SYNC_SUPPLIER_INTAKE'}});
    if(error||result?.error)throw Error(result?.error||error?.message||'Não foi possível consultar as cargas recebidas.');
+   const warnings=result.warnings||[];
+   setFiscalUnavailable(warnings.includes('Gmail fiscal indisponível.'));
    setCustomerMailbox(result.customerMailbox||null);
    await onRefresh?.();
-   setIntakeNotice((result.warnings||[]).concat(result.incomplete?['Consulta parcial do Gmail.']:[]).join(' ')||
+   setIntakeNotice(warnings.concat(result.incomplete?['Consulta parcial do Gmail.']:[]).join(' ')||
     (manual?'Cargas recebidas atualizadas.':''));
   }catch(error){setIntakeNotice(error.message);}
   finally{intakeLock.current=false;setIntakeBusy(false);}
@@ -89,12 +92,12 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   return ()=>clearInterval(timer);
  },[canSync,loadId,stage]);
 
- async function connectCustomerMailbox(){
+ async function connectMailbox(action,mailboxName){
   const popup=window.open('','_blank');
   if(popup)popup.opener=null;
   try{
-   const {data:result,error}=await supabase.functions.invoke('gmail-central',{body:{action:'CONNECT_CUSTOMER_MAILBOX'}});
-   if(error||!result?.url)throw Error(result?.error||'Não foi possível abrir a autorização do Entradas Forte Atacarejo.');
+   const {data:result,error}=await supabase.functions.invoke('gmail-central',{body:{action}});
+   if(error||!result?.url)throw Error(result?.error||`Não foi possível abrir a autorização do ${mailboxName}.`);
    if(popup)popup.location.replace(result.url);
    else window.location.assign(result.url);
   }catch(error){
@@ -170,6 +173,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  return <>
   {renderHeading?renderHeading(searchButton):searchButton}
   {intakeNotice&&(stage.id==='implantacao'||intakeManual.current)&&<p role="status" className="home-intake-notice">{intakeNotice}</p>}
+  {canSync&&fiscalUnavailable&&<button type="button" className="secondary"
+   onClick={()=>connectMailbox('CONNECT','Gmail Fiscal')}>Autorizar Gmail Fiscal</button>}
   <nav className="home-order-stages" aria-label="Etapas da OS">
    {stages.map(item=><button key={item.id} type="button" aria-expanded={stage===item} disabled={busy} onClick={()=>choose(item)}>
     {item.name} <span className="home-stage-count">{queues[item.id].length+(item.id==='implantacao'?reservations.length:0)}</span>
@@ -257,7 +262,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     </div>}
    </>:<>
     {stage.id==='implantacao'&&canSync&&customerMailbox&&<div>
-     {!customerMailbox.authorized&&<button type="button" className="secondary" onClick={connectCustomerMailbox}>Autorizar Gmail Entradas Forte Atacarejo</button>}
+     {!customerMailbox.authorized&&<button type="button" className="secondary" onClick={()=>connectMailbox('CONNECT_CUSTOMER_MAILBOX','Gmail Entradas Forte Atacarejo')}>Autorizar Gmail Entradas Forte Atacarejo</button>}
     </div>}
     <ul>{stage.id==='implantacao'&&reservations.map(entry=><li key={entry.id}>
      <button type="button" disabled={!canEdit} onClick={()=>{setError('');setMessage('');setLoadId(entry.id);}}>
