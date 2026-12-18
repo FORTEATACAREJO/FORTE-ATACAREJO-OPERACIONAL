@@ -4,16 +4,20 @@ const {build}=require('esbuild');
 const {JSDOM}=require('jsdom');
 
 const harness=build({
- stdin:{contents:`import React from 'react';
+ stdin:{contents:`import React,{useEffect,useState} from 'react';
  import {createRoot} from 'react-dom/client';
  import Home from './apps/web/src/HomeCompactV47.jsx';
  import Stages from './apps/web/src/HomeOrderStages.jsx';
- const canView=window.role!=='none',canEdit=window.role==='full';
- const data={cargas:[{id:'c1',numeroOS:'OS-000007',fornecedor:'CIPLAN'}]};
- createRoot(document.getElementById('root')).render(
-  <Home orderStages={canView&&<Stages data={data} canEdit={canEdit}/>}
-   onNewOrder={canEdit?()=>window.events.push('nova-compra'):undefined}/>
- );`,resolveDir:process.cwd(),loader:'jsx'},
+ const canView=window.role!=='none',canEdit=['full','loading'].includes(window.role);
+ const carga={id:'c1',numeroOS:'OS-000007',fornecedor:'CIPLAN'};
+ if(window.role==='loading')Object.assign(carga,{motoristaId:'m1',numeroPedidoFornecedor:'1234',etapasConcluidas:{implantacao:{em:'2026-12-17'}}});
+ function Fixture(){
+  const [data,setData]=useState({cargas:[carga],documentos:[{cargaId:'c1',categoria:'XML NF',validationStatus:'RECEBIDO'}]});
+  useEffect(()=>{window.confirmOrder=()=>setData({...data,cargas:[{...data.cargas[0],ordemRevisadaEm:'2026-12-18'}]});},[data]);
+  return <Home orderStages={canView&&<Stages data={data} canEdit={canEdit}/>}
+   onNewOrder={canEdit?()=>window.events.push('nova-compra'):undefined}/>;
+ }
+ createRoot(document.getElementById('root')).render(<Fixture/>);`,resolveDir:process.cwd(),loader:'jsx'},
  bundle:true,write:false,jsx:'automatic',format:'iife',outfile:'home-harness.js',
  plugins:[{name:'home-dependencies',setup(builder){
   builder.onResolve({filter:/OrdersWorkspace\.jsx$/},()=>({path:'workspace',namespace:'fixture'}));
@@ -60,6 +64,23 @@ test('usuário de consulta vê a fila e acesso sem permissão mantém o atalho p
    if(role==='none')assert.match(d.querySelector('.forte-home').textContent,/Abra o menu/);
   }finally{dom.window.close();}
  }
+});
+
+test('Carregado muda de bloqueado para disponível ao receber a confirmação gravada',async()=>{
+ const dom=await fixture('loading');const d=dom.window.document;
+ const find=async selector=>{
+  for(let i=0;i<100&&!d.querySelector(selector);i++)await new Promise(r=>setTimeout(r,5));
+  return d.querySelector(selector);
+ };
+ try{
+  d.querySelectorAll('.home-order-stages button')[1].click();
+  (await find('.home-stage-panel li button')).click();
+  assert.equal((await find('[data-loading-action="blocked"]')).disabled,true);
+  dom.window.confirmOrder();
+  const ready=await find('[data-loading-action="ready"]');
+  assert.equal(ready.disabled,false);
+  assert.equal(ready.textContent,'Carregado');
+ }finally{dom.window.close();}
 });
 
 test('Forte Gestão installs one canonical application with the approved icon',()=>{

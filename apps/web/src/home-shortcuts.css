@@ -52,6 +52,21 @@
 .forte-home .home-stage-panel li button {width:100%;text-align:left;text-transform:none}
 .forte-home .home-stage-panel li small {display:block;margin-top:4px}
 .forte-home .home-stage-panel .home-stage-complete {background:#18643e;margin-top:10px}
+.forte-home .home-stage-panel button.ow-stage-confirm:not(:disabled),
+.forte-home .home-stage-panel button[data-loading-action="ready"] {
+ background:#18643e!important;
+ color:#fff!important;
+}
+.forte-home .home-stage-panel button.ow-stage-confirm:disabled {
+ background:#475569!important;
+ color:#fff!important;
+ opacity:1;
+}
+.forte-home .home-stage-panel button[data-loading-action="blocked"] {
+ background:#a52635!important;
+ color:#fff!important;
+ opacity:1;
+}
 @media(max-width:480px) {
  .forte-home .home-order-stages {grid-template-columns:repeat(3,minmax(0,1fr))}
 }
