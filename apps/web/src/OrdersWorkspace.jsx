@@ -934,14 +934,24 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const origins=supplierExpeditions(data,row.fornecedorId);
   const driver=(data.motoristas||[]).find(m=>m.id===row.motoristaRecebidoId);
   const pickable=driver&&isDriverDraftSelectable(driver);
+  const catalog=supplierProducts(data,row.fornecedorId);
+  const receivedItems=(row.itensRecebidos||[]).map(received=>{
+   const matches=catalog.filter(p=>[p.nome,p.nomeExatoContador].some(name=>name&&norm(name)===norm(received.produto)));
+   const product=matches.length===1?matches[0]:null;
+   return {...blankItem(),produtoId:product?.id||'',marca:product?.marca||'',qtd:String(received.qtd)};
+  });
+  const town=norm(row.origemRecebida||'').replace(/^VCB\s*[-–]\s*/,'').replace(/^(?:FABRICA|CD)\s+/,'');
+  const matchingOrigins=origins.filter(origin=>town&&norm(origin.nome).replace(/(?:\s+[-/]?\s*|[-/]\s*)[A-Z]{2}$/,'')===town);
+  const terms=row.prazoRecebido?supplierTerms(data,row.fornecedorId).filter(term=>JSON.stringify(paymentDays(term))===JSON.stringify([row.prazoRecebido])):[];
   const next={...blank(),numero:row.os||'',intakeId:row.os?row.id:'',fornecedorId:row.fornecedorId,unidadeId:buyers.length===1?buyers[0].id:'',
+   ...(terms.length===1?{pagamento:terms[0]}:{}),
    motoristaId:pickable?driver.id:'',veiculoId:pickable?row.veiculoRecebidoId||'':'',
    placaVeiculo:pickable?row.placa||'':'',
-   numeroPedidoFornecedor:row.numero||'',origem:origins.length===1?origins[0].nome:'',
+   numeroPedidoFornecedor:row.numero||'',origem:matchingOrigins.length===1?matchingOrigins[0].nome:origins.length===1?origins[0].nome:'',
    origemPreenchimento:row.channel+' — '+row.contact+' — '+row.messageId,
    modalidadeFrete:supplierFreightMode(supplierRecord),destinoTipo:'A DEFINIR',
    regraPallets:supplierPalletRule(supplierRecord)||PALLETS[1],
-   itens:[{...blankItem(),qtd:row.qtd?String(row.qtd):''}]};
+   itens:receivedItems.length?receivedItems:[{...blankItem(),qtd:row.qtd?String(row.qtd):''}]};
   setError('');setMessage('Confira o produto, o prazo e o destino antes de gravar a OS.');
   setPreview(null);setInvoicePreview(null);setGeneratedPurchase(null);setPurchaseContext('');setDossierFocus('');setExpanded('');
   const draft=recoverPurchase(next);
