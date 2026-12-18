@@ -153,8 +153,10 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
      focusCargaId={selected.id} operationStage={stage.id}
      initialTab={stage.id==='carregamento'?'ordem':'cargas'} onCommit={onCommit} onRefresh={onRefresh}/>}
-    {checks.length>0&&<p>Pendências: {checks.join(' · ')}</p>}
-    {canEdit&&<button type="button" className="home-stage-complete" disabled={busy||checks.length>0} onClick={complete}>{busy?'Gravando…':stage.action}</button>}
+    {checks.length>0&&<p id="loading-stage-pending">Pendências: {checks.join(' · ')}</p>}
+    {canEdit&&<button type="button" className="home-stage-complete" disabled={busy||checks.length>0}
+     data-loading-action={stage.id==='carregamento'?checks.length?'blocked':'ready':undefined}
+     aria-describedby={checks.length?'loading-stage-pending':undefined} onClick={complete}>{busy?'Gravando…':stage.action}</button>}
    </>:<>
     {stage.id==='implantacao'&&canSync&&<button type="button" className="secondary" disabled={intakeBusy} onClick={()=>refreshIntake.current?.(true)}>
      {intakeBusy?'Buscando cargas…':'Buscar no Gmail e WhatsApp'}
