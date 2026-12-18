@@ -134,7 +134,9 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
  if(!match?.entry.fiscalGmail?.numbers?.length||!load||!openOS(load))return;
  const {entry}=match;
  const invoices=await reservationInvoiceSources(db,empresa,before,entry);
- const scoped=invoices.filter(source=>digits(source.metadata.recipient_cnpj)===digits(load.cnpjComprador));
+ const order=(after.comprasFornecedor||[]).find((row:any)=>row.id===load.compraFornecedorId);
+ const buyer=digits(order?.cnpjComprador||load.cnpjComprador);
+ const scoped=invoices.filter(source=>digits(source.metadata.recipient_cnpj)===buyer);
  if((entry.fiscalGmail?.numbers||[]).some((number:string)=>!scoped.some(source=>source.metadata.number===number)))
   throw Error('Confira a unidade compradora e as notas fiscais vinculadas antes de gravar a OS.');
  const docs=after.documentos??=[];
@@ -154,6 +156,8 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
    used.add(file.hash);
    used.add(source.id);
   }
+  if(!docs.some((doc:any)=>doc.cargaId===load.id&&doc.categoria==='XML NF'&&doc.gmailSourceId===invoice.id))
+   throw Error('O XML da NF-e '+invoice.metadata.number+' ainda não pode ser anexado a esta OS. Confira o documento.');
  }
 }
 
