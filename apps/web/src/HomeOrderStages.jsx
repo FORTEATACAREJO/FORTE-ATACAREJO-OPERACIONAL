@@ -46,6 +46,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const intakeLock=useRef(false),refreshIntake=useRef(null),intakeManual=useRef(false);
  const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState('');
  const [customerMailbox,setCustomerMailbox]=useState(null);
+ const [fiscalCards,setFiscalCards]=useState({});
  const [fiscalUnavailable,setFiscalUnavailable]=useState(false);
  const canPrint=String(currentUser?.perfil||'').toUpperCase()==='MASTER';
  const canSync=!!supabase&&['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
@@ -79,6 +80,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    const warnings=result.warnings||[];
    setFiscalUnavailable(warnings.includes('Gmail fiscal indisponível.'));
    setCustomerMailbox(result.customerMailbox||null);
+   if(result.fiscalCards)setFiscalCards(result.fiscalCards);
    await onRefresh?.();
    setIntakeNotice(warnings.concat(result.incomplete?['Consulta parcial do Gmail.']:[]).join(' ')||
     (manual?'Cargas recebidas atualizadas.':''));
@@ -100,6 +102,20 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    if(error||!result?.url)throw Error(result?.error||`Não foi possível abrir a autorização do ${mailboxName}.`);
    if(popup)popup.location.replace(result.url);
    else window.location.assign(result.url);
+  }catch(error){
+   popup?.close();
+   setIntakeNotice(error.message);
+  }
+ }
+
+ async function openFiscalDanfe(sourceId){
+  const popup=window.open('','_blank');
+  if(popup)popup.opener=null;
+  try{
+   const {data:result,error}=await supabase.functions.invoke('gmail-central',{body:{action:'DOWNLOAD',id:sourceId}});
+   if(error||!result?.signedUrl)throw Error('Não foi possível abrir o DANFE.');
+   if(popup)popup.location.replace(result.signedUrl);
+   else window.location.assign(result.signedUrl);
   }catch(error){
    popup?.close();
    setIntakeNotice(error.message);
@@ -232,7 +248,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      disabled={!order.cargaId||!rows.some(load=>load.id===order.cargaId)} onClick={()=>setLoadId(order.cargaId)}>{order.numero}</button>)}</p>:
      canEdit&&<>
       <OrdersWorkspace key={draft.id} standalone data={data} currentUser={currentUser}
-       initialTab="fornecedor" initialSupplierIntakeId={draft.id} onCommit={async body=>{
+       initialTab="fornecedor" initialSupplierIntakeId={draft.id} initialIntakeDriver={fiscalCards[draft.id]?.driver} onCommit={async body=>{
         const result=await onCommit(body);
         if(body.action==='SUPPLIER_CREATE'&&result.cargaId)setLoadId(result.cargaId);
         return result;
@@ -264,14 +280,32 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {stage.id==='implantacao'&&canSync&&customerMailbox&&<div>
      {!customerMailbox.authorized&&<button type="button" className="secondary" onClick={()=>connectMailbox('CONNECT_CUSTOMER_MAILBOX','Gmail Entradas Forte Atacarejo')}>Autorizar Gmail Entradas Forte Atacarejo</button>}
     </div>}
-    <ul>{stage.id==='implantacao'&&reservations.map(entry=><li key={entry.id}>
-     <button type="button" disabled={!canEdit} onClick={()=>{setError('');setMessage('');setLoadId(entry.id);}}>
-      <strong>{entry.os||entry.fornecedor}</strong> {entry.os&&entry.fornecedor+' · '}Pedido {entry.numero}
-      <small>{entry.channel||'Retorno'}{entry.motoristaRecebidoNome?' · '+entry.motoristaRecebidoNome:''}</small>
-     </button>
-    </li>)}{rows.map(load=><li key={load.id}>
-     <button type="button" onClick={()=>{setError('');setMessage('');setLoadId(load.id);}}><strong>{load.numeroOS}</strong> {load.fornecedor}</button>
-    </li>)}</ul>
+    <ul>{stage.id==='implantacao'&&reservations.map(entry=>{
+     const fiscal=fiscalCards[entry.id];
+     const driver=entry.motoristaRecebidoNome||fiscal?.driver?.name;
+     const plate=entry.placa||fiscal?.driver?.plate||fiscal?.plate;
+     return <li key={entry.id}>
+      <button type="button" disabled={!canEdit} onClick={()=>{setError('');setMessage('');setLoadId(entry.id);}}>
+       <strong>{entry.os||entry.fornecedor}</strong> {entry.os&&entry.fornecedor+' · '}Pedido {entry.numero}
+       <small>{entry.channel||'Retorno'}{fiscal?.number&&' · NF-e '+fiscal.number}</small>
+       {(driver||plate)&&<small>{[driver,plate].filter(Boolean).join(' · ')}</small>}
+      </button>
+      {fiscal?.danfeId&&<button type="button" className="secondary" onClick={()=>openFiscalDanfe(fiscal.danfeId)}>Abrir DANFE · NF-e {fiscal.number}</button>}
+     </li>;
+    })}{rows.map(load=>{
+     const notes=stage.id==='implantacao'?[...new Set([load.nfPreenchimento?.numero,
+      ...(data.documentos||[]).filter(doc=>doc.cargaId===load.id&&['XML NF','PDF NF'].includes(doc.categoria||doc.tipo)&&doc.validationStatus!=='REJEITADO')
+       .map(doc=>doc.numeroNotaFiscal)].filter(Boolean))]:[];
+     const transport=stage.id==='implantacao'?[load.motoristaSnapshot?.nome||load.motorista||(data.motoristas||[]).find(driver=>driver.id===load.motoristaId)?.nome,
+      load.placas?.[0]||load.placa].filter(Boolean):[];
+     return <li key={load.id}>
+      <button type="button" onClick={()=>{setError('');setMessage('');setLoadId(load.id);}}>
+       <strong>{load.numeroOS}</strong> {load.fornecedor}
+       {notes.length>0&&<small>NF-e {notes.join(' · ')}</small>}
+       {transport.length>0&&<small>{transport.join(' · ')}</small>}
+      </button>
+     </li>;
+    })}</ul>
     {!rows.length&&!(stage.id==='implantacao'&&reservations.length)&&<p>Nenhuma OS aguardando esta etapa.</p>}
    </>}
   </section>}
