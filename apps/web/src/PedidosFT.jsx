@@ -209,6 +209,19 @@ const billingSales=clients=>clients.flatMap(client=>client.salesGroups.map(group
  ...group,label:client.nome+' · '+group.numero,
 })));
 const usesBoleto=sale=>/^BOLETO(?: BANC[AÁ]RIO)?$/i.test(String(sale.formaPagamento||'').trim());
+export function BillingSaleDocuments({sale,documents,load,disabled,renderInput,onOpenDocument}){
+ const types=billingCategories.filter(([id])=>id!=='BOLETO CLIENTE'||usesBoleto(sale));
+ return <>
+  {documents.map(doc=><div className="ow-docrow" key={doc.id}>
+   <span>{billingCategories.find(([id])=>id===doc.categoria)?.[1]||doc.categoria}<br/>{doc.filename} · {doc.validationStatus}</span>
+   <button type="button" className="secondary" onClick={()=>onOpenDocument(doc)}>Abrir arquivo</button>
+  </div>)}
+  <details className="ft-subsection">
+   <summary>Anexar documentos desta venda</summary>
+   {types.map(([categoria,label])=><div key={categoria}>{renderInput('Anexar '+label,{cargaId:load.id,vendaId:sale.id,categoria},disabled)}</div>)}
+  </details>
+ </>;
+}
 function SalePicker({sales,value,disabled,onSelect}){
  return <label>Venda<select value={value} disabled={disabled} onChange={e=>onSelect(e.target.value)}>
   <option value="">Selecione a venda</option>

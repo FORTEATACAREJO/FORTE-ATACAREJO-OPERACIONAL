@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {
- MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,loadingStagePending,pendingOSStage,protocolLoadSummary
+ MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary
 } from '../../../supabase/functions/orders-workflow/os-stages.mjs';
 import OrdersWorkspace from './OrdersWorkspace.jsx';
 import {implantationIntake} from './implantation-intake.mjs';
@@ -31,7 +31,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const selected=rows.find(load=>load.id===loadId);
  const reservations=implantationIntake(data);
  const draft=stage?.id==='implantacao'?reservations.find(row=>row.id===loadId):null;
- const checks=selected&&stage.id==='carregamento'?loadingStagePending(data,selected):[];
+ const checks=selected&&stage.id==='carregamento'?loadingStagePending(data,selected):
+  selected&&stage.id==='faturamento'?billingStagePending(data,selected):[];
  const protocolRows=stage?.id==='protocolo'?rows.map(load=>protocolLoadSummary(data,load)):[];
  const selectedIds=protocolRows.filter(row=>picked.includes(row.cargaId)).map(row=>row.cargaId);
  const nextStage=stages[stages.indexOf(stage)+1];
@@ -183,11 +184,11 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
      focusCargaId={selected.id} operationStage={stage.id}
      initialTab={stage.id==='carregamento'?'ordem':'cargas'} onCommit={onCommit} onRefresh={onRefresh}/>}
-    {checks.length>0&&<p id="loading-stage-pending">Pendências: {checks.join(' · ')}</p>}
+    {checks.length>0&&<p id="stage-pending">Pendências: {checks.join(' · ')}</p>}
     {canEdit&&<div className="home-stage-actions">
      <button type="button" className="home-stage-complete" disabled={busy||checks.length>0}
       data-stage-action={checks.length?'blocked':'ready'}
-      aria-describedby={checks.length?'loading-stage-pending':undefined} onClick={complete}>{busy?'Gravando…':stage.action}</button>
+      aria-describedby={checks.length?'stage-pending':undefined} onClick={complete}>{busy?'Gravando…':stage.action}</button>
      <button type="button" data-stage-action="blocked" disabled>Abrir {nextStage.name}</button>
     </div>}
    </>:<>
