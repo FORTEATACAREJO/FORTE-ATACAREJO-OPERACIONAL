@@ -104,7 +104,10 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   window.eval(bundle.outputFiles.find(f=>f.path.endsWith('.js')).text);
   await find(()=>window.document.querySelector('.ft-driver-names button'));
   const names=window.document.querySelector('.ft-driver-names');
-  assert.equal(names.textContent.trim(),'Motorista de teste');
+  const summary=names.querySelector('.ft-driver-summary');
+  assert.equal(summary.querySelector('button').textContent,'Motorista de teste');
+  assert.match(summary.textContent,/Apelido: Piloto/);
+  assert.match(summary.textContent,/Placas: XYZ9A87 · BRA2E19/);
   assert.equal(window.document.querySelector('.ft-driver-card'),null);
   names.querySelector('button').click();
   const sheet=await find(()=>window.document.querySelector('.ft-driver-card'));
