@@ -39,7 +39,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  const [selected,setSelected]=useState(null),[form,setForm]=useState(EMPTY),[editor,setEditor]=useState(initialMode==='new');
  const editorRef=useRef(null),initialCardRef=useRef(null);
  useEffect(()=>{if(editor&&editorRef.current)editorRef.current.scrollIntoView({block:'start',behavior:'instant'});},[editor,selected]);
- useEffect(()=>{if(fleetReady&&initialMode==='edit')initialCardRef.current?.scrollIntoView({block:'start'});},[fleetReady,initialMode]);
+ useEffect(()=>{if(fleetReady&&initialDriverId&&['edit','link-vehicle'].includes(initialMode))initialCardRef.current?.scrollIntoView({block:'start'});},[fleetReady,initialDriverId,initialMode]);
  const selectable=forForm==='fornecedor'?isDriverDraftSelectable:isDriverSelectable;
  const [freshDrivers,setFreshDrivers]=useState(null);
  const operational=freshDrivers||data?.motoristas||[];
@@ -240,6 +240,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  <div className="ft-driver-cards">{rows.map(({driver:m,orderDriver,vehicle,linkNeedsReview,capacity})=>{
    const eligible=selectable(orderDriver)&&(!isDriverSelectable(orderDriver)||m.ativo===true);
   const selectableVehicle=activeVehicleForDriver({links,vehicles,driverId:orderDriver?.id})?.vehicle;
+  const editingVehicle=vehicleEditorId===m.id||Boolean(vehicleEditorId&&vehicleEditorId===orderDriver?.id);
   return <article className="ft-driver-card" key={m.id} ref={m.id===initialDriverId||orderDriver?.id===initialDriverId?initialCardRef:undefined}>
   <strong className="ft-driver-name">{m.nome||'NOME NÃO INFORMADO'}</strong>
   <span>CPF: {maskCpf(m.cpf)} · CNH: {m.cnh||m.cnhNumero?'Informada':'A conferir'}</span>
@@ -247,8 +248,8 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   <span>{vehicle?'Capacidade do conjunto':'Capacidade do motorista'}: {Number(capacity)>0?Number(capacity).toLocaleString('pt-BR')+' kg':'A conferir'}</span>
   {vehicle?.ativo===false&&<span>Conjunto pendente de liberação para transporte</span>}
   {isAdmin&&linkNeedsReview&&<span>Vínculo de pedido a conciliar antes de editar o conjunto.</span>}
-  {isAdmin&&!linkNeedsReview&&<button type="button" aria-expanded={vehicleEditorId===m.id} onClick={()=>setVehicleEditorId(id=>id===m.id?'':m.id)}>{vehicleEditorId===m.id?'Fechar ficha do conjunto':'Editar ficha do conjunto'}</button>}
-  {!linkNeedsReview&&vehicleEditorId===m.id&&<FleetLinkManager key={m.id} drivers={[m]} isAdmin={isAdmin} initialDriverId={m.id} compact onChanged={load}/>}
+  {isAdmin&&!linkNeedsReview&&<button type="button" aria-expanded={editingVehicle} onClick={()=>setVehicleEditorId(editingVehicle?'':m.id)}>{editingVehicle?'Fechar ficha do conjunto':'Editar ficha do conjunto'}</button>}
+  {!linkNeedsReview&&editingVehicle&&<FleetLinkManager key={m.id} drivers={[m]} isAdmin={isAdmin} initialDriverId={m.id} compact onChanged={load}/>}
 
   
   <span className="ft-driver-status">{eligible&&isDriverSelectable(orderDriver)&&selectableVehicle?'APTO PARA EXPEDIÇÃO':orderDriver?.cadastroAdministrativoLiberado?'CADASTRO ATIVO · DOCUMENTOS A CONFERIR':orderDriver?.preAprovadoCadastro?'PRÉ-APROVADO CADASTRAL · DOCUMENTOS A CONFERIR':'INATIVO — NECESSITA APROVAÇÃO'}</span>
