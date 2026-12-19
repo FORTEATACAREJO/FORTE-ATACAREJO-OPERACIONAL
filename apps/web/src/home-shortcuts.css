@@ -35,6 +35,12 @@
 }
 
 .forte-vendas .forte-drawer.is-open{transform:none}
+.forte-vendas .forte-drawer > * {
+  flex-shrink: 0;
+}
+.forte-vendas .forte-drawer > nav {
+  overflow: visible;
+}
 .forte-home{text-transform:none}
 
 .forte-home .home-order-stages {
@@ -102,7 +108,6 @@
 .forte-home .home-protocol-form button {justify-self:start}
 
 .forte-vendas .drawer-location-search {
-  flex-shrink: 0;
   width: 100%;
 }
 .forte-vendas .drawer-location-search .headerSearchInput {
