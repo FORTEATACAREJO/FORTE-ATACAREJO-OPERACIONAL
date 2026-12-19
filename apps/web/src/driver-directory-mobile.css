@@ -64,3 +64,8 @@
 .ft-driver-sheet-heading h3,.ft-driver-pending h3,.ft-driver-pending h4{margin:0}
 .ft-driver-pending{display:grid;gap:8px}
 .ft-driver-pending ul{margin:0;padding-inline-start:22px}
+
+.ft-driver-names:has(> .ft-driver-summary){gap:6px}
+.ft-driver-summary{min-width:0;background:#f3f6fa;border:1px solid #dfe4ea;border-radius:9px}
+.ft-driver-dialog .ft-driver-names .ft-driver-summary button{padding:6px 12px 0;white-space:normal;overflow:visible;border:0;border-radius:9px 9px 0 0;font-weight:650}
+.ft-driver-summary-meta{display:flex;flex-wrap:wrap;gap:2px 12px;padding:0 12px 8px;color:#405473;font-size:13px;line-height:1.35;overflow-wrap:anywhere}

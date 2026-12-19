@@ -27,6 +27,10 @@ const cpfValido=value=>{
 };
 const maskCpf=value=>{const d=digits(value);return d.length===11?`***.${d.slice(3,6)}.${d.slice(6,9)}-**`:'PENDENTE';};
 
+function registeredPlates(vehicle,driver){
+ const plates=vehicle?[vehicle.placa,...(vehicle.placas_carretas||[])]:[driver?.placa1,driver?.placa2,driver?.placa3,driver?.placa4];
+ return [...new Set(plates.map(plateKey).filter(Boolean))];
+}
 export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDataRefresh,forForm,initialView='motoristas',initialDriverId='',initialMode='view',initialSearch=''}){
  const correcting=Boolean(initialDriverId&&forForm&&['edit','link-vehicle'].includes(initialMode));
  const [correction,setCorrection]=useState(initialMode==='link-vehicle'?'vehicle':'documents');
@@ -55,7 +59,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    const linkNeedsReview=linkedIds.some(id=>id!==driver.id)||aliases.some(id=>id!==driver.id);
    return {driver,orderDriver,vehicle,linkNeedsReview,capacity:vehicle?vehicle.capacidade_kg:driver.capacidade_operacional_kg};
   })
-  .filter(({driver,orderDriver,vehicle})=>!term||[driver.nome,driver.cpf,driver.cnh,orderDriver?.placa1,orderDriver?.placa2,orderDriver?.placa3,orderDriver?.placa4].some(value=>searchKey(value).includes(searchKey(term)))||vehicleMatchesPlate(vehicle,term));
+  .filter(({driver,orderDriver,vehicle})=>!term||[driver.nome,driver.apelido,orderDriver?.apelido,driver.cpf,driver.cnh,orderDriver?.placa1,orderDriver?.placa2,orderDriver?.placa3,orderDriver?.placa4].some(value=>searchKey(value).includes(searchKey(term)))||vehicleMatchesPlate(vehicle,term));
  const knownIds=new Set([...existing,...operational].flatMap(driverIdentityKeys).filter(key=>key.startsWith('id:')));
  const legacyRows=legacy.filter(l=>!knownIds.has('id:'+l.id_origem))
   .filter(l=>[l.dados?.nome,l.dados?.cpf,l.dados?.whatsapp].join(' ').toLocaleLowerCase('pt-BR').includes(term));
@@ -256,9 +260,17 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  {onPick&&!(data?.motoristas||[]).some(selectable)&&<p role="status">Nenhum motorista ativo e aprovado para selecionar. Consulte as pendências documentais; os registros inativos continuam apenas para conferência. Vincule o conjunto no cadastro da frota após a aprovação.</p>}
  <label className="ft-driver-search">BUSCAR MOTORISTA OU PLACA<input aria-label="Buscar motorista pelo nome, CPF ou placa" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Digite nome, CPF ou placa"/></label>
  <h3 className="ft-driver-section-title">Motoristas ({rows.length})</h3>
- <ul className="ft-driver-names">{rows.map(({driver})=><li key={driver.id}>
-  <button type="button" title={driver.nome} onClick={()=>openDriver(driver.id)}>{driver.nome||'Nome não informado'}</button>
- </li>)}</ul>
+ <ul className="ft-driver-names">{rows.map(({driver,orderDriver,vehicle})=>{
+  const nickname=orderDriver?.apelido||driver.apelido;
+  const plates=registeredPlates(vehicle,orderDriver||driver);
+  return <li key={driver.id} className="ft-driver-summary">
+   <button type="button" onClick={()=>openDriver(driver.id)}>{driver.nome||'Nome não informado'}</button>
+   <div className="ft-driver-summary-meta">
+    {nickname&&<span>Apelido: {nickname}</span>}
+    <span>{plates.length?(vehicle?'Placas: ':'Placas em pedidos: ')+plates.join(' · '):'Sem placa cadastrada'}</span>
+   </div>
+  </li>;
+ })}</ul>
  {!rows.length&&<p role="status">Nenhum motorista corresponde à busca.</p>}</>}
  <div className="ft-driver-cards ft-driver-open-sheet">{visibleRows.map(({driver:m,orderDriver,vehicle,linkNeedsReview,capacity})=>{
    const eligible=selectable(orderDriver)&&(!isDriverSelectable(orderDriver)||m.ativo===true);
@@ -272,7 +284,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   if(fleetReady&&!vehicle)warnings.push(linkNeedsReview?'Vínculo do veículo a conciliar':'Veículo a vincular');
   if(vehicle?.ativo===false)warnings.push('Conjunto pendente de liberação');
   if(!(Number(capacity)>0))warnings.push('Capacidade do conjunto a informar');
-  const plates=[...new Set((vehicle?[vehicle.placa,...(vehicle.placas_carretas||[])]:[orderDriver?.placa1,orderDriver?.placa2,orderDriver?.placa3,orderDriver?.placa4]).map(plateKey).filter(Boolean))];
+  const plates=registeredPlates(vehicle,orderDriver||m);
   return <article className="ft-driver-card" key={m.id} ref={m.id===initialDriverId||orderDriver?.id===initialDriverId?initialCardRef:undefined}>
   <header className="ft-driver-sheet-heading">
    <h3 className="ft-driver-name">{m.nome||'Nome não informado'}</h3>
