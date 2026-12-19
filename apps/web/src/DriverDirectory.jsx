@@ -48,11 +48,12 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  useEffect(()=>{if(fleetReady&&initialDriverId&&['edit','link-vehicle'].includes(initialMode))initialCardRef.current?.scrollIntoView({block:'start'});},[fleetReady,initialDriverId,initialMode]);
  const selectable=forForm==='fornecedor'?isDriverDraftSelectable:isDriverSelectable;
  const [freshDrivers,setFreshDrivers]=useState(null);
+ const [removedIds,setRemovedIds]=useState([]);
  const operational=freshDrivers||data?.motoristas||[];
  const {fichas,unresolved}=useMemo(()=>reconcileFleetDrivers(existing,operational),[existing,operational]);
  const term=query.trim().toLocaleLowerCase('pt-BR');
  const rows=[...fichas,...unresolved.filter(({conflict})=>!conflict).map(({driver})=>({driver,orderDriver:driver,aliases:[]}))]
-  .filter(({driver})=>isAdmin||driver.ativo!==false)
+  .filter(({driver,orderDriver,aliases})=>!removedIds.includes(driver.id)&&!aliases.some(id=>removedIds.includes(id))&&driver.status_ia!=='BLOQUEADO_EXCLUSAO'&&!driver.excluidoEm&&!orderDriver?.excluidoEm&&(isAdmin||driver.ativo!==false))
   .map(({driver,orderDriver,aliases})=>{
    const linkedIds=[...new Set([driver.id,...aliases])].filter(id=>links.some(link=>link.motorista_operacional_id===id));
    const vehicle=linkedIds.length===1?linkedVehicleForRegistration({links,vehicles,driverId:linkedIds[0]}):null;
@@ -61,7 +62,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   })
   .filter(({driver,orderDriver,vehicle})=>!term||[driver.nome,driver.apelido,orderDriver?.apelido,driver.cpf,driver.cnh,orderDriver?.placa1,orderDriver?.placa2,orderDriver?.placa3,orderDriver?.placa4].some(value=>searchKey(value).includes(searchKey(term)))||vehicleMatchesPlate(vehicle,term));
  const knownIds=new Set([...existing,...operational].flatMap(driverIdentityKeys).filter(key=>key.startsWith('id:')));
- const legacyRows=legacy.filter(l=>!knownIds.has('id:'+l.id_origem))
+ const legacyRows=legacy.filter(l=>!knownIds.has('id:'+l.id_origem)&&!removedIds.includes(l.id_origem)&&!l.requisitos_pendentes?.includes('EXCLUIDO_DO_CADASTRO'))
   .filter(l=>[l.dados?.nome,l.dados?.cpf,l.dados?.whatsapp].join(' ').toLocaleLowerCase('pt-BR').includes(term));
  const openedDriver=openedDriverId&&rows.find(({driver,orderDriver})=>driver.id===openedDriverId||orderDriver?.id===openedDriverId);
  const visibleRows=openedDriver?[openedDriver]:[];
@@ -107,6 +108,28 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  }
  async function refresh(){
   setBusy(true);try{await Promise.all([load(),reloadOperational()]);setMessage('Consulta de motoristas e veículos atualizada. Motoristas pendentes continuam indisponíveis para expedição.')}catch(e){setMessage(e.message||String(e))}finally{setBusy(false)}
+ }
+ async function removeDriver(id,name,historical=false){
+  if(!isAdmin||busy)return;
+  if(!window.confirm('Excluir '+name+' do cadastro ativo? O histórico das OSs e dos documentos será preservado.'))return;
+  setBusy(true);
+  setMessage('');
+  try{
+   const {data:receipt,error}=await supabase.rpc('fc_excluir_motorista',{p_motorista_id:id,p_historico:historical});
+   if(error)throw Error(error.message);
+   if(!receipt?.ids?.includes(id))throw Error('O servidor não confirmou a exclusão.');
+   setRemovedIds(previous=>[...new Set([...previous,...receipt.ids])]);
+   if(correcting){onClose?.();return;}
+   backToList();
+   setEditor(false);
+   setSelected(null);
+   const refreshed=await Promise.allSettled([load(),reloadOperational()]);
+   setMessage(refreshed.some(result=>result.status==='rejected')
+    ?'Motorista excluído. Atualize os dados para recarregar toda a lista.'
+    :'Motorista excluído. O histórico foi preservado.');
+  }catch(error){
+   setMessage(error.message||'Não foi possível excluir o motorista.');
+  }finally{setBusy(false);}
  }
  function begin(row=null){
   setSelected(row?.id_origem||null);
@@ -320,15 +343,16 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    setBusy(true);try{await prepareDriver(m.id,forForm==='fornecedor');setMessage('Motorista disponível para preparar pedidos.');}
    catch(e){setMessage(e.message);}finally{setBusy(false);}
   }}>Usar no pedido</button>}
+  {isAdmin&&!correcting&&<button type="button" className="ft-driver-delete" disabled={busy} onClick={()=>removeDriver(m.id,m.nome||'este motorista')}>Excluir motorista</button>}
   {!correcting&&onPick&&(eligible
     ?<button type="button" disabled={busy} onClick={()=>onPick(orderDriver.id,selectableVehicle||null)}>SELECIONAR PARA O PEDIDO</button>
     :<small>Cadastro disponível para conferência. Não habilitado para emissão de ordem.</small>)}
  </article>;})}</div>
  {openedDriverId&&!openedDriver&&<p role="status">{fleetReady?'Ficha indisponível nesta consulta.':'Abrindo ficha do motorista…'}</p>}
  {showList&&<>
- {isAdmin&&fleetReady&&unresolved.length>0&&<details>
+ {isAdmin&&fleetReady&&unresolved.some(({driver})=>!driver.excluidoEm&&!removedIds.includes(driver.id))&&<details>
   <summary>Registros de pedidos para conciliar ({unresolved.length})</summary>
-  <ul>{unresolved.map(({driver,conflict})=><li key={driver.id}>{driver.nome||'Nome não informado'} · CPF {maskCpf(driver.cpf)} · {conflict?'Identidade divergente':'Ficha interna a identificar'}</li>)}</ul>
+  <ul>{unresolved.filter(({driver})=>!driver.excluidoEm&&!removedIds.includes(driver.id)).map(({driver,conflict})=><li key={driver.id}>{driver.nome||'Nome não informado'} · CPF {maskCpf(driver.cpf)} · {conflict?'Identidade divergente':'Ficha interna a identificar'}</li>)}</ul>
  </details>}
  {isAdmin&&<section className="ft-driver-legacy"><h3 className="ft-driver-section-title">Cadastros antigos para regularizar ({legacyRows.length})</h3>
  <p>Histórico sem duplicar motoristas já cadastrados. Dados complementares serão tratados como avisos. A expedição real exige habilitação e conjunto conferidos.</p>
@@ -350,7 +374,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  </div><p>O cadastro será gravado como <b>INATIVO</b> até conferência documental e aprovação administrativa.</p>
  {message&&<p className="ft-driver-form-feedback" role="alert">{message}</p>}
  {existingSearch&&<button type="button" onClick={openExisting}>Abrir ficha existente</button>}
- <div className="rowActions"><button type="submit" disabled={busy}>SALVAR MOTORISTA E VEÍCULO</button>{selected&&<button type="button" disabled={busy} onClick={saveDraft}>SALVAR RASCUNHO SEM ATIVAR</button>}<button type="button" onClick={()=>setEditor(false)}>CANCELAR</button></div></form>}
+ <div className="rowActions"><button type="submit" disabled={busy}>SALVAR MOTORISTA E VEÍCULO</button>{selected&&<button type="button" className="ft-driver-delete" disabled={busy} onClick={()=>removeDriver(selected,form.nome||'este motorista',true)}>Excluir motorista</button>}{selected&&<button type="button" disabled={busy} onClick={saveDraft}>SALVAR RASCUNHO SEM ATIVAR</button>}<button type="button" onClick={()=>setEditor(false)}>CANCELAR</button></div></form>}
  {isAdmin&&<section className="ft-driver-legacy-list"><ul className="ft-driver-names">{legacyRows.map(l=><li key={l.id_origem}>
   <button type="button" title={l.dados?.nome} onClick={()=>begin(l)}>{l.dados?.nome||'Nome não informado'}</button>
  </li>)}</ul>
