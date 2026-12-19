@@ -60,7 +60,10 @@
 .ft-driver-dialog .ft-driver-names button{display:block;width:100%;min-height:44px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:#f3f6fa;color:#18283c;border-radius:0;border-bottom:1px solid #dfe4ea;padding:8px 12px}
 .ft-driver-dialog .ft-driver-names button:hover{background:#e5edf8}
 .ft-driver-open-sheet{grid-template-columns:minmax(0,1fr)}
-.ft-driver-sheet-heading{display:grid;gap:8px;padding-bottom:8px;border-bottom:1px solid #dfe4ea}
+.ft-driver-dialog .ft-driver-sheet-heading{display:grid;gap:8px;padding:14px;background:#0d304f;color:#fff;border:0;border-radius:10px}
+.ft-driver-dialog .ft-driver-sheet-heading :is(.ft-driver-name,span,b){color:#fff}
+.ft-driver-dialog .ft-driver-delete{align-self:flex-start;background:#fff;color:#921632;border:1px solid #921632}
+.ft-driver-dialog .ft-driver-delete:hover{background:#fff0f3}
 .ft-driver-sheet-heading h3,.ft-driver-pending h3,.ft-driver-pending h4{margin:0}
 .ft-driver-pending{display:grid;gap:8px}
 .ft-driver-pending ul{margin:0;padding-inline-start:22px}
