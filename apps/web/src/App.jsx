@@ -1197,6 +1197,7 @@ export default function App() {
         );
     });
     if (canOpenRegistry) (data.motoristas || []).forEach((x) => {
+      if (x.excluidoEm) return;
       if (
         [
           x.nome,
