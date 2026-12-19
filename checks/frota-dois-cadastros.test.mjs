@@ -6,13 +6,13 @@ const directory=readFileSync(new URL('DriverDirectory.jsx',root),'utf8');
 const fleet=readFileSync(new URL('FleetLinkManager.jsx',root),'utf8');
 
 test('ficha do motorista abre os veículos vinculados na mesma tela',()=>{
- assert.match(directory,/view==='motoristas'/);
+ assert.match(directory,/className="ft-driver-names"/);
  assert.doesNotMatch(directory,/\['cadastros','Veículos e transportadoras'\]/);
  assert.doesNotMatch(directory,/\['vinculos','Vincular \/ desvincular'\]/);
  assert.match(directory,/const editingVehicle=vehicleEditorId===m\.id\|\|Boolean\(vehicleEditorId&&vehicleEditorId===orderDriver\?\.id\)/);
  assert.match(directory,/!linkNeedsReview&&showVehicle&&<FleetLinkManager[^>]*initialDriverId=\{m\.id\} compact/);
  assert.match(directory,/\['edit','link-vehicle'\]\.includes\(initialMode\)\)initialCardRef\.current\?\.scrollIntoView/);
- assert.match(directory,/visibleRows=correcting\?rows\.filter/);
+ assert.match(directory,/visibleRows=openedDriver\?\[openedDriver\]/);
  assert.match(directory,/compact focused=\{correcting\}/);
 });
 test('transportadora fica na mesma ficha do veículo e pode ser editada',()=>{
@@ -75,8 +75,8 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
    build.onResolve({filter:/^\.\/supabase(?:\.js)?$/},()=>({path:'supabase',namespace:'fixture'}));
    build.onLoad({filter:/supabase/,namespace:'fixture'},()=>({contents:`
      const data={
-      fc_motoristas:[{id:'driver',nome:'Motorista de teste',ativo:true}],
-      fc_veiculos:[{id:'vehicle',placa:'XYZ9A87',ativo:true,placas_carretas:[]}],
+      fc_motoristas:[{id:'driver',nome:'Motorista de teste',apelido:'Piloto',ativo:true}],
+      fc_veiculos:[{id:'vehicle',placa:'XYZ9A87',ativo:true,placas_carretas:['BRA2E19']}],
       fc_frota_vinculos:[{id:'link',veiculo_id:'vehicle',motorista_operacional_id:'driver',fim_em:null}]
      };
      export const getAuthContext=()=>null;
@@ -102,7 +102,17 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   window.HTMLElement.prototype.scrollIntoView=()=>{};
   window.writes=0;
   window.eval(bundle.outputFiles.find(f=>f.path.endsWith('.js')).text);
-  await find(()=>window.document.querySelector('.ft-driver-card'));
+  await find(()=>window.document.querySelector('.ft-driver-names button'));
+  const names=window.document.querySelector('.ft-driver-names');
+  assert.equal(names.textContent.trim(),'Motorista de teste');
+  assert.equal(window.document.querySelector('.ft-driver-card'),null);
+  names.querySelector('button').click();
+  const sheet=await find(()=>window.document.querySelector('.ft-driver-card'));
+  assert.match(sheet.textContent,/Piloto/);
+  assert.match(sheet.textContent,/XYZ9A87 · BRA2E19/);
+  assert.match(sheet.textContent,/Solicitar atualização pelo WhatsApp/);
+  [...window.document.querySelectorAll('.ft-driver-head button')].find(button=>button.textContent.includes('VOLTAR À LISTA')).click();
+  await find(()=>window.document.querySelector('.ft-driver-names'));
   const form=window.document.querySelector('form.ft-driver-form');
   const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;
   const fill=(label,value)=>{
@@ -122,8 +132,8 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   const reopen=[...form.querySelectorAll('button')].find(button=>button.textContent==='Abrir ficha existente');
   reopen.click();
   await find(()=>!window.document.querySelector('form.ft-driver-form'));
-  assert.equal(window.document.querySelector('[aria-label="Buscar motorista pelo nome, CPF ou placa"]').value,'XYZ9A87');
-  assert.match(window.document.querySelector('.ft-driver-card').textContent,/Motorista de teste.*XYZ9A87/);
+  const opened=await find(()=>window.document.querySelector('.ft-driver-card'));
+  assert.match(opened.textContent,/Motorista de teste.*XYZ9A87/s);
   assert.equal(window.writes,0);
  }finally{dom.window.close();}
 });
