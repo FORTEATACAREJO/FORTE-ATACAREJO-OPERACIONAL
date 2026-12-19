@@ -4,7 +4,7 @@ export function createCloudStateStore(client, context, onError = () => {}) {
   const copy = value => value == null ? value : structuredClone(value);
   function fail(error, state) {
     blocked = true;
-    const message = error?.code === '40001'
+    const message = ['40001', 'PT409'].includes(error?.code)
       ? 'Outra pessoa atualizou a base. Suas alterações locais foram preservadas. Atualize os dados antes de continuar.'
       : (/permission denied|row-level security|jwt|network|fetch/i.test(error?.message || '')
         ? 'Não foi possível gravar. Confira a sessão e a conexão; suas alterações locais foram preservadas.'
