@@ -438,12 +438,18 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const binding=activeVehicleFor(motoristaId);
   set({...form,motoristaId,veiculoId:binding?.vehicle.id||'',placaVeiculo:binding?.vehicle.placa||''});
  };
+ const canCorrectDriver=!!supabase&&['MASTER','ADMINISTRADOR'].includes(norm(currentUser?.perfil??auth?.perfil));
+ const openDriverCorrection=(id,mode)=>setQuickRegistry({kind:'motoristas',id,mode,forForm:tab==='ordem'?'ordem':'fornecedor'});
+ const driverNotice=(id,mode,content,actionLabel)=>canCorrectDriver&&id?
+  <button type="button" className="ow-driver-alert ow-driver-alert-action" onClick={()=>openDriverCorrection(id,mode)}>
+   {content}<span className="ow-driver-alert-link">{actionLabel}</span>
+  </button>:<div className="ow-driver-alert" role="status">{content}</div>;
  const linkedVehicleNotice=(form)=>{
   if(!form.motoristaId)return null;
   const binding=activeVehicleFor(form.motoristaId);
   if(!fleetLoaded)return <p className="ow-hint" role="status">Consultando veículo vinculado ao motorista…</p>;
   if(fleetError)return <p className="ow-driver-alert" role="alert">{fleetError}</p>;
-  if(!binding)return <p className="ow-hint" role="status">Nenhum veículo atualmente vinculado a este motorista. Vincule o veículo na ficha do motorista. Uma carga antiga mantém sua placa histórica.</p>;
+  if(!binding)return driverNotice(form.motoristaId,'link-vehicle',<span>Nenhum veículo atualmente vinculado a este motorista.</span>,'Vincular placa ou conjunto');
   return <p className="ow-fleet-linked" role="status">Veículo vinculado automaticamente: <strong>{binding.vehicle.placa}</strong> · {binding.vehicle.tipo||'Veículo'}{binding.vehicle.transportadora_nome?' · '+binding.vehicle.transportadora_nome:''}. O vínculo permanece até a desvinculação manual.</p>;
  };
  async function saveVehicleCapacity(vehicle,value){
@@ -476,8 +482,8 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   return linked?{...driver,placa1:linked.placa,placasBusca:[driver.placa1,...(linked.placas_carretas||[])],
    ...(linked.ativo!==false?{capacidadeMaximaKg:Number(linked.capacidade_kg)||0,capacidadeAlvoKg:0,capacidade_operacional_kg:0}:{})}:driver;
  }),{draft:tab==='fornecedor'||tab==='dossie'});
- const driverStatusWarning=(motoristaId='')=>tab==='fornecedor'&&motoristaId&&isDriverDraftSelectable(allDrivers.find(m=>m.id===motoristaId))&&!isDriverSelectable(allDrivers.find(m=>m.id===motoristaId))?<p className="ow-driver-alert" role="status">Cadastro ativo para preparar o pedido. Conferência documental e vínculo do conjunto necessários antes do envio ou expedição.</p>:driverOptions.length===0?<div className="ow-driver-alert" role="status"><strong>Nenhum motorista habilitado para pedidos</strong><p>Existem {allDrivers.length} cadastro(s), mas nenhum está ativo e aprovado para seleção. Consulte os motoristas, confira as pendências documentais e vincule o conjunto no cadastro da frota. Cadastros inativos não podem ser usados para expedir cargas.</p><div className="ow-driver-actions"><button type="button" className="secondary" onClick={()=>setQuickRegistry({kind:'motoristas',id:'',mode:'view',forForm:tab==='ordem'?'ordem':'fornecedor'})}>Conferir motoristas</button></div></div>:motoristaId&&!driverOptions.some(m=>m.value===motoristaId)?<p className="ow-driver-alert" role="status">O motorista vinculado ao pedido está inativo ou pendente de aprovação. A vinculação histórica será preservada, mas é necessário selecionar um motorista habilitado antes de emitir nova ordem.</p>:null;
- const driverWarning=(motoristaId='')=>{const driver=allDrivers.find(m=>m.id===motoristaId);const notices=driver?driverRegistrationWarnings(driver):[];return <>{driverStatusWarning(motoristaId)}{notices.length>0&&<div className="ow-driver-alert" role="status"><strong>Avisos cadastrais — {driver.nome}</strong><p>{notices.join(' • ')}</p><small>Não impedem a preparação do pedido; regularize os dados aos poucos.</small></div>}</>};
+ const driverStatusWarning=(motoristaId='')=>tab==='fornecedor'&&motoristaId&&isDriverDraftSelectable(allDrivers.find(m=>m.id===motoristaId))&&!isDriverSelectable(allDrivers.find(m=>m.id===motoristaId))?driverNotice(motoristaId,'edit',<span>Cadastro ativo para preparar o pedido. Conferência documental e vínculo do conjunto necessários antes do envio ou expedição.</span>,'Abrir ficha do motorista'):driverOptions.length===0?<div className="ow-driver-alert" role="status"><strong>Nenhum motorista habilitado para pedidos</strong><p>Existem {allDrivers.length} cadastro(s), mas nenhum está ativo e aprovado para seleção. Consulte os motoristas, confira as pendências documentais e vincule o conjunto no cadastro da frota. Cadastros inativos não podem ser usados para expedir cargas.</p><div className="ow-driver-actions"><button type="button" className="secondary" onClick={()=>setQuickRegistry({kind:'motoristas',id:'',mode:'view',forForm:tab==='ordem'?'ordem':'fornecedor'})}>Conferir motoristas</button></div></div>:motoristaId&&!driverOptions.some(m=>m.value===motoristaId)?driverNotice(motoristaId,'edit',<span>O motorista vinculado ao pedido está inativo ou pendente de aprovação. Confira o cadastro antes de emitir nova ordem.</span>,'Conferir cadastro do motorista'):null;
+ const driverWarning=(motoristaId='')=>{const driver=allDrivers.find(m=>m.id===motoristaId);const notices=driver?driverRegistrationWarnings(driver):[];return <>{driverStatusWarning(motoristaId)}{notices.length>0&&driverNotice(motoristaId,'edit',<><strong>Avisos cadastrais — {driver.nome}</strong><span>{notices.join(' • ')}</span><small>Você pode preparar o pedido enquanto regulariza o cadastro.</small></>,'Corrigir pendências')}</>};
  const supplierOptions=(data.fornecedores||[]).filter(f=>f.ativo!==false).map(f=>({value:f.id,label:f.nome}));const unitOptions=(data.unidades||[]).map(u=>({value:u.id,label:u.nome+' • '+(u.cnpj||'')}));
  const brands=[...new Set((data.produtos||[]).filter(isResaleProduct).map(p=>p.marca).filter(Boolean))];
  const portalSupplier=(data.fornecedores||[]).find(f=>f.id===(existingPurchase?.fornecedorId||supplier.fornecedorId));
@@ -715,7 +721,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  function assignmentChanged(c){return !!c&&(loading.motoristaId!==c.motoristaId||scopedEditor&&driverOrPlateChanged||loading.modalidadeFrete!==c.modalidadeFrete||loading.origem!==(c.localCarregamento||c.origem)||loading.destino!==c.destino||loading.regraPallets!==c.regraPallets||Number(loading.palletQuantidadeAjustada===''||loading.palletQuantidadeAjustada==null?sum(loading).suggestion:loading.palletQuantidadeAjustada)!==Number(c.palletQuantidade||0)||String(loading.codigoClienteFornecedor||'')!==String(c.codigoFornecedor||c.fornecedorSnapshot?.codigoCliente||c.fornecedorSnapshot?.codigoForte||''));}
  const sa=sum(sale,true),su=sum(supplier),lo=loading.cargaId?(data.cargas||[]).find(c=>c.id===loading.cargaId):null;
  const scopedSupplierOrder=(showScopedSupplier||operationStage==='implantacao')&&scopedEditor?buildPedidosFTDossier(data,focusCargaId)?.order:null;
- const canEditDriverRegistry=scopedEditor&&!!supabase&&['MASTER','ADMINISTRADOR'].includes(norm(currentUser?.perfil??auth?.perfil));
+ const canEditDriverRegistry=scopedEditor&&canCorrectDriver;
  const currentLoadingVehicle=activeVehicleFor(loading.motoristaId)?.vehicle;
  const driverOrPlateChanged=!!lo&&(lo.motoristaId!==loading.motoristaId||
   !!currentLoadingVehicle&&(String(lo.veiculoId||'')!==String(currentLoadingVehicle.id)||linkedTransportDiffers(lo,activeVehicleFor(loading.motoristaId))));

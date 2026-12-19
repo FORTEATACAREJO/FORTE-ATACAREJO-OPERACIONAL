@@ -207,3 +207,7 @@ button.ow-operational-save:focus-visible,button.ow-operational-cancel:focus-visi
   word-break: normal;
   overflow-wrap: normal;
 }
+
+.ow button.ow-driver-alert-action{display:grid;gap:8px;width:100%;text-align:left;white-space:normal;background:#fff9e9;color:#523b1f;border:1px solid #e4c16e}
+.ow button.ow-driver-alert-action:focus-visible{outline:2px solid #765211;outline-offset:2px}
+.ow-driver-alert-link{font-weight:700;text-decoration:underline;text-underline-offset:3px}
