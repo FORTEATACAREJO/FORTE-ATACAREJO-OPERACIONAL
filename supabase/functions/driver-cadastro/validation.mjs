@@ -1,6 +1,6 @@
 export const fields={nome:'Nome completo',cpf:'CPF',whatsapp:'WhatsApp',email:'E-mail',cnh:'Registro CNH',categoria:'Categoria CNH',validade:'Validade CNH',endereco:'Endereço (opcional)',cidade:'Cidade/UF',proprietario:'É proprietário do veículo?',nomeProprietario:'Nome ou razão social do proprietário',documentoProprietario:'CPF ou CNPJ do proprietário',pixFrete:'Chave Pix do frete',placaCavalo:'Placa do cavalo',placaCarreta1:'Placa da carreta 1 (opcional)',placaCarreta2:'Placa da carreta 2 (opcional)',placaCarreta3:'Placa da carreta 3 (opcional)'};
 export const intakeGroups=[
- ['Motorista',['nome','whatsapp','cpf','cnh','categoria','endereco']],
+ ['Motorista',['nome','whatsapp','email','cpf','cnh','categoria','endereco']],
  ['Proprietário',['nomeProprietario','pixFrete']],
  ['Veículo',['placaCavalo','placaCarreta1','placaCarreta2','placaCarreta3']]
 ];
