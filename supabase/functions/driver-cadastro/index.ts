@@ -26,6 +26,18 @@ async function admin(req:Request){
  const permission=await scoped.rpc('fc_operacao_autorizada');if(permission.error||permission.data!==true)throw new Fault(403,'Aplicativo sem aprovação operacional.');
  return p;
 }
+async function intakeDriver(empresaId:string,driverId:string){
+ const external=driverId?.match(/^(frota|historico):([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+ if(external){
+  const [,source,id]=external;
+  const fleet=source==='frota';
+  return check(await db.from(fleet?'fc_motoristas':'forte_op_motoristas_pendentes')
+   .select('nome').eq('empresa_id',empresaId).eq(fleet?'id':'source_id',id).maybeSingle());
+ }
+ const state=check(await db.from('fc_app_state').select('estado').eq('empresa_id',empresaId).maybeSingle());
+ const drivers=state?.estado?.motoristas?.filter((m:any)=>m.id===driverId)||[];
+ return drivers.length===1?drivers[0]:null;
+}
 async function linkFor(req:Request){
  const t=req.headers.get('x-cadastro-token');if(!validToken(t))throw new Fault(403,'Link inválido ou expirado.');
  const l=check(await db.from('fc_driver_intake_links').select('id,empresa_id,motorista_id,expira_em,revogado_em,solicitacao').eq('token_hash',await hash(t!)).maybeSingle());
@@ -43,8 +55,7 @@ Deno.serve(async(req)=>{
   const action=req.headers.get('x-cadastro-action');
   if(action==='CHECK'){
    const l=await linkFor(req);
-   const state=check(await db.from('fc_app_state').select('estado').eq('empresa_id',l.empresa_id).maybeSingle());
-   const driver=state?.estado?.motoristas?.find((m:any)=>m.id===l.motorista_id);
+   const driver=await intakeDriver(l.empresa_id,l.motorista_id);
    const prefill=driverPrefill(driver,l.solicitacao);
    return reply({ok:true,...(l.solicitacao?{solicitacao:l.solicitacao}:{}),...(Object.keys(prefill).length?{prefill}:{})});
   }
@@ -81,8 +92,7 @@ Deno.serve(async(req)=>{
    const p=await admin(req),body=await readBounded(req),form=await body.formData();
    const driverId=String(form.get('motoristaId')||'');
    if(!driverId||driverId.length>150||form.getAll('motoristaId').length!==1)throw new Fault(400,'Selecione o motorista.');
-   const state=check(await db.from('fc_app_state').select('estado').eq('empresa_id',p.empresa_id).maybeSingle());
-   if(state?.estado?.motoristas?.filter((m:any)=>m.id===driverId).length!==1)throw new Fault(404,'Motorista não localizado de forma única nesta empresa.');
+   if(!await intakeDriver(p.empresa_id,driverId))throw new Fault(404,'Motorista não localizado de forma única nesta empresa.');
    const uploads:any[]=[];const seen=new Set<string>();
    for(const [name,value] of form.entries()){
     if(name==='motoristaId')continue;
@@ -117,9 +127,7 @@ Deno.serve(async(req)=>{
   const p=await admin(req),body=await readBounded(req),b=await body.json();
   if(action==='CREATE'||action==='LIST'){
    const driverId=String(b.motoristaId||'');if(!driverId||driverId.length>150)throw new Fault(400,'Selecione o motorista.');
-   const state=check(await db.from('fc_app_state').select('estado').eq('empresa_id',p.empresa_id).maybeSingle());
-   const exists=state?.estado?.motoristas?.some((m:any)=>m.id===driverId);
-   if(!exists)throw new Fault(404,'Motorista não localizado nesta empresa.');
+   if(!await intakeDriver(p.empresa_id,driverId))throw new Fault(404,'Motorista não localizado nesta empresa.');
    if(action==='CREATE'){
     let solicitacao;try{solicitacao=validateScope(b.solicitacao);}catch(e){throw new Fault(400,(e as Error).message);}
     const t=token(),expiry=new Date(Date.now()+7*86400000).toISOString();
