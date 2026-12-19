@@ -27,10 +27,10 @@ const cpfValido=value=>{
 };
 const maskCpf=value=>{const d=digits(value);return d.length===11?`***.${d.slice(3,6)}.${d.slice(6,9)}-**`:'PENDENTE';};
 
-export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDataRefresh,forForm,initialView='motoristas',initialDriverId='',initialMode='view'}){
+export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDataRefresh,forForm,initialView='motoristas',initialDriverId='',initialMode='view',initialSearch=''}){
  const correcting=Boolean(initialDriverId&&forForm&&['edit','link-vehicle'].includes(initialMode));
  const [correction,setCorrection]=useState(initialMode==='link-vehicle'?'vehicle':'documents');
- const [query,setQuery]=useState('');
+ const [query,setQuery]=useState(initialSearch);
  const [view]=useState('motoristas');
  const [reviewId,setReviewId]=useState(initialMode==='edit'?initialDriverId:'');
  const [vehicleEditorId,setVehicleEditorId]=useState(initialView==='veiculos'?initialDriverId:'');
