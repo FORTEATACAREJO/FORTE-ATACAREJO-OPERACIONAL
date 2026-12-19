@@ -72,3 +72,9 @@
 .ft-driver-summary{min-width:0;background:#f3f6fa;border:1px solid #dfe4ea;border-radius:9px}
 .ft-driver-dialog .ft-driver-names .ft-driver-summary button{padding:6px 12px 0;white-space:normal;overflow:visible;border:0;border-radius:9px 9px 0 0;font-weight:650}
 .ft-driver-summary-meta{display:flex;flex-wrap:wrap;gap:2px 12px;padding:0 12px 8px;color:#405473;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
+
+.ft-driver-summary.ft-driver-summary-restricted{background:#fff0f1;border-color:#c45061;border-inline-start:4px solid #a71b38}
+.ft-driver-dialog .ft-driver-names .ft-driver-summary-restricted button{background:#fff0f1;color:#84152e}
+.ft-driver-dialog .ft-driver-names .ft-driver-summary-restricted button:hover{background:#ffe1e6}
+.ft-driver-summary-restricted .ft-driver-summary-meta{color:#76172d}
+.ft-driver-restriction{flex-basis:100%;font-weight:700}
