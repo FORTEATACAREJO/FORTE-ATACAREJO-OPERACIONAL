@@ -83,7 +83,7 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
      export const supabase={
       from(table){const q={select:()=>q,order:()=>q,is:()=>q,
        limit:()=>Promise.resolve({data:data[table]||[],error:null})};return q;},
-      rpc(){window.writes++;throw Error('Cadastro duplicado');}
+      rpc(name,args){window.writes++;if(name==='fc_excluir_motorista'&&args.p_motorista_id==='driver')return Promise.resolve({data:{ids:['driver']}});throw Error('Cadastro duplicado');}
      };
    `}));
   }}],
@@ -138,5 +138,13 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   const opened=await find(()=>window.document.querySelector('.ft-driver-card'));
   assert.match(opened.textContent,/Motorista de teste.*XYZ9A87/s);
   assert.equal(window.writes,0);
+  window.confirm=()=>false;
+  opened.querySelector('.ft-driver-delete').click();
+  assert.equal(window.writes,0);
+  window.confirm=()=>true;
+  opened.querySelector('.ft-driver-delete').click();
+  await find(()=>window.document.body.textContent.includes('Motorista excluído.'));
+  assert.equal(window.writes,1);
+  assert.equal(window.document.querySelector('.ft-driver-names button'),null);
  }finally{dom.window.close();}
 });
