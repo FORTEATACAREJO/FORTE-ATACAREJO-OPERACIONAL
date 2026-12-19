@@ -35,8 +35,8 @@ export async function excludeCentralCustomer(client, documento) {
   return data;
 }
 
-export default function CentralCustomers({client, empresaId, onSelect, canDelete=false, onRemoved}) {
-  const [term, setTerm] = useState('');
+export default function CentralCustomers({client, empresaId, onSelect, canDelete=false, onRemoved, initialSearch=''}) {
+  const [term, setTerm] = useState(initialSearch);
   const [uf, setUf] = useState('');
   const [page, setPage] = useState(0);
   const [result, setResult] = useState(null);

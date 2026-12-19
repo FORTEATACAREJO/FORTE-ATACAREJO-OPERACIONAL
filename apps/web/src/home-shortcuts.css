@@ -100,3 +100,48 @@
 .forte-home .home-protocol-form label {display:grid;gap:5px}
 .forte-home .home-protocol-form textarea {width:100%;min-width:0;font:inherit}
 .forte-home .home-protocol-form button {justify-self:start}
+
+.forte-vendas .drawer-location-search {
+  flex-shrink: 0;
+  width: 100%;
+}
+.forte-vendas .drawer-location-search .headerSearchInput {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+}
+.forte-vendas .drawer-location-search .globalSearchResults {
+  position: static;
+  margin-top: 8px;
+  max-height: min(48dvh, 360px);
+}
+.forte-vendas .forte-drawer .drawer-location-search .globalSearchResults button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  color: #172b45 !important;
+  background: #fff !important;
+  white-space: normal;
+}
+.forte-vendas .forte-drawer .drawer-location-search .globalSearchResults button:hover {
+  background: #edf4ff !important;
+}
+.forte-vendas .drawer-location-search .globalSearchEmpty {
+  margin: 0;
+  padding: 12px;
+  color: #172b45;
+}
+.forte-vendas .drawer-registries {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0;
+}
+.forte-vendas .drawer-registries h2 {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  color: #d8e9ff;
+}
+.forte-vendas .drawer-registries button {
+  text-transform: none;
+}
