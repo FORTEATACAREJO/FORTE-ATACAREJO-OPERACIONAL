@@ -148,6 +148,6 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   opened.querySelector('.ft-driver-delete').click();
   await find(()=>window.document.body.textContent.includes('Motorista excluído.'));
   assert.equal(window.writes,1);
-  assert.equal(window.document.querySelector('.ft-driver-names button').textContent,'Motorista liberado');
+  assert.equal(window.document.querySelector('.ft-driver-names button'),null);
  }finally{dom.window.close();}
 });
