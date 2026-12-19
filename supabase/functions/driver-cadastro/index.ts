@@ -135,7 +135,7 @@ Deno.serve(async(req)=>{
     return reply({id:item.id,expiraEm:expiry,solicitacao,link:'https://pedidos-ft.onrender.com/cadastro-motorista.html#'+t});
    }
    const links=check(await db.from('fc_driver_intake_links').select('id,criado_em,expira_em,revogado_em').eq('empresa_id',p.empresa_id).eq('motorista_id',driverId).order('criado_em',{ascending:false}).limit(30));
-   const submissions=links.length?check(await db.from('fc_driver_intake_submissions').select('id,link_id,criado_em,dados,arquivos').in('link_id',links.map((l:any)=>l.id)).eq('status','RECEBIDO').order('criado_em',{ascending:false})):[];return reply({links,submissions});
+   const submissions=links.length?check(await db.from('fc_driver_intake_submissions').select('id,link_id,criado_em,dados,arquivos,campos_incorporados').in('link_id',links.map((l:any)=>l.id)).eq('status','RECEBIDO').order('criado_em',{ascending:false})):[];return reply({links,submissions});
   }
   if(action==='REVOKE'){
    check(await db.from('fc_driver_intake_links').update({revogado_em:new Date().toISOString()}).eq('id',b.id).eq('empresa_id',p.empresa_id).select('id').single());return reply({ok:true});
