@@ -79,7 +79,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  async function load(){
   if(!supabase)return;
   const [drivers,veiculos,vinculos]=await Promise.all([
-   supabase.from('fc_motoristas').select('id,nome,cpf,whatsapp,cnh,categoria_cnh,ativo,capacidade_operacional_kg,status_ia,validade_cnh,endereco,apelido').order('nome').limit(150),
+   supabase.from('fc_motoristas').select('id,nome,cpf,whatsapp,cnh,categoria_cnh,ativo,capacidade_operacional_kg,status_ia,validade_cnh,endereco,apelido,email').order('nome').limit(150),
    supabase.from('fc_veiculos').select('id,placa,tipo,ativo,placas_carretas,proprietario_nome,capacidade_kg').order('placa').limit(500),
    supabase.from('fc_frota_vinculos').select('id,motorista_operacional_id,veiculo_id,fim_em').is('fim_em',null).limit(500)
   ]);
@@ -286,6 +286,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   <span>CPF: {maskCpf(intakeDriver.cpf)} · CNH: {intakeDriver.cnhNumero||intakeDriver.cnh?'Informada':'A conferir'}</span>
   <span>Categoria: {intakeDriver.cnhCategoria||intakeDriver.categoria_cnh||'A conferir'} · Validade: {intakeDriver.cnhValidade||intakeDriver.validade_cnh||'A conferir'}</span>
   <span>WhatsApp: {intakeDriver.whatsapp||'A informar'}</span>
+  {intakeDriver.email&&<span>E-mail: {intakeDriver.email}</span>}
   {intakeDriver.endereco&&<span>Endereço: {intakeDriver.endereco}</span>}
   {vehicle?.proprietario_nome&&<span>Proprietário do veículo: {vehicle.proprietario_nome}</span>}
   <span>{vehicle?'Capacidade do conjunto':'Capacidade do motorista'}: {Number(capacity)>0?Number(capacity).toLocaleString('pt-BR')+' kg':'A conferir'}</span>
