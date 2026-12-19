@@ -828,6 +828,7 @@ export default function App() {
   const [requestedTab, setRouteTab, tabHistory] = useForteNavigation(financeMode?"financeiro":"vendas",navigationRoot);
   const setTab=(screen,options)=>setRouteTab(financeMode&&screen==="home"?navigationRoot:screen,options);
   const [globalSearch, setGlobalSearch] = useState("");
+  const [drawerSearch, setDrawerSearch] = useState("");
   const [selectedSales, setSelectedSales] = useState([]);
   const [driverSearch, setDriverSearch] = useState("");
   const [driverId, setDriverId] = useState("");
@@ -1008,6 +1009,44 @@ export default function App() {
     setTab(screen);
   }
   const navigation = workspaceNavigation(canAccessGroup,canAccessTab);
+  const canOpenRegistry = canAccessTab("cadastros");
+  const registryEntries = [
+    ["clientes", "Clientes"],
+    ["motoristas", "Motoristas e veículos"],
+    ["fornecedores", "Fornecedores e marcas"],
+    ["produtos", "Produtos"],
+    ...(isAdmin ? [["funcionarios", "Funcionários"]] : []),
+    ...(isMaster ? [
+      ["unidades", "Unidades e filiais"],
+      ["locais", "Locais de carregamento"],
+      ["rotas", "Rotas e destinos"],
+      ["pagamentos", "Formas de pagamento"],
+    ] : []),
+  ];
+  function openRegistry(id, search = "") {
+    if (!canOpenRegistry) return;
+    if (id === "funcionarios") {
+      if (isAdmin) setModal({ type: "funcionarios" });
+      return;
+    }
+    setCadType(id);
+    setCadSearch(search);
+    setModal({ type: "cad" });
+  }
+  const searchTerm = (drawer.open ? drawerSearch : globalSearch).trim();
+  const menuTerm = norm(drawerSearch).trim();
+  const menuResults = menuTerm ? [
+    ...(canOpenRegistry ? registryEntries.map(([id, label]) => ({
+      type: "Cadastro",
+      label,
+      action: () => openRegistry(id),
+    })) : []),
+    ...[...navigation.main, ...navigation.more].map(item => ({
+      type: "Menu",
+      label: item.label,
+      action: () => navigateOperation(item.id),
+    })),
+  ].filter(result => norm(result.label).includes(menuTerm)) : [];
   useEffect(() => {
     const requestedGroup = tab.startsWith("group:") ? tab.slice(6) : groupForTab(tab);
     if (tab !== "home" && requestedGroup && !canAccessGroup(requestedGroup))
@@ -1057,15 +1096,17 @@ export default function App() {
         norm(f.nome).includes(norm(c?.marca)),
     ) || data.fornecedores.find((f) => f.nome === c?.marca);
 
+  const canSearchSales = canAccessTab("clientes");
+  const canSearchCounter = canAccessTab("balcao");
+  const canSearchLoads = canAccessTab("todasCargas");
   const globalResults = useMemo(() => {
-    const q = norm(globalSearch).trim();
+    const q = norm(searchTerm);
     if (!q) return [];
     const out = [];
-    const push = (type, label, sub, action, restricted = false) => {
-      if (restricted && !isAdmin) return;
+    const push = (type, label, sub, action) => {
       if (out.length < 24) out.push({ type, label, sub, action });
     };
-    (data.clientes || []).forEach((x) => {
+    if (canOpenRegistry) (data.clientes || []).forEach((x) => {
       if (
         [customerName(x), x.nome, x.documento, x.cidade, x.uf, x.email, x.telefone].some((v) =>
           norm(v).includes(q),
@@ -1075,14 +1116,10 @@ export default function App() {
           "CLIENTE",
           customerName(x),
           `${x.documento || ""} • ${x.cidade || ""}/${x.uf || ""}`,
-          () => {
-            setCadType("clientes");
-            setCadSearch(x.nome);
-            setTab("cadastros");
-          },
+          () => openRegistry("clientes", x.documento || customerName(x)),
         );
     });
-    (data.vendas || []).forEach((x) => {
+    if (canSearchSales) (data.vendas || []).forEach((x) => {
       if (
         [x.numeroVenda, x.cliente, x.produto, x.marca, x.destino].some((v) =>
           norm(v).includes(q),
@@ -1098,7 +1135,7 @@ export default function App() {
           },
         );
     });
-    (data.vendasBalcao || []).forEach((x) => {
+    if (canSearchCounter) (data.vendasBalcao || []).forEach((x) => {
       if (
         [
           x.numeroVenda,
@@ -1113,7 +1150,7 @@ export default function App() {
           () => setTab("balcao"),
         );
     });
-    (data.cargas || []).forEach((x) => {
+    if (canSearchLoads) (data.cargas || []).forEach((x) => {
       if (
         [
           x.codigo,
@@ -1137,7 +1174,7 @@ export default function App() {
           },
         );
     });
-    (data.produtos || []).forEach((x) => {
+    if (canOpenRegistry) (data.produtos || []).forEach((x) => {
       if (
         [x.nome, x.marca, x.codigoInterno, x.codigoFornecedor].some((v) =>
           norm(v).includes(q),
@@ -1147,27 +1184,19 @@ export default function App() {
           "PRODUTO",
           x.nome,
           `${x.marca || ""} • ${x.codigoInterno || ""}`,
-          () => {
-            setCadType("produtos");
-            setCadSearch(x.nome);
-            setTab("cadastros");
-          },
+          () => openRegistry("produtos", x.nome),
         );
     });
-    (data.fornecedores || []).forEach((x) => {
+    if (canOpenRegistry) (data.fornecedores || []).forEach((x) => {
       if ([x.nome, x.cnpj, x.codigoCliente].some((v) => norm(v).includes(q)))
         push(
           "FORNECEDOR",
           x.nome,
           `${x.cnpj || ""} • ${x.codigoCliente || ""}`,
-          () => {
-            setCadType("fornecedores");
-            setCadSearch(x.nome);
-            setTab("cadastros");
-          },
+          () => openRegistry("fornecedores", x.nome),
         );
     });
-    (data.motoristas || []).forEach((x) => {
+    if (canOpenRegistry) (data.motoristas || []).forEach((x) => {
       if (
         [
           x.nome,
@@ -1184,17 +1213,45 @@ export default function App() {
           "MOTORISTA",
           x.nome,
           `${x.placa1 || ""} • ${x.proprietario || ""}`,
-          () => {
-            setDriverSearch(x.nome);
-            setTab("motorista");
-          },
+          () => openRegistry("motoristas", x.nome),
         );
     });
     return out;
-  }, [globalSearch, data, isAdmin]);
-  function openGlobalResult(r) {
+  }, [searchTerm, data, canOpenRegistry, canSearchSales, canSearchCounter, canSearchLoads]);
+  function openGlobalResult(result) {
     setGlobalSearch("");
-    r.action?.();
+    setDrawerSearch("");
+    drawer.setOpen(false);
+    result.action();
+  }
+  function renderLocationSearch(inDrawer = false) {
+    const results = inDrawer ? [...menuResults, ...globalResults] : globalResults;
+    return (
+      <div className={inDrawer ? "drawer-location-search" : "globalSearchWrap"}>
+        <input
+          type="search"
+          className="headerSearchInput"
+          value={inDrawer ? drawerSearch : globalSearch}
+          onChange={event => (inDrawer ? setDrawerSearch : setGlobalSearch)(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === "Enter" && results[0]) openGlobalResult(results[0]);
+          }}
+          aria-label={inDrawer ? "Buscar no menu e nos cadastros" : "Buscar cliente, venda, carga, produto ou motorista"}
+          placeholder={inDrawer ? "Buscar no menu…" : "Buscar cliente, venda, carga…"}
+        />
+        {searchTerm && inDrawer === drawer.open && (
+          <div className="globalSearchResults">
+            {results.length ? results.map((result, index) => (
+              <button type="button" key={`${result.type}-${index}`} onClick={() => openGlobalResult(result)}>
+                <b>{result.type}</b>
+                <span>{result.label}</span>
+                {result.sub && <small>{result.sub}</small>}
+              </button>
+            )) : <p className="globalSearchEmpty" role="status">Nenhum resultado encontrado.</p>}
+          </div>
+        )}
+      </div>
+    );
   }
   useEffect(() => {
     if (!activeLoad) return;
@@ -2199,11 +2256,21 @@ export default function App() {
   return (
     <div className="app forte-ui forte-vendas">
       <SefazAutoSync data={data} onChange={setData} currentUser={currentUser} />
-      <Drawer drawer={drawer}><button onClick={()=>setModal({type:"ajudaIa",tab})}>Ajuda IA</button>
+      <Drawer drawer={drawer}>
+        {renderLocationSearch(true)}
         <div className="sideBrand">
           <b>{GESTAO_NAME}</b>
           <small>Gestão operacional integrada</small>
         </div>
+        {canOpenRegistry && (
+          <nav className="drawer-registries" aria-label="Cadastros">
+            <h2>Cadastros</h2>
+            {registryEntries.map(([id, label]) => (
+              <button type="button" key={id} onClick={() => openRegistry(id)}>{label}</button>
+            ))}
+          </nav>
+        )}
+        <button onClick={()=>setModal({type:"ajudaIa",tab})}>Ajuda IA</button>
         <WorkspaceMenu navigation={navigation} screen={tab} group={tab.startsWith("group:")?tab.slice(6):groupForTab(tab)} onNavigate={navigateOperation}/>
         <section className="drawer-system-actions" aria-label="Configurações e acesso" onClick={event=>event.stopPropagation()}><div data-forte-top-actions aria-label="Ações do sistema" /></section>
         <div className="userSessionBox"><span>{currentUser?.nome}</span>{supabaseConfigured && <button className="dangerBtn sessionExit" onClick={()=>supabase?.auth.signOut()}>SAIR</button>}</div>
@@ -2217,39 +2284,7 @@ export default function App() {
       <main className="main">
         {cloudError&&<div role="alert" className="workspace-cloud-error"><b>Gravação pendente</b><p>{cloudError}</p></div>}
         <header className="header dashboardHeader forte-header"><MenuButton drawer={drawer}/><Brand label={GESTAO_NAME} logoSrc="/forte-atacarejo-logo.webp"/>
-          <div className="globalSearchWrap">
-            <input
-              className="headerSearchInput"
-              value={globalSearch}
-              onChange={(e) => setGlobalSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && globalResults[0])
-                  openGlobalResult(globalResults[0]);
-              }}
-              aria-label="Buscar cliente, venda, carga, produto ou motorista"
-              placeholder="Buscar cliente, venda, carga…"
-            />
-            {globalSearch && (
-              <div className="globalSearchResults">
-                {globalResults.length ? (
-                  globalResults.map((r, i) => (
-                    <button
-                      key={`${r.type}-${i}`}
-                      onClick={() => openGlobalResult(r)}
-                    >
-                      <b>{r.type}</b>
-                      <span>{r.label}</span>
-                      <small>{r.sub}</small>
-                    </button>
-                  ))
-                ) : (
-                  <div className="globalSearchEmpty">
-                    NENHUM RESULTADO ENCONTRADO.
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
+          {renderLocationSearch()}
           <div className="headerActions"><span className="mode">{currentUser?.nome}</span></div>
         </header>
         {tab !== "home" && !salesPanel && (
@@ -3013,30 +3048,10 @@ export default function App() {
               </div>
             </div>
             <div className="cadGrid">
-              {[
-                ["clientes", "CLIENTES"],
-                ["fornecedores", "FORNECEDORES / MARCAS"],
-                ["motoristas", "MOTORISTAS E VEÍCULOS"],
-                ["produtos", "PRODUTOS"],
-                ...(isAdmin ? [["funcionarios", "FUNCIONÁRIOS"]] : []),
-                ...(isMaster ? [
-                  ["unidades", "UNIDADES / FILIAIS"],
-                  ["locais", "LOCAIS DE CARREGAMENTO"],
-                  ["rotas", "ROTAS / DESTINOS"],
-                  ["pagamentos", "FORMAS DE PAGAMENTO"],
-                ] : []),
-              ].map(([k, t]) => (
-                <button key={k} onClick={() => {
-                  if (k === "funcionarios") {
-                    setModal({ type: "funcionarios" });
-                    return;
-                  }
-                  setCadType(k);
-                  setCadSearch("");
-                  setModal({ type: "cad" });
-                }}>
-                  <b>{t}</b>
-                  {k === "clientes" && centralCustomerCount !== null && <small>{centralCustomerCount.toLocaleString("pt-BR")} CLIENTES NA BASE CENTRAL</small>}
+              {registryEntries.map(([id, label]) => (
+                <button key={id} onClick={() => openRegistry(id)}>
+                  <b>{label}</b>
+                  {id === "clientes" && centralCustomerCount !== null && <small>{centralCustomerCount.toLocaleString("pt-BR")} CLIENTES NA BASE CENTRAL</small>}
                   <small>CONSULTAR • NOVO • EDITAR • ATIVAR/DESATIVAR</small>
                 </button>
               ))}
@@ -10963,7 +10978,7 @@ function CadModal({
   isAdmin,
 }) {
   if (type === "usuarios" && !isAdmin) return null;
-  if(type==="motoristas")return <DriverDirectory data={data} onClose={onClose} onDataRefresh={onDataRefresh} isAdmin={isAdmin}/>;
+  if(type==="motoristas")return <DriverDirectory data={data} initialSearch={search} onClose={onClose} onDataRefresh={onDataRefresh} isAdmin={isAdmin}/>;
   const meta = META[type];
   const list = data[type] || [];
   const [edit, setEdit] = useState(null);
@@ -11484,7 +11499,7 @@ function CadModal({
         </button>
       </div>
       {type === "clientes" && !edit && (
-        <CentralCustomers client={supabase} empresaId={getAuthContext()?.profile?.empresa_id} canDelete={isAdmin} onRemoved={onCentralRemoved}
+        <CentralCustomers initialSearch={search} client={supabase} empresaId={getAuthContext()?.profile?.empresa_id} canDelete={isAdmin} onRemoved={onCentralRemoved}
           onSelect={(row) => {
             const saved = list.find(client => String(client.documento || '').replace(/\D/g, '') === row.documento);
             if (saved) { begin(saved); setCentralSelectedDoc(row.documento); return; }
