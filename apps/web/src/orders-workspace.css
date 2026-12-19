@@ -211,3 +211,8 @@ button.ow-operational-save:focus-visible,button.ow-operational-cancel:focus-visi
 .ow button.ow-driver-alert-action{display:grid;gap:8px;width:100%;text-align:left;white-space:normal;background:#fff9e9;color:#523b1f;border:1px solid #e4c16e}
 .ow button.ow-driver-alert-action:focus-visible{outline:2px solid #765211;outline-offset:2px}
 .ow-driver-alert-link{font-weight:700;text-decoration:underline;text-underline-offset:3px}
+
+.ow input[aria-invalid='true'],.ow select[aria-invalid='true']{border:2px solid #b42336;background:#fff3f4}
+.ow :is(input,select)[aria-invalid='true']:focus-visible{outline:2px solid #b42336;outline-offset:2px}
+.ow-blocking-note{color:#9f182e;font-weight:600}
+.ow-blocking-section{border:2px solid #b42336;border-radius:12px;padding:12px;background:#fff6f7}

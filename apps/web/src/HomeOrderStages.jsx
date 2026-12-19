@@ -262,14 +262,14 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
      focusCargaId={selected.id} operationStage={stage.id}
      initialTab={stage.id==='carregamento'?'ordem':'cargas'} onCommit={onCommit} onRefresh={onRefresh}/>}
-    {canEdit&&paymentRequired&&canSync&&<section aria-label="Conferência dos pagamentos">
+    {canEdit&&paymentRequired&&canSync&&<section className={!paymentCurrent?'ow-blocking-section':undefined} aria-label="Conferência dos pagamentos">
      <button type="button" disabled={busy} onClick={()=>save({action:'PAYMENT_CONFERENCE_ANALYZE',cargaId:selected.id},
       ()=>setMessage('Leitura concluída. Confira os valores e os números dos documentos.'))}>
       {busy?'Processando…':'Conferir pagamentos com IA'}
      </button>
      {paymentCurrent&&<PaymentReview review={review}/>}
     </section>}
-    {checks.length>0&&!paymentCurrent&&<p id="stage-pending">Pendências: {checks.join(' · ')}</p>}
+    {checks.length>0&&!paymentCurrent&&<p id="stage-pending" className="ow-blocking-note">Pendências: {checks.join(' · ')}</p>}
     {canEdit&&<div className="home-stage-actions">
      <button type="button" className="home-stage-complete" disabled={busy||checks.length>0}
       data-stage-action={checks.length?'blocked':'ready'}
