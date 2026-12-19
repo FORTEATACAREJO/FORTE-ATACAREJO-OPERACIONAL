@@ -18,3 +18,19 @@ function internalCnhForm(driver='m',field='cnhDigital',bytes=[37,80,68,70,45,10]
 test('importação interna exige administrador e motorista único da empresa',async()=>{const f=fixture();assert.equal((await f.call('IMPORT_CNH',{body:internalCnhForm()})).status,401);assert.equal(f.writes,0);const denied=fixture({gate:false});assert.equal((await denied.call('IMPORT_CNH',{auth:true,body:internalCnhForm()})).status,403);assert.equal(denied.writes,0);assert.equal((await f.call('IMPORT_CNH',{auth:true,body:internalCnhForm('outro')})).status,404);assert.equal(f.writes,0);});
 test('importação interna recebe apenas CNH e cria protocolo sem link utilizável nem aprovação',async()=>{const f=fixture();assert.equal((await f.call('IMPORT_CNH',{auth:true,body:internalCnhForm('m','cavalo')})).status,400);assert.equal((await f.call('IMPORT_CNH',{auth:true,body:internalCnhForm('m','cnhDigital',[1,2,3])})).status,400);assert.equal(f.writes,0);const r=await f.call('IMPORT_CNH',{auth:true,body:internalCnhForm()});assert.equal(r.status,200);assert.deepEqual(Object.keys(r.data).sort(),['ok','protocolo']);assert.equal(f.uploads,1);const link=f.tables.fc_driver_intake_links.at(-1);assert.equal(link.expira_em,link.revogado_em);const sub=f.tables.fc_driver_intake_submissions[0];assert.equal(sub.status,'RECEBIDO');assert.equal(sub.arquivos[0].origem,'RECUPERACAO_ADMIN');assert.match(sub.arquivos[0].sha256,/^[a-f0-9]{64}$/);assert.equal(f.tables.fc_app_state[0].estado.motoristas[0].id,'m');});
 test('falha de armazenamento não cria recebimento documental falso',async()=>{const f=fixture({storageFails:true});const r=await f.call('IMPORT_CNH',{auth:true,body:internalCnhForm()});assert.equal(r.status,500);assert.equal(f.uploads,1);assert.equal(f.tables.fc_driver_intake_submissions.length,0);assert.equal(f.tables.fc_driver_intake_links.at(-1).revogado_em,f.tables.fc_driver_intake_links.at(-1).expira_em);});
+
+test('links da frota e do histórico só podem ser gerados para motorista da mesma empresa',async()=>{
+ const id='12345678-1234-1234-1234-123456789abc';
+ for(const [prefix,table,column] of [['frota','fc_motoristas','id'],['historico','forte_op_motoristas_pendentes','source_id']]){
+  const f=fixture();
+  f.tables[table]=[{[column]:id,empresa_id:'outra',nome:'Registro externo'}];
+  const body={motoristaId:prefix+':'+id,solicitacao:{fields:['nome'],documents:['cnhDigital']}};
+  assert.equal((await f.call('CREATE',{auth:true,body})).status,404);
+  assert.equal(f.writes,0);
+  f.tables[table].push({[column]:id,empresa_id:'e',nome:'Motorista teste'});
+  const result=await f.call('CREATE',{auth:true,body});
+  assert.equal(result.status,200);
+  assert.equal(f.tables.fc_driver_intake_links.at(-1).motorista_id,body.motoristaId);
+  assert.deepEqual(result.data.solicitacao,body.solicitacao);
+ }
+});

@@ -9,7 +9,7 @@ test('a ficha usa os cadastros internos e mantém divergências acessíveis à a
  assert.match(directory,/reconcileFleetDrivers\(existing,operational\)/);
  assert.match(directory,/Registros de pedidos para conciliar/);
  assert.match(directory,/onPick\(orderDriver\.id,selectableVehicle\|\|null\)/);
- assert.match(directory,/!linkNeedsReview&&vehicleEditorId===m\.id/);
+ assert.match(directory,/!linkNeedsReview&&showVehicle/);
  assert.match(directory,/placas_carretas/);
  assert.doesNotMatch(directory,/proprietario_documento/);
 });
