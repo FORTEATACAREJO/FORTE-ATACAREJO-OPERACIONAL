@@ -9,7 +9,9 @@ test('ficha do motorista abre os veículos vinculados na mesma tela',()=>{
  assert.match(directory,/view==='motoristas'/);
  assert.doesNotMatch(directory,/\['cadastros','Veículos e transportadoras'\]/);
  assert.doesNotMatch(directory,/\['vinculos','Vincular \/ desvincular'\]/);
- assert.match(directory,/vehicleEditorId===m\.id&&<FleetLinkManager[^>]*initialDriverId=\{m\.id\} compact/);
+ assert.match(directory,/const editingVehicle=vehicleEditorId===m\.id\|\|Boolean\(vehicleEditorId&&vehicleEditorId===orderDriver\?\.id\)/);
+ assert.match(directory,/!linkNeedsReview&&editingVehicle&&<FleetLinkManager[^>]*initialDriverId=\{m\.id\} compact/);
+ assert.match(directory,/\['edit','link-vehicle'\]\.includes\(initialMode\)\)initialCardRef\.current\?\.scrollIntoView/);
 });
 test('transportadora fica na mesma ficha do veículo e pode ser editada',()=>{
  assert.match(fleet,/Cadastro do veículo com transportadora/);
