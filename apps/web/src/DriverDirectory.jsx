@@ -52,13 +52,21 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  const operational=freshDrivers||data?.motoristas||[];
  const {fichas,unresolved}=useMemo(()=>reconcileFleetDrivers(existing,operational),[existing,operational]);
  const term=query.trim().toLocaleLowerCase('pt-BR');
+ const today=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
  const rows=[...fichas,...unresolved.filter(({conflict})=>!conflict).map(({driver})=>({driver,orderDriver:driver,aliases:[]}))]
   .filter(({driver,orderDriver,aliases})=>!removedIds.includes(driver.id)&&!aliases.some(id=>removedIds.includes(id))&&driver.status_ia!=='BLOQUEADO_EXCLUSAO'&&!driver.excluidoEm&&!orderDriver?.excluidoEm&&(isAdmin||driver.ativo!==false))
   .map(({driver,orderDriver,aliases})=>{
    const linkedIds=[...new Set([driver.id,...aliases])].filter(id=>links.some(link=>link.motorista_operacional_id===id));
    const vehicle=linkedIds.length===1?linkedVehicleForRegistration({links,vehicles,driverId:linkedIds[0]}):null;
    const linkNeedsReview=linkedIds.some(id=>id!==driver.id)||aliases.some(id=>id!==driver.id);
-   return {driver,orderDriver,vehicle,linkNeedsReview,capacity:vehicle?vehicle.capacidade_kg:driver.capacidade_operacional_kg};
+   const selectableVehicle=activeVehicleForDriver({links,vehicles,driverId:orderDriver?.id})?.vehicle;
+   const validity=String(orderDriver?.cnhValidade||orderDriver?.validade_cnh||driver.validade_cnh||'').slice(0,10);
+   const expired=/^\d{4}-\d{2}-\d{2}$/.test(validity)&&validity<today;
+   const dispatchRestricted=!isDriverSelectable(orderDriver)||driver.ativo!==true||
+    orderDriver?.bloqueadoGestor===true||orderDriver?.documentosConferidos===false||expired||
+    (fleetReady&&(!selectableVehicle||!(Number(selectableVehicle.capacidade_kg)>0)));
+   return {driver,orderDriver,vehicle,linkNeedsReview,selectableVehicle,dispatchRestricted,
+    capacity:vehicle?vehicle.capacidade_kg:driver.capacidade_operacional_kg};
   })
   .filter(({driver,orderDriver,vehicle})=>!term||[driver.nome,driver.apelido,orderDriver?.apelido,driver.cpf,driver.cnh,orderDriver?.placa1,orderDriver?.placa2,orderDriver?.placa3,orderDriver?.placa4].some(value=>searchKey(value).includes(searchKey(term)))||vehicleMatchesPlate(vehicle,term));
  const knownIds=new Set([...existing,...operational].flatMap(driverIdentityKeys).filter(key=>key.startsWith('id:')));
@@ -283,21 +291,21 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  {onPick&&!(data?.motoristas||[]).some(selectable)&&<p role="status">Nenhum motorista ativo e aprovado para selecionar. Consulte as pendências documentais; os registros inativos continuam apenas para conferência. Vincule o conjunto no cadastro da frota após a aprovação.</p>}
  <label className="ft-driver-search">BUSCAR MOTORISTA OU PLACA<input aria-label="Buscar motorista pelo nome, CPF ou placa" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Digite nome, CPF ou placa"/></label>
  <h3 className="ft-driver-section-title">Motoristas ({rows.length})</h3>
- <ul className="ft-driver-names">{rows.map(({driver,orderDriver,vehicle})=>{
+ <ul className="ft-driver-names">{rows.map(({driver,orderDriver,vehicle,dispatchRestricted})=>{
   const nickname=orderDriver?.apelido||driver.apelido;
   const plates=registeredPlates(vehicle,orderDriver||driver);
-  return <li key={driver.id} className="ft-driver-summary">
+  return <li key={driver.id} className={`ft-driver-summary${dispatchRestricted?' ft-driver-summary-restricted':''}`}>
    <button type="button" onClick={()=>openDriver(driver.id)}>{driver.nome||'Nome não informado'}</button>
    <div className="ft-driver-summary-meta">
+    {dispatchRestricted&&<strong className="ft-driver-restriction">Restrição para expedição</strong>}
     {nickname&&<span>Apelido: {nickname}</span>}
     <span>{plates.length?(vehicle?'Placas: ':'Placas em pedidos: ')+plates.join(' · '):'Sem placa cadastrada'}</span>
    </div>
   </li>;
  })}</ul>
  {!rows.length&&<p role="status">Nenhum motorista corresponde à busca.</p>}</>}
- <div className="ft-driver-cards ft-driver-open-sheet">{visibleRows.map(({driver:m,orderDriver,vehicle,linkNeedsReview,capacity})=>{
+ <div className="ft-driver-cards ft-driver-open-sheet">{visibleRows.map(({driver:m,orderDriver,vehicle,linkNeedsReview,capacity,selectableVehicle,dispatchRestricted})=>{
    const eligible=selectable(orderDriver)&&(!isDriverSelectable(orderDriver)||m.ativo===true);
-  const selectableVehicle=activeVehicleForDriver({links,vehicles,driverId:orderDriver?.id})?.vehicle;
   const editingVehicle=vehicleEditorId===m.id||Boolean(vehicleEditorId&&vehicleEditorId===orderDriver?.id);
   const showVehicle=correcting?correction==='vehicle':editingVehicle;
   const showReview=correcting?correction==='documents':reviewId===m.id||reviewId===orderDriver?.id;
@@ -331,7 +339,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   {!linkNeedsReview&&showVehicle&&<FleetLinkManager key={m.id} drivers={[m]} isAdmin={isAdmin} initialDriverId={m.id} compact focused={correcting} onChanged={load}/>}
 
   
-  <span className="ft-driver-status">{eligible&&isDriverSelectable(orderDriver)&&selectableVehicle?'APTO PARA EXPEDIÇÃO':orderDriver?.cadastroAdministrativoLiberado?'CADASTRO ATIVO · DOCUMENTOS A CONFERIR':orderDriver?.preAprovadoCadastro?'PRÉ-APROVADO CADASTRAL · DOCUMENTOS A CONFERIR':'INATIVO — NECESSITA APROVAÇÃO'}</span>
+  <span className="ft-driver-status">{!dispatchRestricted&&selectableVehicle?'APTO PARA EXPEDIÇÃO':orderDriver?.cadastroAdministrativoLiberado?'CADASTRO ATIVO · DOCUMENTOS A CONFERIR':orderDriver?.preAprovadoCadastro?'PRÉ-APROVADO CADASTRAL · DOCUMENTOS A CONFERIR':dispatchRestricted?'RESTRIÇÃO PARA EXPEDIÇÃO':'CONFERINDO O CONJUNTO'}</span>
   {(!correcting||correction==='documents')&&<section className="ft-driver-pending" aria-label="Pendências do motorista">
   <h3>Pendências</h3>
   {warnings.length?<ul>{warnings.map(warning=><li key={warning}>{warning}</li>)}</ul>:<p>Nenhuma pendência cadastral identificada.</p>}
