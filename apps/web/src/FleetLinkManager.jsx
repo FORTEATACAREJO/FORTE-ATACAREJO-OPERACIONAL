@@ -10,7 +10,7 @@ const pretty=v=>v?new Date(v).toLocaleString('pt-BR'):'';
 const vehicleNotices=v=>[!v.proprietario_nome?'Proprietário a conferir':null,!v.crlv_referencia?'CRLV a conferir':null,!v.rntrc?'RNTRC a conferir':null,!(Number(v.capacidade_kg)>0)?'Capacidade a conferir':null,v.ativo===false?'Veículo não liberado para transporte':null].filter(Boolean);
 const carrierLabel=(vehicle,link)=>link?.transportadora_nome_snapshot||vehicle?.transportadora_nome||'Transportadora não informada';
 
-export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged,compact=false}){
+export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged,compact=false,focused=false}){
  const [vehicles,setVehicles]=useState([]),[links,setLinks]=useState([]),[registeredDrivers,setRegisteredDrivers]=useState([]);
  const [vehicle,setVehicle]=useState(emptyVehicle),[editingVehicleId,setEditingVehicleId]=useState('');
  const [choice,setChoice]=useState(()=>({...emptyLink,motorista_operacional_id:initialDriverId}));
@@ -142,10 +142,11 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
      {!selectedDriver&&<p>Selecione um motorista para buscar a placa.</p>}
      <input type="search" disabled={!selectedDriver||!!driverLink||busy} aria-label="Buscar veículo pela placa" placeholder="Placa do cavalo ou da carreta" value={vehicleQuery} onChange={e=>setVehicleQuery(e.target.value)}/>
      <div className="ft-fleet-select-list" role="group" aria-label="Selecionar veículo">
-      {selectedDriver&&(compact?shownVehicles.filter(v=>driverLink?v.id===displayedVehicleId:!vehicleDriver({links:current,vehicleId:v.id})):shownVehicles).map(v=>{const l=vehicleDriver({links:current,vehicleId:v.id});return <button key={v.id} type="button" aria-pressed={displayedVehicleId===v.id} disabled={busy||loading||!!driverLink} onClick={()=>setChoice(s=>({...s,veiculo_id:v.id}))}>
+      {selectedDriver&&(!focused||vehicleQuery.trim()||displayedVehicleId)&&(compact?shownVehicles.filter(v=>driverLink?v.id===displayedVehicleId:!vehicleDriver({links:current,vehicleId:v.id})):shownVehicles).map(v=>{const l=vehicleDriver({links:current,vehicleId:v.id});return <button key={v.id} type="button" aria-pressed={displayedVehicleId===v.id} disabled={busy||loading||!!driverLink} onClick={()=>setChoice(s=>({...s,veiculo_id:v.id}))}>
        <strong>{v.placa}</strong>{!!v.placas_carretas?.length&&<small>Carretas: {v.placas_carretas.join(' / ')}</small>}<small>{v.tipo}</small><small>{l?'Vinculado · '+driverName(allDrivers,l.motorista_operacional_id):v.ativo===false?'Cadastro pendente · vínculo para planejamento':'Disponível'}</small>
       </button>;})}
-      {selectedDriver&&!shownVehicles.length&&<p>{loading?'Consultando veículos…':'Nenhum veículo encontrado.'}</p>}
+      {selectedDriver&&focused&&!vehicleQuery.trim()&&!displayedVehicleId&&<small>Digite a placa para localizar o veículo cadastrado.</small>}
+      {selectedDriver&&(!focused||vehicleQuery.trim())&&!shownVehicles.length&&<p>{loading?'Consultando veículos…':'Nenhum veículo encontrado.'}</p>}
      </div>
     </section>
    </div>
@@ -169,7 +170,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
   {initialDriverId&&<p className="ft-fleet-linked">Motorista da carga: <strong>{driverName(allDrivers,initialDriverId)}</strong>. Vincule uma placa existente ou cadastre um veículo abaixo. O vínculo não altera automaticamente uma ordem já gravada; volte à carga para conferir e salvar a ordem.</p>}
   {linkForm}
   {compact&&selectedVehicle&&isAdmin&&<button type="button" disabled={busy} onClick={()=>editExisting(selectedVehicle)}>Editar dados do conjunto</button>}
-  <details open={compact&&(!!editingVehicleId||!driverLink)?true:undefined}><summary>{compact?'Dados do conjunto veicular':'Cadastro e consulta de veículos'}</summary>
+  <details open={compact&&(!!editingVehicleId||!focused&&!driverLink)?true:undefined}><summary>{focused&&!driverLink?'Cadastrar veículo':compact?'Dados do conjunto veicular':'Cadastro e consulta de veículos'}</summary>
   <h3>Cadastro de veículos</h3>
   {!compact&&<p>Transportadora e proprietário ficam nesta mesma ficha.</p>}
   {isAdmin&&(!compact||!driverLink||editingVehicleId)&&<form className="ft-fleet-form" onSubmit={saveVehicle} aria-label="Cadastro do veículo com transportadora">
@@ -196,6 +197,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    {isAdmin&&<button type="button" disabled={busy} onClick={()=>editExisting(v)}>EDITAR VEÍCULO</button>}
   </article>)}</div>
   </details>
+  {!focused&&<>
   <h3>Vínculos atuais ({current.length})</h3>
   <div className="ft-fleet-items">{(compact?current.filter(l=>l.motorista_operacional_id===initialDriverId):current).map(l=><article key={l.id}>
    <b>{driverName(allDrivers,l.motorista_operacional_id)}</b>
@@ -210,5 +212,6 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    <span>{vehicleById.get(l.veiculo_id)?.placa||'Veículo não encontrado'} · {carrierLabel(vehicleById.get(l.veiculo_id),l)}</span>
    <small>{pretty(l.inicio_em)} até {pretty(l.fim_em)}</small>
   </article>)}</div>
+  </>}
  </section>;
 }
