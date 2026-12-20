@@ -1,9 +1,33 @@
 import {matchingSupplierInvoices,matchingPalletInvoices} from '../orders-workflow/domain.mjs';
 import {customerDocumentScope,classifyCustomerPdf} from './customer-documents.mjs';
+import {paymentBaseDate,paymentLabel} from '../orders-workflow/supplier-payment-terms.mjs';
 
 const list=(state,key)=>state[key]||[];
 export const openOS=load=>load.numeroOS&&load.status!=='CANCELADA'&&!load.finalizadaEm&&!load.etapasConcluidas?.conferencia;
 const plate=value=>String(value||'').replace(/[^a-z\d]/gi,'').toUpperCase();
+
+export function reservationInvoiceFields(invoices){
+ if(!invoices.length)return {};
+ const buyers=new Set(invoices.map(({metadata})=>metadata.recipient_cnpj));
+ const [recipient]=buyers;
+ const buyerCnpj=buyers.size===1&&/^\d{14}$/.test(recipient||'')?recipient:'';
+ const schedules=invoices.map(({metadata})=>{
+  const issued=String(metadata.issued_at||'').slice(0,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(issued)||paymentBaseDate(issued)!==issued||!metadata.installments?.length)return null;
+  const days=metadata.installments.map(({due})=>{
+   const date=String(due||'');
+   return /^\d{4}-\d{2}-\d{2}$/.test(date)&&paymentBaseDate(date)===date?
+    (Date.parse(date)-Date.parse(issued))/86400000:NaN;
+  });
+  if(days.some(day=>!Number.isInteger(day)||day<0||day>365))return null;
+  const distinct=[...new Set(days)].sort((a,b)=>a-b);
+  if(distinct[0]===0&&distinct.length>1)return null;
+  return {term:paymentLabel(distinct.join('/')),dataBasePagamento:issued,
+   vencimentosPagamento:distinct.map(dias=>({dias,vencimento:new Date(Date.parse(issued)+dias*86400000).toISOString().slice(0,10)}))};
+ });
+ const payment=schedules[0]&&schedules.every(item=>JSON.stringify(item)===JSON.stringify(schedules[0]))?schedules[0]:null;
+ return {...(buyerCnpj?{buyerCnpj}:{}),...(payment?{payment}:{})};
+}
 
 export function supplierDocumentPlan(state,load,xml,attachments){
  if(!openOS(load))return {documents:[],transport:null};

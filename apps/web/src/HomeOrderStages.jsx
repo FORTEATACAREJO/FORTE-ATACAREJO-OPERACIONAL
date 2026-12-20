@@ -261,7 +261,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      disabled={!order.cargaId||!rows.some(load=>load.id===order.cargaId)} onClick={()=>setLoadId(order.cargaId)}>{order.numero}</button>)}</p>:
      canEdit&&<>
       <OrdersWorkspace key={draft.id} standalone data={data} currentUser={currentUser}
-       initialTab="fornecedor" initialSupplierIntakeId={draft.id} initialIntakeDriver={(draft.fiscalGmail||fiscalCards[draft.id])?.driver} onCommit={async body=>{
+       initialTab="fornecedor" initialSupplierIntakeId={draft.id} initialIntakeFiscal={draft.fiscalGmail||fiscalCards[draft.id]} onCommit={async body=>{
         const result=await onCommit(body);
         if(body.action==='SUPPLIER_CREATE'&&result.cargaId)setLoadId(result.cargaId);
         return result;
