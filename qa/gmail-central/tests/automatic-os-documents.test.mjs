@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {supplierDocumentPlan,attachFiscalTransport,matchCustomerAttachment,reservationFiscalDriver} from '../../../supabase/functions/gmail-central/automatic-os-documents.mjs';
+import {supplierDocumentPlan,attachFiscalTransport,matchCustomerAttachment,reservationFiscalDriver,reservationInvoiceFields} from '../../../supabase/functions/gmail-central/automatic-os-documents.mjs';
 
 test('NF e boleto entram na OS aberta e a placa vincula somente o motorista inequívoco',()=>{
  const load={id:'c',fornecedorId:'f',unidadeId:'u',numeroOS:'OS-000014'};
@@ -41,6 +41,20 @@ test('NF-e grava o motorista previsto e só vincula para expedição após aprov
  assert.equal(attachFiscalTransport(state,load,transport,fleet,'2026-12-20'),true);
  assert.equal(load.motoristaId,'m');
  assert.equal(load.motoristaPrevisto,undefined);
+});
+
+test('NF-e preenche CNPJ comprador e os prazos a partir da emissão e dos vencimentos oficiais',()=>{
+ const invoice={metadata:{recipient_cnpj:'11111111000191',issued_at:'2026-12-16T16:28:35-03:00',
+  installments:[{due:'2026-12-30'},{due:'2027-01-06'}]}};
+ assert.deepEqual(reservationInvoiceFields([invoice]),{buyerCnpj:'11111111000191',payment:{
+  term:'14/21 dias',dataBasePagamento:'2026-12-16',
+  vencimentosPagamento:[{dias:14,vencimento:'2026-12-30'},{dias:21,vencimento:'2027-01-06'}]
+ }});
+ const incomplete={metadata:{...invoice.metadata,installments:[{due:'2026-13-30'}]}};
+ assert.equal(reservationInvoiceFields([incomplete]).payment,undefined);
+ assert.equal(reservationInvoiceFields([invoice,incomplete]).payment,undefined);
+ assert.equal(reservationInvoiceFields([{metadata:{...invoice.metadata,installments:[]}}]).payment,undefined);
+ assert.deepEqual(reservationInvoiceFields([]),{});
 });
 
 test('boleto de cliente só é incorporado com venda inequívoca e identificação do cliente e da unidade',()=>{

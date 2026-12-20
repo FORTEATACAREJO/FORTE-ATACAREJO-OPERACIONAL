@@ -1,12 +1,13 @@
 import {getDocumentProxy,extractText} from 'npm:unpdf@1.8.1';
 import {decodeBytes,partsOf} from './domain.mjs';
-import {attachFiscalTransport,customerSales,matchCustomerAttachment,openOS,reservationFiscalDriver,supplierDocumentPlan} from './automatic-os-documents.mjs';
+import {attachFiscalTransport,customerSales,matchCustomerAttachment,openOS,reservationFiscalDriver,reservationInvoiceFields,supplierDocumentPlan} from './automatic-os-documents.mjs';
 
 import {ciplanPortalBuyer} from './ciplan-portal.mjs';
 import {loadSupplierInvoiceSources} from './supplier-invoice-preview.mjs';
 import {intakePlate,resolveSupplierIntake} from './supplier-intake.mjs';
 import {officialNumberConflict,officialNumberKey} from '../orders-workflow/official-number.mjs';
 import {buyerAllowedForSupplier} from '../orders-workflow/votorantim-buyer.mjs';
+import {paymentDays} from '../orders-workflow/supplier-payment-terms.mjs';
 
 const sources='id,file_id,dossier_id,kind,allowed,metadata,filename,gmail_date';
 const checked=(result:any)=>{if(result.error)throw Error(result.error.message);return result.data;};
@@ -160,6 +161,12 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
   if(!docs.some((doc:any)=>doc.cargaId===load.id&&doc.categoria==='XML NF'&&doc.gmailSourceId===invoice.id))
    throw Error('O XML da NF-e '+invoice.metadata.number+' ainda não pode ser anexado a esta OS. Confira o documento.');
  }
+ const {payment}=reservationInvoiceFields(scoped);
+ if(order&&payment&&JSON.stringify(paymentDays(order.pagamento))===JSON.stringify(paymentDays(payment.term))){
+  const {dataBasePagamento,vencimentosPagamento}=payment;
+  Object.assign(order,{dataBasePagamento,vencimentosPagamento});
+  Object.assign(load,{dataBasePagamento,vencimentosPagamento:structuredClone(vencimentosPagamento)});
+ }
  const expected=entry.fiscalGmail?.driver;
  const observed=entry.fiscalGmail?.plate;
  if(expected?.requiresReview&&expected.plannedId&&observed&&scoped.length&&!load.motoristaId){
@@ -202,7 +209,7 @@ export async function implantationFiscalCards(db:any,empresa:string){
  const byReservation=new Map(details.map(detail=>[detail.entry.id,detail]));
  const summaries=Object.fromEntries(details.map(({entry,fiscalDocuments,plate})=>{
   const driver=reservationFiscalDriver(state,entry,plate,fleet);
-  return [entry.id,{numbers:fiscalDocuments.map(({invoice}:any)=>invoice.metadata.number),
+  return [entry.id,{...reservationInvoiceFields(fiscalDocuments.map(({invoice}:any)=>invoice)),numbers:fiscalDocuments.map(({invoice}:any)=>invoice.metadata.number),
    documents:fiscalDocuments.map(({invoice,danfe}:any)=>({number:invoice.metadata.number,id:danfe?.id||invoice.id,kind:danfe?'DANFE':'XML'})),plate,
    ...(driver?{driver}:{})}];
  }));
