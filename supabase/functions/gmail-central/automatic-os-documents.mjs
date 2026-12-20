@@ -25,14 +25,32 @@ export function supplierDocumentPlan(state,load,xml,attachments){
  return {documents,transport:plates.length===1?{placa:plates[0],sourceId:invoices.find(source=>plate(source.metadata.vehicle_plate)===plates[0]).id}:null};
 }
 
+function fiscalDriverMatch(state,observedPlate,fleet){
+ const matches=fleet.filter(entry=>plate(entry.placa)===observedPlate);
+ if(matches.length!==1)return null;
+ const vehicle=matches[0],driver=list(state,'motoristas').find(person=>person.id===vehicle.motoristaId);
+ if(!driver||driver.excluidoEm||driver.status_ia==='BLOQUEADO_EXCLUSAO')return null;
+ const eligible=driver.ativo!==false&&!driver.bloqueadoGestor&&
+  !/PENDENTE|INATIVO|BLOQUEAD|RECUSAD|REPROVAD|CONFERENCIA/i.test(driver.statusCadastro||'');
+ return {vehicle,driver,eligible};
+}
+
+export function reservationFiscalDriver(state,entry,observedPlate,fleet){
+ if(!observedPlate||entry.motoristaRecebidoId||entry.placa&&plate(entry.placa)!==observedPlate)return;
+ const match=fiscalDriverMatch(state,observedPlate,fleet);
+ if(!match)return;
+ const {driver,vehicle,eligible}=match;
+ return eligible?{id:driver.id,name:driver.nome,vehicleId:vehicle.id,plate:plate(vehicle.placa)}:
+  {name:driver.nome,plate:observedPlate,requiresReview:true};
+}
+
 export function attachFiscalTransport(state,load,transport,fleet,at){
  if(!openOS(load)||!transport||load.motoristaId||load.motorista||load.placas?.length||load.veiculoId||
     load.ordemRevisadaEm||load.ordemEnviadaEm||load.ordemMotoristaEnviada||load.fretePublicadaId||
     list(state,'comunicacoes').some(j=>j.cargaId===load.id&&j.audience==='MOTORISTA'&&['SENDING','UNCERTAIN','SENT','DELIVERED','READ'].includes(j.state)))return false;
- const matches=fleet.filter(entry=>plate(entry.placa)===transport.placa);
- if(matches.length!==1)return false;
- const vehicle=matches[0],driver=list(state,'motoristas').find(person=>person.id===vehicle.motoristaId);
- if(!driver||driver.ativo===false||driver.bloqueadoGestor||/PENDENTE|INATIVO|BLOQUEAD|RECUSAD|REPROVAD|CONFERENCIA/i.test(driver.statusCadastro||''))return false;
+ const match=fiscalDriverMatch(state,transport.placa,fleet);
+ if(!match?.eligible)return false;
+ const {driver,vehicle}=match;
  const plates=[...new Set([vehicle.placa,...(vehicle.placas_carretas||[])].map(plate).filter(Boolean))];
  Object.assign(load,{motoristaId:driver.id,motorista:driver.nome,veiculoId:vehicle.id,vinculoFrotaId:vehicle.linkId,placas:plates,placa:plates[0],
   motoristaSnapshot:{nome:driver.nome,cpf:driver.cpf,telefone:driver.telefone||driver.whatsapp,capacidadeMaximaKg:vehicle.capacidade_kg},
