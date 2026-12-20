@@ -28,6 +28,15 @@ async function updateOS(db:any,empresa:string,apply:(state:any)=>number){
  throw Error('OS atualizada em paralelo. A importação será repetida.');
 }
 
+async function fiscalFleet(db:any,empresa:string,plates:string[]){
+ if(!plates.length)return [];
+ const vehicles=checked(await db.from('fc_veiculos').select('id,placa,placas_carretas,capacidade_kg').eq('empresa_id',empresa).eq('ativo',true).in('placa',plates));
+ if(!vehicles.length)return [];
+ const byId=new Map(vehicles.map((vehicle:any)=>[vehicle.id,vehicle]));
+ const links=checked(await db.from('fc_frota_vinculos').select('id,veiculo_id,motorista_operacional_id').eq('empresa_id',empresa).is('fim_em',null).in('veiculo_id',vehicles.map((vehicle:any)=>vehicle.id)));
+ return links.map((link:any)=>({...byId.get(link.veiculo_id) as any,linkId:link.id,motoristaId:String(link.motorista_operacional_id)}));
+}
+
 export async function autoSupplierDocuments(db:any,empresa:string){
  const state=checked(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
  const open=(state.cargas||[]).filter(openOS);
@@ -50,15 +59,7 @@ export async function autoSupplierDocuments(db:any,empresa:string){
   for(const file of checked(await db.from('gmail_hub_files').select('id,hash,storage_path').eq('empresa_id',empresa).in('id',relevant.slice(i,i+50))))files.set(file.id,file);
  }
  const plates=[...new Set<string>(plans.map((plan:any)=>plan.transport?.placa).filter(Boolean))];
- const fleet:any[]=[];
- if(plates.length){
-  const vehicles=checked(await db.from('fc_veiculos').select('id,placa,placas_carretas,capacidade_kg').eq('empresa_id',empresa).eq('ativo',true).in('placa',plates));
-  if(vehicles.length){
-   const byId=new Map(vehicles.map((v:any)=>[v.id,v]));
-   const links=checked(await db.from('fc_frota_vinculos').select('id,veiculo_id,motorista_operacional_id').eq('empresa_id',empresa).is('fim_em',null).in('veiculo_id',vehicles.map((v:any)=>v.id)));
-   for(const link of links)fleet.push({...byId.get(link.veiculo_id) as any,linkId:link.id,motoristaId:String(link.motorista_operacional_id)});
-  }
- }
+ const fleet=await fiscalFleet(db,empresa,plates);
  return updateOS(db,empresa,current=>{
   let count=0;
   const docs=current.documentos??=[];
@@ -159,6 +160,15 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
   if(!docs.some((doc:any)=>doc.cargaId===load.id&&doc.categoria==='XML NF'&&doc.gmailSourceId===invoice.id))
    throw Error('O XML da NF-e '+invoice.metadata.number+' ainda não pode ser anexado a esta OS. Confira o documento.');
  }
+ const expected=entry.fiscalGmail?.driver;
+ const observed=entry.fiscalGmail?.plate;
+ if(expected?.requiresReview&&expected.plannedId&&observed&&scoped.length&&!load.motoristaId){
+  const fleet=await fiscalFleet(db,empresa,[observed]);
+  const driver=reservationFiscalDriver(after,entry,observed,fleet);
+  if(driver?.requiresReview&&driver.plannedId===expected.plannedId){
+   load.motoristaPrevisto={motoristaId:driver.plannedId,nome:driver.name,placa:driver.plate};
+  }
+ }
 }
 
 export async function implantationFiscalCards(db:any,empresa:string){
@@ -188,15 +198,7 @@ export async function implantationFiscalCards(db:any,empresa:string){
   return {entry,fiscalDocuments,plate:observed.length===1?observed[0]:''};
  });
  const plates=[...new Set(details.map(card=>card.plate).filter(Boolean))];
- const fleet:any[]=[];
- if(plates.length){
-  const vehicles=checked(await db.from('fc_veiculos').select('id,placa,placas_carretas').eq('empresa_id',empresa).eq('ativo',true).in('placa',plates));
-  if(vehicles.length){
-   const byId=new Map(vehicles.map((vehicle:any)=>[vehicle.id,vehicle]));
-   const links=checked(await db.from('fc_frota_vinculos').select('id,veiculo_id,motorista_operacional_id').eq('empresa_id',empresa).is('fim_em',null).in('veiculo_id',vehicles.map((vehicle:any)=>vehicle.id)));
-   for(const link of links)fleet.push({...byId.get(link.veiculo_id) as any,linkId:link.id,motoristaId:String(link.motorista_operacional_id)});
-  }
- }
+ const fleet=await fiscalFleet(db,empresa,plates);
  const byReservation=new Map(details.map(detail=>[detail.entry.id,detail]));
  const summaries=Object.fromEntries(details.map(({entry,fiscalDocuments,plate})=>{
   const driver=reservationFiscalDriver(state,entry,plate,fleet);

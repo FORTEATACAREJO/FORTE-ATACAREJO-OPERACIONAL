@@ -21,14 +21,16 @@ test('NF e boleto entram na OS aberta e a placa vincula somente o motorista ineq
  assert.deepEqual(supplierDocumentPlan(state,{...load,etapasConcluidas:{conferencia:{}}},[xml],[xml,boleto]).documents,[]);
 });
 
-test('NF-e identifica motorista com documentação pendente sem habilitar o vínculo na OS',()=>{
+test('NF-e grava o motorista previsto e só vincula para expedição após aprovação',()=>{
  const driver={id:'m',nome:'Motorista Teste',ativo:false,statusCadastro:'PENDENTE_DOCUMENTOS'};
  const state={motoristas:[driver]};
  const fleet=[{placa:'ABC1D23',motoristaId:'m',id:'v'}];
  const load={numeroOS:'OS-000009'};
  const transport={placa:'ABC1D23',sourceId:'nf'};
  assert.deepEqual(reservationFiscalDriver(state,load,transport.placa,fleet),
-  {name:'Motorista Teste',plate:'ABC1D23',requiresReview:true});
+  {plannedId:'m',name:'Motorista Teste',plate:'ABC1D23',requiresReview:true});
+ assert.equal(attachFiscalTransport(state,load,transport,fleet,'2026-12-20'),true);
+ assert.deepEqual(load.motoristaPrevisto,{motoristaId:'m',nome:'Motorista Teste',placa:'ABC1D23'});
  assert.equal(attachFiscalTransport(state,load,transport,fleet,'2026-12-20'),false);
  assert.equal(load.motoristaId,undefined);
  assert.equal(reservationFiscalDriver(state,load,transport.placa,[...fleet,...fleet]),undefined);
@@ -36,6 +38,9 @@ test('NF-e identifica motorista com documentação pendente sem habilitar o vín
  Object.assign(driver,{ativo:true,statusCadastro:'APROVADO'});
  assert.deepEqual(reservationFiscalDriver(state,load,transport.placa,fleet),
   {id:'m',name:'Motorista Teste',vehicleId:'v',plate:'ABC1D23'});
+ assert.equal(attachFiscalTransport(state,load,transport,fleet,'2026-12-20'),true);
+ assert.equal(load.motoristaId,'m');
+ assert.equal(load.motoristaPrevisto,undefined);
 });
 
 test('boleto de cliente só é incorporado com venda inequívoca e identificação do cliente e da unidade',()=>{

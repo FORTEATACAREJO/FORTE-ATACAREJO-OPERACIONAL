@@ -41,7 +41,7 @@ export function reservationFiscalDriver(state,entry,observedPlate,fleet){
  if(!match)return;
  const {driver,vehicle,eligible}=match;
  return eligible?{id:driver.id,name:driver.nome,vehicleId:vehicle.id,plate:plate(vehicle.placa)}:
-  {name:driver.nome,plate:observedPlate,requiresReview:true};
+  {plannedId:driver.id,name:driver.nome,plate:observedPlate,requiresReview:true};
 }
 
 export function attachFiscalTransport(state,load,transport,fleet,at){
@@ -49,9 +49,15 @@ export function attachFiscalTransport(state,load,transport,fleet,at){
     load.ordemRevisadaEm||load.ordemEnviadaEm||load.ordemMotoristaEnviada||load.fretePublicadaId||
     list(state,'comunicacoes').some(j=>j.cargaId===load.id&&j.audience==='MOTORISTA'&&['SENDING','UNCERTAIN','SENT','DELIVERED','READ'].includes(j.state)))return false;
  const match=fiscalDriverMatch(state,transport.placa,fleet);
- if(!match?.eligible)return false;
+ if(!match)return false;
  const {driver,vehicle}=match;
+ if(!match.eligible){
+  if(load.motoristaPrevisto?.motoristaId===driver.id&&load.motoristaPrevisto?.placa===transport.placa)return false;
+  load.motoristaPrevisto={motoristaId:driver.id,nome:driver.nome,placa:transport.placa};
+  return true;
+ }
  const plates=[...new Set([vehicle.placa,...(vehicle.placas_carretas||[])].map(plate).filter(Boolean))];
+ delete load.motoristaPrevisto;
  Object.assign(load,{motoristaId:driver.id,motorista:driver.nome,veiculoId:vehicle.id,vinculoFrotaId:vehicle.linkId,placas:plates,placa:plates[0],
   motoristaSnapshot:{nome:driver.nome,cpf:driver.cpf,telefone:driver.telefone||driver.whatsapp,capacidadeMaximaKg:vehicle.capacidade_kg},
   motoristaGmail:{sourceId:transport.sourceId,placa:transport.placa,em:at,conferenciaPendente:true}});

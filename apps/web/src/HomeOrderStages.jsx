@@ -270,6 +270,9 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      </>}
    </>:selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
+    {!selected.motoristaId&&!selected.motorista&&selected.motoristaPrevisto&&<p role="status">
+     Motorista previsto · {selected.motoristaPrevisto.nome} · {selected.motoristaPrevisto.placa}. Cadastro a regularizar.
+    </p>}
     {canEdit&&stage.id==='conferencia'&&canPrint&&
      <PrintOSDocuments key={selected.id} data={data} load={selected}/>}
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
@@ -304,7 +307,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
        <strong>{entry.os||entry.fornecedor}</strong> {entry.os&&entry.fornecedor+' · '}Pedido {entry.numero}
        <small>{entry.channel||'Retorno'}{numbers.length>0&&' · NF-e '+numbers.join(' / ')}</small>
        {(driver||plate)&&<small>{[driver,plate].filter(Boolean).join(' · ')}</small>}
-       {fiscal?.driver?.requiresReview&&<small>Cadastro do motorista a regularizar</small>}
+       {fiscal?.driver?.requiresReview&&<small>Motorista previsto · cadastro a regularizar</small>}
       </button>
       {documents.map(doc=><button key={doc.id} type="button" className="secondary" onClick={()=>openFiscalDocument(doc.id)}>Abrir {doc.kind} · NF-e {doc.number}</button>)}
      </li>;
@@ -312,8 +315,9 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      const notes=stage.id==='implantacao'?[...new Set([load.nfPreenchimento?.numero,
       ...(data.documentos||[]).filter(doc=>doc.cargaId===load.id&&['XML NF','PDF NF'].includes(doc.categoria||doc.tipo)&&doc.validationStatus!=='REJEITADO')
        .map(doc=>doc.numeroNotaFiscal)].filter(Boolean))]:[];
-     const transport=stage.id==='implantacao'?[load.motoristaSnapshot?.nome||load.motorista||(data.motoristas||[]).find(driver=>driver.id===load.motoristaId)?.nome,
-      load.placas?.[0]||load.placa].filter(Boolean):[];
+     const plannedDriver=!load.motoristaId&&!load.motorista&&load.motoristaPrevisto;
+     const transport=stage.id==='implantacao'?[load.motoristaSnapshot?.nome||load.motorista||(data.motoristas||[]).find(driver=>driver.id===load.motoristaId)?.nome||plannedDriver?.nome,
+      load.placas?.[0]||load.placa||plannedDriver?.placa].filter(Boolean):[];
      return <li key={load.id}>
       <button type="button" onClick={()=>{setError('');setMessage('');setLoadId(load.id);}}>
        <strong>{load.numeroOS}</strong> {load.fornecedor}
