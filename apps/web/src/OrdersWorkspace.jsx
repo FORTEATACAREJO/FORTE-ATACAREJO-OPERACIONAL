@@ -1235,7 +1235,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   </aside>;
  })()}
  {initialIntakeDriver?.requiresReview&&<p role="status" className="ow-hint">
-  Motorista identificado pela NF-e: {initialIntakeDriver.name} · {initialIntakeDriver.plate}. Regularize o cadastro para selecioná-lo.
+  Motorista previsto na OS: {initialIntakeDriver.name} · {initialIntakeDriver.plate}. Cadastro a regularizar.
  </p>}
  {activeCiplan?<aside className="ow-preview">
   <h4>Confirmação do portal CIPLAN · {activeCiplan.numero}</h4>
