@@ -24,6 +24,17 @@ test('modal não deve aceitar motorista do cadastro inativo nem ignorar aprovaç
  assert.equal(isDriverSelectable(null),false);
 });
 
+test('ordena motoristas pelo nome entre cadastros aprovados e liberados para preparar pedidos',()=>{
+ const drivers=[
+  {id:'z',nome:'Zaqueu',ativo:true},
+  {id:'b',nome:'Bruno',ativo:true},
+  {id:'a',nome:'Álvaro',cadastroAdministrativoLiberado:true,statusCadastro:'PENDENTE'},
+  {id:'c',nome:'cleuber',ativo:true}
+ ];
+ assert.deepEqual(driverOptionsFrom(drivers,{draft:true}).map(item=>item.value),['a','b','c','z']);
+ assert.deepEqual(driverOptionsFrom(drivers).map(item=>item.value),['b','c','z']);
+});
+
 test('pré-aprovação cadastral pelo gestor não substitui a habilitação operacional',()=>{
  const preApproved={id:'pre',nome:'Motorista pré-aprovado',ativo:false,statusCadastro:'LEGADO',preAprovadoCadastro:true,documentosConferidos:false};
  assert.equal(isDriverSelectable(preApproved),false);

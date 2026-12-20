@@ -21,7 +21,9 @@ export function hasMissingSupplierTransport(order){
 }
 export function driverOptionsFrom(drivers=[],{draft=false}={}){
  const seen=new Set();
- return drivers.filter(draft?isDriverDraftSelectable:isDriverSelectable).filter(m=>{const key=m.freteMotoristaId||m.id;if(seen.has(key))return false;seen.add(key);return true;}).map(m=>({
+ return drivers.filter(draft?isDriverDraftSelectable:isDriverSelectable).filter(m=>{const key=m.freteMotoristaId||m.id;if(seen.has(key))return false;seen.add(key);return true;})
+ .sort((a,b)=>(a.nome||'Motorista').localeCompare(b.nome||'Motorista','pt-BR',{sensitivity:'base'}))
+ .map(m=>({
   value:m.id,
   label:(m.nome||'Motorista')+(draft&&!isDriverSelectable(m)?' • cadastro ativo, documentos a conferir':' • '+(m.placa1||'placa pendente'))+
    ' • limite '+(Number(m.capacidadeMaximaKg||m.capacidadeAlvoKg||m.capacidade_operacional_kg)>0?Number(m.capacidadeMaximaKg||m.capacidadeAlvoKg||m.capacidade_operacional_kg).toLocaleString('pt-BR')+' kg':'não informado'),
