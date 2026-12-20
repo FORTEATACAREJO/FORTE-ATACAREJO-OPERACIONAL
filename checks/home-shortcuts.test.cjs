@@ -8,13 +8,24 @@ const harness=build({
  import {createRoot} from 'react-dom/client';
  import Home from './apps/web/src/HomeCompactV47.jsx';
  import Stages from './apps/web/src/HomeOrderStages.jsx';
- const canView=window.role!=='none',canEdit=['full','loading','gmail'].includes(window.role);
+ const canView=window.role!=='none',canEdit=['full','loading','gmail','protocol'].includes(window.role);
  const carga={id:'c1',numeroOS:'OS-000007',fornecedor:'CIPLAN'};
  if(window.role==='loading')Object.assign(carga,{motoristaId:'m1',numeroPedidoFornecedor:'1234',etapasConcluidas:{implantacao:{em:'2026-12-17'}}});
+ const completed={implantacao:true,carregamento:true,faturamento:true,conferencia:true};
+ const protocolLoads=[carga,{id:'c2',numeroOS:'OS-000008'},{id:'c3',numeroOS:'OS-000009'}]
+  .map(load=>({...load,etapasConcluidas:completed}));
  function Fixture(){
-  const [data,setData]=useState({cargas:[carga],documentos:[{cargaId:'c1',categoria:'XML NF',validationStatus:'RECEBIDO'}]});
+  const [data,setData]=useState({cargas:window.role==='protocol'?protocolLoads:[carga],documentos:[{cargaId:'c1',categoria:'XML NF',validationStatus:'RECEBIDO'}]});
   useEffect(()=>{window.confirmOrder=()=>setData({...data,cargas:[{...data.cargas[0],ordemRevisadaEm:'2026-12-18'}]});},[data]);
-  async function commit({stage,cargaId}){
+  async function commit({action,stage,cargaId,cargaIds}){
+   if(action==='OS_PROTOCOL_CREATE'){
+    window.events.push(...cargaIds);
+    const protocolo={id:'p1',numero:'PROT-000001',em:'2026-12-18',cargas:data.cargas
+     .filter(load=>cargaIds.includes(load.id)).map(load=>({cargaId:load.id,os:load.numeroOS,clientes:[]}))};
+    setData(previous=>({...previous,protocolosOS:[protocolo],cargas:previous.cargas.map(load=>cargaIds.includes(load.id)?
+     {...load,protocoloOSId:protocolo.id,etapasConcluidas:{...load.etapasConcluidas,protocolo:{numero:protocolo.numero}}}:load)}));
+    return {protocolo};
+   }
    setData(previous=>({...previous,cargas:previous.cargas.map(load=>load.id===cargaId?
     {...load,etapasConcluidas:{...load.etapasConcluidas,[stage]:{em:'2026-12-18'}}}:load)}));
    return {cargaId};
@@ -114,6 +125,38 @@ test('cada etapa libera a próxima para a mesma OS depois da confirmação grava
   }
   assert.equal((await find('input[aria-label="Selecionar OS-000007"]')).checked,true);
   assert.equal((await find('.home-stage-complete[data-stage-action="ready"]')).textContent,'Gerar protocolo');
+ }finally{dom.window.close();}
+});
+
+test('protocolo encaminha apenas as OS selecionadas ao sexto botão',async()=>{
+ const dom=await fixture('protocol');const {document:d}=dom.window;
+ const waitFor=async condition=>{
+  for(let i=0;i<100&&!condition();i++)await new Promise(resolve=>setTimeout(resolve,5));
+  assert.ok(condition());
+ };
+ try{
+  const buttons=d.querySelectorAll('.home-order-stages button');
+  assert.equal(buttons.length,6);
+  assert.match(buttons[4].textContent,/^Protocolo 3$/);
+  assert.match(buttons[5].textContent,/^Entregue\/Elaine 0$/);
+  buttons[4].click();
+  await waitFor(()=>d.querySelectorAll('.home-protocol-table input').length===3);
+  const boxes=d.querySelectorAll('.home-protocol-table input');
+  boxes[0].click();
+  boxes[1].click();
+  const generate=d.querySelector('.home-stage-complete');
+  await waitFor(()=>!generate.disabled);
+  generate.click();
+  await waitFor(()=>buttons[5].getAttribute('aria-expanded')==='true');
+  assert.deepEqual(Array.from(dom.window.events),['c1','c2']);
+  assert.equal(buttons[4].textContent,'Protocolo 1');
+  assert.equal(buttons[5].textContent,'Entregue/Elaine 2');
+  const panel=d.querySelector('.home-stage-panel');
+  assert.deepEqual([...panel.querySelectorAll('li strong')].map(el=>el.textContent),['OS-000007','OS-000008']);
+  assert.equal(panel.querySelectorAll('li button').length,2);
+  buttons[4].click();
+  await waitFor(()=>d.querySelectorAll('.home-protocol-table input').length===1);
+  assert.equal(d.querySelector('.home-protocol-table input').getAttribute('aria-label'),'Selecionar OS-000009');
  }finally{dom.window.close();}
 });
 

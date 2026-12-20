@@ -29,19 +29,21 @@ function PaymentReview({review}){
  </section>;
 }
 
+const deliveredStage={id:'entregueElaine',name:'Entregue/Elaine'};
 const stages=[
  {id:'implantacao',name:'Implantação',action:'Implantado'},
  {id:'carregamento',name:'Carregamento',action:'Carregado'},
  {id:'faturamento',name:'Faturamento',action:'Faturado'},
  {id:'conferencia',name:'Conferência',action:'Conferido'},
- {id:'protocolo',name:'Protocolo'}
+ {id:'protocolo',name:'Protocolo'},
+ deliveredStage
 ];
 
 export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh,renderHeading}){
  const [stage,setStage]=useState(stages[0]),[loadId,setLoadId]=useState('');
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const [picked,setPicked]=useState([]),[note,setNote]=useState('');
- const [handoff,setHandoff]=useState(null),[generatedProtocol,setGeneratedProtocol]=useState(null);
+ const [handoff,setHandoff]=useState(null);
  const lock=useRef(false),pendingRequest=useRef(null);
  const intakeLock=useRef(false),refreshIntake=useRef(null),intakeManual=useRef(false);
  const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState('');
@@ -51,7 +53,11 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const canPrint=String(currentUser?.perfil||'').toUpperCase()==='MASTER';
  const canSync=!!supabase&&['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
  const loads=operationRows(data).map(row=>row.load).filter(load=>load?.numeroOS&&load.status!=='CANCELADA');
- const queues=Object.fromEntries(stages.map(({id})=>[id,loads.filter(load=>pendingOSStage(load)===id)]));
+ const queues=Object.fromEntries(stages.map(({id})=>[id,[]]));
+ for(const load of loads){
+  const queue=load.etapasConcluidas?.protocolo?deliveredStage.id:pendingOSStage(load);
+  if(queue)queues[queue].push(load);
+ }
  const rows=stage?queues[stage.id]:[];
  const selected=rows.find(load=>load.id===loadId);
  const reservations=implantationIntake(data);
@@ -64,6 +70,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   selected&&stage.id==='faturamento'?billingStagePending(data,selected):
   paymentRequired?paymentCurrent?review.pendencias:['Faça a conferência dos pagamentos da OS.']:[];
  const protocolRows=stage?.id==='protocolo'?rows.map(load=>protocolLoadSummary(data,load)):[];
+ const protocolsById=new Map((data.protocolosOS||[]).map(protocol=>[protocol.id,protocol]));
  const selectedIds=protocolRows.filter(row=>picked.includes(row.cargaId)).map(row=>row.cargaId);
  const nextStage=stages[stages.indexOf(stage)+1];
  const handoffReady=handoff&&queues[handoff.next.id].some(load=>load.id===handoff.cargaId);
@@ -177,8 +184,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   save({action:'OS_PROTOCOL_CREATE',cargaIds:selectedIds,observacao:note.trim()},({protocolo})=>{
    setPicked([]);
    setNote('');
-   setGeneratedProtocol(protocolo);
-   setMessage(protocolo.numero+' gerado para '+protocolo.cargas.map(c=>c.os).join(', ')+'.');
+   choose(deliveredStage);
+   setMessage(protocolo.numero+' gerado. OS encaminhadas para '+deliveredStage.name+'.');
    download(protocolo);
   });
  }
@@ -227,9 +234,6 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      <button type="button" className="home-stage-complete" disabled={busy||!selectedIds.length}
       data-stage-action={selectedIds.length?'ready':'blocked'} onClick={generateProtocol}>{busy?'Gerando…':'Gerar protocolo'}</button>
     </div>}
-    {generatedProtocol&&<button type="button" data-stage-action="ready" onClick={()=>download(generatedProtocol)}>
-     Baixar {generatedProtocol.numero}
-    </button>}
     {(data.protocolosOS||[]).length>0&&<details>
      <summary>Protocolos gerados</summary>
      <ul>{[...data.protocolosOS].reverse().map(protocol=><li key={protocol.id}>
@@ -242,6 +246,15 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
       })}</ul>}
      </li>)}</ul>
     </details>}
+   </>:stage===deliveredStage?<>
+    {rows.length?<ul>{rows.map(load=>{
+     const protocol=protocolsById.get(load.protocoloOSId);
+     return <li key={load.id} className="ow-record">
+      <strong>{load.numeroOS}</strong>
+      <small>{protocol?.numero||load.etapasConcluidas.protocolo.numero}</small>
+      {protocol&&<button type="button" onClick={()=>download(protocol)}>Baixar PDF · {protocol.numero}</button>}
+     </li>;
+    })}</ul>:<p>Nenhuma OS encaminhada para Elaine.</p>}
    </>:draft?<>
     <button type="button" className="secondary" onClick={()=>setLoadId('')}>Voltar às OS</button>
     {draft.existing?.length?<p>Confira o pedido na OS já aberta. {draft.existing.map(order=><button type="button" key={order.id}
