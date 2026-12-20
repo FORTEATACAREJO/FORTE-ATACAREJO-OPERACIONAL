@@ -45,7 +45,7 @@
 
 .forte-home .home-order-stages {
  display:grid;
- grid-template-columns:repeat(5,minmax(0,1fr));
+ grid-template-columns:repeat(6,minmax(0,1fr));
  gap:6px;
  margin-bottom:12px;
 }
@@ -57,6 +57,7 @@
  padding:6px 3px;
  font-size:12px;
  white-space:normal;
+ overflow-wrap:anywhere;
  text-transform:none;
 }
 .forte-home .home-order-stages button[aria-expanded=true] {
