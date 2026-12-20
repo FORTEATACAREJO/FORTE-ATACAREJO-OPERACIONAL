@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {supplierDocumentPlan,attachFiscalTransport,matchCustomerAttachment,reservationFiscalDriver,reservationInvoiceFields} from '../../../supabase/functions/gmail-central/automatic-os-documents.mjs';
+import {supplierInvoiceValueDifference,supplierInvoiceValueWarning} from '../../../supabase/functions/gmail-central/supplier-invoice-preview.mjs';
 
 test('NF e boleto entram na OS aberta e a placa vincula somente o motorista inequívoco',()=>{
  const load={id:'c',fornecedorId:'f',unidadeId:'u',numeroOS:'OS-000014'};
@@ -55,6 +56,18 @@ test('NF-e preenche CNPJ comprador e os prazos a partir da emissão e dos vencim
  assert.equal(reservationInvoiceFields([invoice,incomplete]).payment,undefined);
  assert.equal(reservationInvoiceFields([{metadata:{...invoice.metadata,installments:[]}}]).payment,undefined);
  assert.deepEqual(reservationInvoiceFields([]),{});
+});
+
+test('aviso compara o total fiscal ao combinado em centavos e informa a direção da diferença',()=>{
+ const lines=[{qtd:450,custoUnitario:25},{qtd:440,custoUnitario:30}];
+ const difference=supplierInvoiceValueDifference(2465107,lines);
+ assert.deepEqual(difference,{combinadoCentavos:2445000,fiscalCentavos:2465107,diferencaCentavos:20107});
+ assert.match(supplierInvoiceValueWarning(difference),/24\.450,00.*24\.651,07.*201,07 a mais/);
+ assert.match(supplierInvoiceValueWarning(supplierInvoiceValueDifference(2444999,lines)),/0,01 a menos/);
+ assert.equal(supplierInvoiceValueDifference(2445000,lines),null);
+ assert.equal(supplierInvoiceValueDifference(2465107,[...lines,{qtd:10}]),null);
+ assert.equal(supplierInvoiceValueDifference(undefined,lines),null);
+ assert.equal(reservationInvoiceFields([{metadata:{total_cents:2465107}},{metadata:{total_cents:100}}]).totalFiscalCentavos,2465207);
 });
 
 test('boleto de cliente só é incorporado com venda inequívoca e identificação do cliente e da unidade',()=>{

@@ -3,6 +3,28 @@ const ref=v=>String(v??'').normalize('NFKC').trim().toUpperCase().replace(/\s+/g
 const digits=v=>String(v??'').replace(/\D/g,'');
 const key=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const unit=v=>['SC','SACO','SACOS'].includes(key(v))?'SC':key(v);
+export function supplierInvoiceValueDifference(fiscalCentavos,negotiatedLines){
+ if(!Number.isSafeInteger(fiscalCentavos)||fiscalCentavos<=0||!negotiatedLines?.length)return null;
+ let combinadoCentavos=0;
+ for(const {qtd,custoUnitario} of negotiatedLines){
+  const quantity=Number(qtd),price=Number(custoUnitario);
+  const total=Math.round(quantity*price*100);
+  if(!Number.isSafeInteger(quantity)||quantity<=0||price<=0||!Number.isSafeInteger(total))return null;
+  combinadoCentavos+=total;
+ }
+ if(!Number.isSafeInteger(combinadoCentavos)||combinadoCentavos===fiscalCentavos)return null;
+ return {combinadoCentavos,fiscalCentavos,diferencaCentavos:fiscalCentavos-combinadoCentavos};
+}
+
+export function supplierInvoiceValueWarning(difference){
+ if(!difference)return '';
+ const brl=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+ const {combinadoCentavos,fiscalCentavos,diferencaCentavos}=difference;
+ return 'Valor da NF-e diferente do combinado. Combinado: '+brl.format(combinadoCentavos/100)+
+  '. NF-e: '+brl.format(fiscalCentavos/100)+'. Diferença: '+brl.format(Math.abs(diferencaCentavos)/100)+
+  (diferencaCentavos>0?' a mais.':' a menos.');
+}
+
 export function supplierInvoiceReferences(number){
  const original=String(number??'').trim();
  if(!/^[A-Za-z0-9][A-Za-z0-9 .\/-]{1,39}$/.test(original)||/^SO\d+$/i.test(original))throw Error('Informe o número do pedido do fornecedor. Na CIPLAN, use a Ordem SAP.');

@@ -6,8 +6,8 @@ import {lookupCustomerDirectory} from './customer-directory.mjs';
 import {freightReceipt} from './freight-receipts.mjs';
 import {findFreightRate,resolveFreightRate} from './freight-rates.mjs';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
-import { applyWorkflow, matchingSupplierInvoices, matchingPalletInvoices, supplierProducts } from './domain.mjs';
-import {previewSupplierInvoice,loadSupplierInvoiceSources} from '../gmail-central/supplier-invoice-preview.mjs';
+import { applyWorkflow, matchingSupplierInvoices, matchingPalletInvoices, supplierCost, supplierProducts } from './domain.mjs';
+import {previewSupplierInvoice,loadSupplierInvoiceSources,supplierInvoiceValueDifference,supplierInvoiceValueWarning} from '../gmail-central/supplier-invoice-preview.mjs';
 import { palletReleaseNeeded,mayReadDriverPayment } from './complements.mjs';
 import {paymentInputs} from './payment-conference.mjs';
 import {readPaymentDocuments} from './payment-reading.ts';
@@ -351,8 +351,22 @@ Deno.serve(async(req)=>{
     throw Error('A confirmação da Ciplan perdeu a validação. Confira o retorno original no Gmail.');
   }
   const out=applyWorkflow(row.estado,b,p,{id:crypto.randomUUID(),at:new Date().toISOString()});
-  if(!out.replayed&&b.action==='SUPPLIER_CREATE'&&(b.intakeId||b.ciplanPortalNumber)){
-   await attachReservedFiscalDocuments(stateClient,p.empresa_id,row.estado,out.state,b,out.result.cargaId);
+  if(!out.replayed&&['SUPPLIER_CREATE','SUPPLIER_EDIT'].includes(b.action)){
+   const reservedTotal=b.action==='SUPPLIER_CREATE'&&(b.intakeId||b.ciplanPortalNumber)?
+    await attachReservedFiscalDocuments(stateClient,p.empresa_id,row.estado,out.state,b,out.result.cargaId):undefined;
+   const fiscalTotal=reservedTotal??b.internalSupplierInvoice?.totalFiscalCentavos;
+   if(fiscalTotal!=null){
+    const order=(out.state.comprasFornecedor||[]).find((item:any)=>item.id===out.result.id);
+    const load=(out.state.cargas||[]).find((item:any)=>item.id===out.result.cargaId);
+    const negotiated=order?.itens.map((item:any)=>({qtd:item.qtd,custoUnitario:supplierCost(row.estado,order.fornecedorId,
+     item.produtoId,order.modalidadeCompra,order.origem,order.unidadeId)}));
+    const difference=supplierInvoiceValueDifference(fiscalTotal,negotiated);
+    if(difference){
+     order.divergenciaValorNFe=difference;
+     if(load)load.divergenciaValorNFe=difference;
+     out.result.warning='OS '+out.result.numero+' gravada. '+supplierInvoiceValueWarning(difference);
+    }
+   }
   }
   if(!out.replayed){const {data:saved,error}=await stateClient.rpc('fc_gravar_workflow',{p_empresa:p.empresa_id,p_actor:user.id,p_versao:row.versao,p_estado:out.state});if(error||saved!==row.versao+1){if(!error||error.code==='40001')return Response.json({error:'Outra pessoa atualizou os dados. Atualize e tente novamente.'},{status:409,headers:cors});throw new Error(error.message);}}
   let warning=out.result.warning;

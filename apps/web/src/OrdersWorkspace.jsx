@@ -6,6 +6,7 @@ import {searchCentralCustomers} from './CentralCustomers.jsx';
 import {centralCustomerDraft,customerDocumentDigits} from './central-customer.js';
 import {customerAddressError} from './customer-address.js';
 import {ciplanPortalBuyer,ciplanPortalFreight,ciplanPortalItems,ciplanPortalPayment} from '../../../supabase/functions/gmail-central/ciplan-portal.mjs';
+import {supplierInvoiceValueDifference,supplierInvoiceValueWarning} from '../../../supabase/functions/gmail-central/supplier-invoice-preview.mjs';
 import {officialNumberConflict} from '../../../supabase/functions/orders-workflow/official-number.mjs';
 import {GESTAO_NAME} from './gestao-brand.js';
 import {ordersForUnit} from './orders-unit-scope.mjs';
@@ -954,7 +955,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   if(!buyer){setError('Confira o cadastro da filial de Caldas Novas.');return;}
   const expeditions=supplierExpeditions(data,registered.id);
   const origin=expeditions.length===1?expeditions[0].nome:'';
-  const fiscal=confirmation.fiscalGmail||initialIntakeFiscal;
+  const fiscal=confirmation.fiscalGmail||(initialSupplierIntakeId==='ciplan:'+confirmation.numero?initialIntakeFiscal:null);
   const next={...blank(),...intakeDriverFields(fiscal),numero:confirmation.os,fornecedorId:registered.id,unidadeId:buyer.id,origem:origin,ciplanPortalNumber:confirmation.numero,
    numeroPedidoFornecedor:confirmation.numero,origemPreenchimento:'PORTAL CIPLAN — Gmail fiscal',
    destinoTipo:'A DEFINIR',modalidadeFrete:ciplanPortalFreight,pagamento:fiscal?.payment?.term||ciplanPortalPayment,
@@ -974,7 +975,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const baseline=editorBaseline.current;
   if(tab==='fornecedor'&&baseline?.tab==='fornecedor'&&baseline.value!==JSON.stringify(supplier)&&
      !confirm('Abrir outro pedido e sair da edição atual?'))return;
-  const fiscal=row.fiscalGmail||initialIntakeFiscal;
+  const fiscal=row.fiscalGmail||(initialSupplierIntakeId===row.id?initialIntakeFiscal:null);
   const buyerCnpj=fiscal?.buyerCnpj||row.cnpjComprador;
   const buyers=(data.unidades||[]).filter(u=>u.ativo!==false&&buyerCnpj&&String(u.cnpj||'').replace(/\D/g,'')===buyerCnpj);
   const origins=supplierExpeditions(data,row.fornecedorId);
@@ -1237,6 +1238,18 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    {intake.channel==='Gmail'&&/^[a-f0-9]+$/i.test(intake.messageId)&&<a href={'https://mail.google.com/mail/u/?authuser='+encodeURIComponent(intake.mailbox==='fiscalvotorantim@gmail.com'?intake.mailbox:'fiscalforteatacarejo@gmail.com')+'#all/'+intake.messageId} target="_blank" rel="noreferrer">Abrir e-mail original</a>}
    {intake.motoristaRecebidoId&&!supplier.motoristaId&&<p>Motorista identificado pela placa. Confira a situação do cadastro antes de habilitar a ordem de carregamento.</p>}
   </aside>;
+ })()}
+ {(()=>{
+  const reservationId=supplier.ciplanPortalNumber?'ciplan:'+supplier.ciplanPortalNumber:supplier.intakeId;
+  const fiscal=activeCiplan?.fiscalGmail||(data.supplierIntake||[]).find(row=>row.id===supplier.intakeId)?.fiscalGmail||
+   (reservationId&&reservationId===initialSupplierIntakeId?initialIntakeFiscal:null);
+  const buyer=(data.unidades||[]).find(unit=>unit.id===supplier.unidadeId);
+  const reservationTotal=buyer&&(!fiscal?.buyerCnpj||String(buyer.cnpj||'').replace(/\D/g,'')===fiscal.buyerCnpj)?fiscal?.totalFiscalCentavos:null;
+  const total=reservationTotal??(invoiceMatches?invoicePreview.totalFiscalCentavos:null);
+  const negotiated=supplier.itens.map(item=>({qtd:item.qtd,custoUnitario:supplierCost(data,supplier.fornecedorId,
+   item.produtoId,supplier.modalidadeCompra,supplier.origem,supplier.unidadeId)}));
+  const warning=supplierInvoiceValueWarning(supplierInvoiceValueDifference(total,negotiated));
+  return warning&&<p role="alert" className="ow-blocking-note">{warning} Confira os valores antes de gravar.</p>;
  })()}
  {initialIntakeFiscal?.driver?.requiresReview&&<p role="status" className="ow-hint">
   Motorista previsto na OS: {initialIntakeFiscal.driver.name} · {initialIntakeFiscal.driver.plate}. Cadastro a regularizar.
