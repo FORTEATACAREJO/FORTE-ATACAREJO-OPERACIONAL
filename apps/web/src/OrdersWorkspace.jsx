@@ -938,6 +938,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   </>;
  }
  function intakeDriverFields(){
+  if(!initialIntakeDriver?.id)return {};
   const driver=(data.motoristas||[]).find(row=>row.id===initialIntakeDriver?.id);
   return driver&&isDriverDraftSelectable(driver)?{motoristaId:driver.id,veiculoId:initialIntakeDriver.vehicleId,placaVeiculo:initialIntakeDriver.plate}:{};
  }
@@ -1233,6 +1234,9 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    {intake.motoristaRecebidoId&&!supplier.motoristaId&&<p>Motorista identificado pela placa. Confira a situação do cadastro antes de habilitar a ordem de carregamento.</p>}
   </aside>;
  })()}
+ {initialIntakeDriver?.requiresReview&&<p role="status" className="ow-hint">
+  Motorista identificado pela NF-e: {initialIntakeDriver.name} · {initialIntakeDriver.plate}. Regularize o cadastro para selecioná-lo.
+ </p>}
  {activeCiplan?<aside className="ow-preview">
   <h4>Confirmação do portal CIPLAN · {activeCiplan.numero}</h4>
   <p>{activeCiplan.itens.map(item=>item.codigo+' · '+item.produto+' × '+item.qtd).join(' • ')}</p>

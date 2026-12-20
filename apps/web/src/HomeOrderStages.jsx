@@ -304,6 +304,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
        <strong>{entry.os||entry.fornecedor}</strong> {entry.os&&entry.fornecedor+' · '}Pedido {entry.numero}
        <small>{entry.channel||'Retorno'}{numbers.length>0&&' · NF-e '+numbers.join(' / ')}</small>
        {(driver||plate)&&<small>{[driver,plate].filter(Boolean).join(' · ')}</small>}
+       {fiscal?.driver?.requiresReview&&<small>Cadastro do motorista a regularizar</small>}
       </button>
       {documents.map(doc=><button key={doc.id} type="button" className="secondary" onClick={()=>openFiscalDocument(doc.id)}>Abrir {doc.kind} · NF-e {doc.number}</button>)}
      </li>;

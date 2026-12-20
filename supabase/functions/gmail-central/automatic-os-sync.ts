@@ -1,6 +1,6 @@
 import {getDocumentProxy,extractText} from 'npm:unpdf@1.8.1';
 import {decodeBytes,partsOf} from './domain.mjs';
-import {attachFiscalTransport,customerSales,matchCustomerAttachment,openOS,supplierDocumentPlan} from './automatic-os-documents.mjs';
+import {attachFiscalTransport,customerSales,matchCustomerAttachment,openOS,reservationFiscalDriver,supplierDocumentPlan} from './automatic-os-documents.mjs';
 
 import {ciplanPortalBuyer} from './ciplan-portal.mjs';
 import {loadSupplierInvoiceSources} from './supplier-invoice-preview.mjs';
@@ -199,12 +199,10 @@ export async function implantationFiscalCards(db:any,empresa:string){
  }
  const byReservation=new Map(details.map(detail=>[detail.entry.id,detail]));
  const summaries=Object.fromEntries(details.map(({entry,fiscalDocuments,plate})=>{
-  const draft:any={numeroOS:entry.os};
-  if(!entry.motoristaRecebidoId&&(!entry.placa||intakePlate(entry.placa)===plate)&&plate)
-   attachFiscalTransport(state,draft,{placa:plate,sourceId:fiscalDocuments[0].invoice.id},fleet,new Date().toISOString());
+  const driver=reservationFiscalDriver(state,entry,plate,fleet);
   return [entry.id,{numbers:fiscalDocuments.map(({invoice}:any)=>invoice.metadata.number),
    documents:fiscalDocuments.map(({invoice,danfe}:any)=>({number:invoice.metadata.number,id:danfe?.id||invoice.id,kind:danfe?'DANFE':'XML'})),plate,
-   ...(draft.motoristaId?{driver:{id:draft.motoristaId,name:draft.motorista,vehicleId:draft.veiculoId,plate:draft.placa}}:{})}];
+   ...(driver?{driver}:{})}];
  }));
  await updateOS(db,empresa,current=>{
   let linked=0;

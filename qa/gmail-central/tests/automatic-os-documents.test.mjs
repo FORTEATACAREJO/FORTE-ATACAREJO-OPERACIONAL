@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {supplierDocumentPlan,attachFiscalTransport,matchCustomerAttachment} from '../../../supabase/functions/gmail-central/automatic-os-documents.mjs';
+import {supplierDocumentPlan,attachFiscalTransport,matchCustomerAttachment,reservationFiscalDriver} from '../../../supabase/functions/gmail-central/automatic-os-documents.mjs';
 
 test('NF e boleto entram na OS aberta e a placa vincula somente o motorista inequívoco',()=>{
  const load={id:'c',fornecedorId:'f',unidadeId:'u',numeroOS:'OS-000014'};
@@ -19,6 +19,23 @@ test('NF e boleto entram na OS aberta e a placa vincula somente o motorista ineq
  assert.equal(load.ordemRevisadaEm,undefined);
  assert.equal(attachFiscalTransport(state,load,plan.transport,[vehicle],'2026-12-18'),false);
  assert.deepEqual(supplierDocumentPlan(state,{...load,etapasConcluidas:{conferencia:{}}},[xml],[xml,boleto]).documents,[]);
+});
+
+test('NF-e identifica motorista com documentação pendente sem habilitar o vínculo na OS',()=>{
+ const driver={id:'m',nome:'Motorista Teste',ativo:false,statusCadastro:'PENDENTE_DOCUMENTOS'};
+ const state={motoristas:[driver]};
+ const fleet=[{placa:'ABC1D23',motoristaId:'m',id:'v'}];
+ const load={numeroOS:'OS-000009'};
+ const transport={placa:'ABC1D23',sourceId:'nf'};
+ assert.deepEqual(reservationFiscalDriver(state,load,transport.placa,fleet),
+  {name:'Motorista Teste',plate:'ABC1D23',requiresReview:true});
+ assert.equal(attachFiscalTransport(state,load,transport,fleet,'2026-12-20'),false);
+ assert.equal(load.motoristaId,undefined);
+ assert.equal(reservationFiscalDriver(state,load,transport.placa,[...fleet,...fleet]),undefined);
+ assert.equal(reservationFiscalDriver(state,{...load,placa:'ABC1D24'},transport.placa,fleet),undefined);
+ Object.assign(driver,{ativo:true,statusCadastro:'APROVADO'});
+ assert.deepEqual(reservationFiscalDriver(state,load,transport.placa,fleet),
+  {id:'m',name:'Motorista Teste',vehicleId:'v',plate:'ABC1D23'});
 });
 
 test('boleto de cliente só é incorporado com venda inequívoca e identificação do cliente e da unidade',()=>{
