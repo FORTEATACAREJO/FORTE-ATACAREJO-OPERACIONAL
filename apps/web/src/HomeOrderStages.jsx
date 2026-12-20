@@ -8,6 +8,7 @@ import {implantationIntake} from './implantation-intake.mjs';
 import {supabase} from './supabase';
 import {operationRows} from './operation-sheet-model.mjs';
 import {protocolLoadDate,protocolPDF} from './os-protocol-pdf.mjs';
+import {supplierInvoiceValueWarning} from '../../../supabase/functions/gmail-central/supplier-invoice-preview.mjs';
 
 const moeda=centavos=>centavos==null?'A conferir':(centavos/100).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
 
@@ -270,6 +271,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      </>}
    </>:selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
+    {selected.divergenciaValorNFe&&<p role="alert">{supplierInvoiceValueWarning(selected.divergenciaValorNFe)}</p>}
     {!selected.motoristaId&&!selected.motorista&&selected.motoristaPrevisto&&<p role="status">
      Motorista previsto · {selected.motoristaPrevisto.nome} · {selected.motoristaPrevisto.placa}. Cadastro a regularizar.
     </p>}

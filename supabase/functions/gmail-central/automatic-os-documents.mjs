@@ -26,7 +26,10 @@ export function reservationInvoiceFields(invoices){
    vencimentosPagamento:distinct.map(dias=>({dias,vencimento:new Date(Date.parse(issued)+dias*86400000).toISOString().slice(0,10)}))};
  });
  const payment=schedules[0]&&schedules.every(item=>JSON.stringify(item)===JSON.stringify(schedules[0]))?schedules[0]:null;
- return {...(buyerCnpj?{buyerCnpj}:{}),...(payment?{payment}:{})};
+ const totals=invoices.map(({metadata})=>metadata.total_cents);
+ const totalFiscalCentavos=totals.every(total=>Number.isSafeInteger(total)&&total>0)?totals.reduce((sum,total)=>sum+total,0):null;
+ return {...(buyerCnpj?{buyerCnpj}:{}),...(payment?{payment}:{}),
+  ...(Number.isSafeInteger(totalFiscalCentavos)?{totalFiscalCentavos}:{})};
 }
 
 export function supplierDocumentPlan(state,load,xml,attachments){

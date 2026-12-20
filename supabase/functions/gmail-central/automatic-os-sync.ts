@@ -161,7 +161,7 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
   if(!docs.some((doc:any)=>doc.cargaId===load.id&&doc.categoria==='XML NF'&&doc.gmailSourceId===invoice.id))
    throw Error('O XML da NF-e '+invoice.metadata.number+' ainda não pode ser anexado a esta OS. Confira o documento.');
  }
- const {payment}=reservationInvoiceFields(scoped);
+ const {payment,totalFiscalCentavos}=reservationInvoiceFields(scoped);
  if(order&&payment&&JSON.stringify(paymentDays(order.pagamento))===JSON.stringify(paymentDays(payment.term))){
   const {dataBasePagamento,vencimentosPagamento}=payment;
   Object.assign(order,{dataBasePagamento,vencimentosPagamento});
@@ -176,6 +176,7 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
    load.motoristaPrevisto={motoristaId:driver.plannedId,nome:driver.name,placa:driver.plate};
   }
  }
+ return totalFiscalCentavos;
 }
 
 export async function implantationFiscalCards(db:any,empresa:string){
