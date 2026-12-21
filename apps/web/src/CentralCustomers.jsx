@@ -1,23 +1,37 @@
 import {useEffect, useState} from 'react';
+import {customerMatchPriority} from './customer-search.mjs';
 import './central-customers.css';
 
 const pageSize = 15;
 const columns = 'id,documento,razao_social,nome_fantasia,apelido,telefone,whatsapp,email,cep,logradouro,numero,complemento,bairro,cidade,uf,site,inscricao_estadual,situacao_cadastral,regime_tributario';
 
-export async function searchCentralCustomers(client, empresaId, term, page, signal, uf = '') {
+export async function searchCentralCustomers(client, empresaId, term, page, signal, uf = '', prioritizeFantasy = false) {
   const search = term.trim();
   const number = search.replace(/[.\s/-]/g, '');
   const start = page * pageSize;
-  let query = client.from('fc_clientes').select(columns)
-    .eq('empresa_id', empresaId)
-    .eq('ativo', true);
-  if (/^[A-Z]{2}$/.test(uf)) query = query.eq('uf', uf);
+  function baseQuery(){
+    const query=client.from('fc_clientes').select(columns).eq('empresa_id', empresaId).eq('ativo', true);
+    return /^[A-Z]{2}$/.test(uf)?query.eq('uf',uf):query;
+  }
+  let query=baseQuery();
   if (/^(?:\d{11}|\d{14})$/.test(number)) {
     query = query.eq('documento', number);
   } else if (search) {
     const name = search.replace(/[^\p{L}\p{N} '’-]/gu, ' ').trim();
     if (name.length < 3) return {data: [], hasMore: false};
-    query = query.or(`razao_social.ilike.%${name}%,nome_fantasia.ilike.%${name}%,apelido.ilike.%${name}%,cidade.ilike.%${name}%`);
+    const fields=`razao_social.ilike.%${name}%,nome_fantasia.ilike.%${name}%,apelido.ilike.%${name}%`;
+    if(prioritizeFantasy&&page===0){
+      const [fantasy,all]=await Promise.all([
+        baseQuery().ilike('nome_fantasia',name+'%').order('nome_fantasia').order('documento').range(0,pageSize).abortSignal(signal),
+        query.or(fields).order('documento').range(0,pageSize).abortSignal(signal),
+      ]);
+      if(fantasy.error||all.error)return fantasy.error?fantasy:all;
+      const combined=[...(fantasy.data||[]),...(all.data||[])];
+      const ranked=[...new Map(combined.map(row=>[row.id,row])).values()]
+        .sort((a,b)=>customerMatchPriority(a,name)-customerMatchPriority(b,name));
+      return {...all,data:ranked.slice(0,pageSize),hasMore:ranked.length>pageSize};
+    }
+    query = query.or(prioritizeFantasy?fields:fields+`,cidade.ilike.%${name}%`);
   }
   const response = await query.order('documento').range(start, start + pageSize).abortSignal(signal);
   if (response.error) return response;
