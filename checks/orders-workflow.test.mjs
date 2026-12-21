@@ -587,3 +587,19 @@ test('venda na Implantação vincula somente a OS aberta e cliente é opcional p
  assert.equal(pendingOSStage(implanted.cargas[1]),'carregamento');
  assert.throws(()=>execute(implanted,action),/etapa de Implantação/);
 });
+
+test('cliente escolhido acompanha a OS sem criar uma venda ou trocar vendedor',()=>{
+ const initial=base();
+ const customer={...initial.clientes[0],vendedorResponsavelId:'vendedor-original'};
+ initial.clientes=[customer];
+ const pedido={...supplier,destinacaoExclusiva:true,destinoTipo:'VENDA DIRETA',destino:'Rua do cliente',clienteDestinoId:customer.id};
+ const {state,result}=execute(initial,pedido);
+ assert.equal(state.cargas[0].clienteDestinoId,customer.id);
+ assert.equal(state.comprasFornecedor[0].clienteDestinoId,customer.id);
+ assert.equal(result.clienteDestinoId,customer.id);
+ assert.equal((state.vendas||[]).length,0);
+ assert.equal(state.clientes[0].vendedorResponsavelId,'vendedor-original');
+ const edited=execute(state,{...pedido,action:'SUPPLIER_EDIT',id:result.id,clienteDestinoId:''});
+ assert.equal(edited.state.cargas[0].clienteDestinoId,'');
+ assert.throws(()=>execute(initial,{...pedido,clienteDestinoId:'inexistente'}),/Cliente do pedido não localizado/);
+});
