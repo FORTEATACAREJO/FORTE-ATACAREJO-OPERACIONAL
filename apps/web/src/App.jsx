@@ -1099,6 +1099,12 @@ export default function App() {
   const canSearchSales = canAccessTab("clientes");
   const canSearchCounter = canAccessTab("balcao");
   const canSearchLoads = canAccessTab("todasCargas");
+  function openLoadDetails(loadId) {
+    if (!canSearchLoads) return;
+    setActiveLoadId(loadId);
+    setTab("todasCargas");
+    setModal({ type: "load", loadId });
+  }
   const globalResults = useMemo(() => {
     const q = norm(searchTerm);
     if (!q) return [];
@@ -1167,11 +1173,7 @@ export default function App() {
           "CARGA",
           x.codigo,
           `${x.marca || ""} • ${x.motorista || ""} • ${x.fase || ""}`,
-          () => {
-            setActiveLoadId(x.id);
-            setTab("todasCargas");
-            setModal({ type: "load", loadId: x.id });
-          },
+          () => openLoadDetails(x.id),
         );
     });
     if (canOpenRegistry) (data.produtos || []).forEach((x) => {
@@ -2400,6 +2402,9 @@ export default function App() {
         {tab === "prospeccao" && isAdmin && <CommercialCapture client={supabase} empresaId={centralEmpresaId}/>}
         {tab === "home" && (
           <HomeCompactV47
+            loads={canSearchLoads?data.cargas:undefined}
+            onOpenLoad={canSearchLoads?openLoadDetails:undefined}
+            onOpenLoads={canAccessTab("painelCargas")?()=>setTab("painelCargas"):undefined}
             orderStages={canAccessTab("painelUnicoVendas")&&<HomeOrderStages data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas","editar")} onCommit={commitPurchaseWorkflow} onRefresh={refreshPurchases}/>}
             onNewOrder={canAccessTab("comprasFornecedor","editar")?()=>{
               setPurchaseLoadId("");
