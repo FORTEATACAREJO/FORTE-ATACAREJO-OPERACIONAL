@@ -128,13 +128,36 @@ function reservationRecords(state:any){
  ];
 }
 
+async function attachReservedFreightReceipt(db:any,empresa:string,state:any,load:any,receipt:any){
+ if(!receipt?.sourceId||!receipt.motoristaId)return;
+ const docs=state.documentos??=[];
+ if(docs.some((doc:any)=>doc.gmailSourceId===receipt.sourceId))return;
+ const source=checked(await db.from('gmail_hub_sources').select('id,file_id,filename,gmail_date')
+  .eq('empresa_id',empresa).eq('id',receipt.sourceId).single());
+ const file=checked(await db.from('gmail_hub_files').select('hash,storage_path')
+  .eq('empresa_id',empresa).eq('id',source.file_id).single());
+ if(!/^[0-9a-f]{64}$/i.test(file?.hash||'')||!file?.storage_path)throw Error('Comprovante de frete reservado indisponível.');
+ if(docs.some((doc:any)=>doc.hash===file.hash))return;
+ const bytes=checked(await db.storage.from('forte-gmail-central').download(file.storage_path));
+ const path=empresa+'/freight-receipts/'+file.hash+'.pdf';
+ checked(await db.storage.from('forte-vendas-dossies').upload(path,bytes,{contentType:'application/pdf',upsert:true}));
+ docs.push(documentRow(load,'COMPROVANTE FRETE',{filename:source.filename,hash:file.hash,
+  storageBucket:'forte-vendas-dossies',storagePath:path,gmailSourceId:source.id,motoristaId:receipt.motoristaId,
+  valorCentavos:receipt.valorCentavos,recebedorInformado:receipt.recebedor,receivedAt:source.gmail_date,
+  origem:'GMAIL — COMPROVANTE CONFIRMADO NA IMPLANTAÇÃO'}));
+}
+
 export async function attachReservedFiscalDocuments(db:any,empresa:string,before:any,after:any,request:any,loadId:string){
  const match=reservationRecords(before).find(({entry})=>
   request.ciplanPortalNumber?entry.portal&&entry.numero===request.ciplanPortalNumber:
    !entry.portal&&entry.id===request.intakeId);
  const load=(after.cargas||[]).find((row:any)=>row.id===loadId);
- if(!match?.entry.fiscalGmail?.numbers?.length||!load||!openOS(load))return;
+ if(!match||!load||!openOS(load))return;
  const {entry}=match;
+ if(!entry.fiscalGmail?.numbers?.length){
+  await attachReservedFreightReceipt(db,empresa,after,load,entry.freightReceiptGmail);
+  return;
+ }
  const invoices=await reservationInvoiceSources(db,empresa,before,entry);
  const order=(after.comprasFornecedor||[]).find((row:any)=>row.id===load.compraFornecedorId);
  const buyer=digits(order?.cnpjComprador||load.cnpjComprador);
@@ -176,6 +199,7 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
    load.motoristaPrevisto={motoristaId:driver.plannedId,nome:driver.name,placa:driver.plate};
   }
  }
+ await attachReservedFreightReceipt(db,empresa,after,load,entry.freightReceiptGmail);
  return totalFiscalCentavos;
 }
 
