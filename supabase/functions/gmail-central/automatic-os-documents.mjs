@@ -104,7 +104,11 @@ export function customerSales(state){
    try{
     const scope=customerDocumentScope(state,load.id,vendaId);
     const total=rows.reduce((sum,row)=>sum+Math.round(Number(row.totalGeral??row.totalVenda)*100),0);
-    sales.push({cargaId:load.id,vendaId,clienteId:rows[0].clienteId,numero:rows[0].numeroVenda,total,scope});
+    const saleIds=new Set([vendaId,...rows.map(row=>row.id)]);
+    const bills=list(state,'boletosClientes').filter(bill=>bill.clienteId===rows[0].clienteId&&
+     !/CANCELAD|BAIXAD|ESTORNAD|RECUSAD/i.test(bill.status||'')&&
+     [bill.vendaId,...(bill.vendaIds||[])].some(id=>saleIds.has(id)));
+    sales.push({cargaId:load.id,vendaId,clienteId:rows[0].clienteId,numero:rows[0].numeroVenda,total,scope,bills});
    }catch{}
   }
  }
@@ -118,11 +122,13 @@ export function matchCustomerAttachment(sales,raw,message,at){
   if(at<sale.scope.created||refs.size&&!refs.has(String(sale.numero||'').toUpperCase()))return [];
   const doc=classifyCustomerPdf(raw,sale.scope);
   if(!doc)return [];
+  if(doc.referenciaOS&&doc.valorCentavos!==sale.total&&!(sale.bills||[]).some(bill=>
+   Math.round(Number(bill.valor)*100)===doc.valorCentavos&&bill.vencimento===doc.vencimento))return [];
   return [{sale,doc}];
  });
  if(refs.size)return matches.length===1?matches[0]:null;
  if(matches.length!==1)return null;
  const {sale,doc}=matches[0];
- if(doc.categoria==='BOLETO CLIENTE'&&doc.valorCentavos!==sale.total)return null;
+ if(doc.categoria==='BOLETO CLIENTE'&&!doc.referenciaOS&&doc.valorCentavos!==sale.total)return null;
  return matches[0];
 }

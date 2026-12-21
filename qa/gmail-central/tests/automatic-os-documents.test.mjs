@@ -82,6 +82,26 @@ test('boleto de cliente só é incorporado com venda inequívoca e identificaç�
  assert.equal(matchCustomerAttachment([sale],pdf,'Boleto de cliente',99),null);
 });
 
+test('OS nas instruções do boleto identifica a venda correta, inclusive com duas vias e zeros à esquerda',()=>{
+ const line='00190.00009 01234.567897 23456.789173 6 37370000000100';
+ const copy='RECIBO DO PAGADOR\nBeneficiário FORTE 11.222.333/0001-81\n'+
+  'INSTRUÇÕES DE RESPONSABILIDADE DO BENEFICIÁRIO\nOS 000015\n'+
+  'Pagador: Cliente 123.456.789-09\nAutenticação\n'+line;
+ const pdf=copy+'\n'+copy.replace('OS 000015','OS-15');
+ const sale={numero:'VEN-2026-000009',total:100,
+  scope:{os:'15',issuer:'11222333000181',payer:'12345678909',boleto:true,created:100}};
+ const another={...sale,numero:'VEN-2026-000010',scope:{...sale.scope,os:'16'}};
+ assert.equal(matchCustomerAttachment([sale,another],pdf,'Boleto',101).sale,sale);
+ assert.equal(matchCustomerAttachment([sale],pdf,'Boleto',101).doc.referenciaOS,'15');
+ assert.equal(matchCustomerAttachment([another],pdf,'Boleto',101),null);
+ assert.equal(matchCustomerAttachment([sale,another],pdf+'\nOS 16','Boleto',101),null);
+ assert.equal(matchCustomerAttachment([sale,another],pdf,'Boleto VEN-2026-000010',101),null);
+ assert.equal(matchCustomerAttachment([sale,{...sale,numero:'VEN-2026-000011'}],pdf,'Boleto',101),null);
+ assert.equal(matchCustomerAttachment([{...sale,total:200}],pdf,'Boleto',101),null);
+ const installment={...sale,total:200,bills:[{valor:1,vencimento:'2026-12-28'}]};
+ assert.equal(matchCustomerAttachment([installment],pdf+'\nVencimento 28/12/2026','Boleto',101).sale,installment);
+});
+
 test('retorno Votorantim extrai produto, quantidade SAP e prazo sem converter 800 sacos em 800 mil',async()=>{
  const {votorantimPurchaseDetails}=await import('../../../supabase/functions/gmail-central/supplier-intake.mjs');
  const result=votorantimPurchaseDetails('Seu pedido foi gerado em 18.12.2026. Item 000001 Quantidade: 800,000 S50. Descrição do Produto: CIMENTO TODAS AS OBRAS TOCANTINS 50 KG. Condição de Pagamento: 10 DDL. Entrega por: VCB - FABRICA SOBRADINHO. Incoterms: FOB');
