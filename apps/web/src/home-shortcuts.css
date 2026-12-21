@@ -9,37 +9,43 @@
 .forte-home .home-gmail-search{min-height:44px;padding:6px 9px;border:1px solid #9ab2cc;border-radius:12px;background:#e4eef9;color:#163454;text-transform:none;font-size:14px;line-height:1.15}
 .forte-home .home-gmail-search:focus-visible{outline:3px solid #397ffd;outline-offset:3px}
 .forte-home .home-intake-notice{margin:0 0 8px;font-size:13px}
-.forte-home .home-desktop-loads{display:none}
-@media(min-width:900px){
- .forte-home .home-desktop-loads{
-  display:block;
-  margin:0 0 16px;
-  padding:16px 20px;
-  border:1px solid #d9e4f1;
-  border-radius:12px;
-  background:#fff;
- }
- .home-desktop-loads h3{margin:0 0 10px;color:#092a53}
- .home-desktop-load-actions{display:flex;align-items:end;gap:12px}
- .home-desktop-load-actions form{display:grid;gap:4px;flex:1}
- .home-desktop-load-actions input{width:100%;min-height:44px}
- .home-desktop-load-results{list-style:none;margin:10px 0 0;padding:0}
- .home-desktop-load-results button{
-  display:flex;
-  flex-wrap:wrap;
-  gap:4px 12px;
-  width:100%;
-  min-height:44px;
-  padding:8px 10px;
-  border:0;
-  border-radius:6px;
-  background:#edf4fb;
-  color:#092a53;
-  text-align:left;
-  text-transform:none;
- }
- .home-desktop-load-results li+li{margin-top:4px}
- .home-desktop-load-results button:hover{background:#dceaf9}
+.forte-home .home-desktop-loads{
+ margin:0 0 16px;
+ padding:16px 20px;
+ border:1px solid #d9e4f1;
+ border-radius:12px;
+ background:#fff;
+}
+.home-desktop-loads h3{margin:0 0 10px;color:#092a53}
+.home-desktop-load-actions{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+.home-desktop-load-actions form{display:grid;gap:4px;flex:1 1 220px;min-width:0}
+.home-desktop-load-actions input{width:100%;min-height:44px}
+.home-desktop-load-results{list-style:none;margin:10px 0 0;padding:0}
+.home-desktop-load-results button{
+ display:flex;
+ flex-wrap:wrap;
+ gap:4px 12px;
+ width:100%;
+ min-height:44px;
+ padding:8px 10px;
+ border:0;
+ border-radius:6px;
+ background:#edf4fb;
+ color:#092a53;
+ text-align:left;
+ text-transform:none;
+}
+.home-desktop-load-results li+li{margin-top:4px}
+.home-desktop-load-results button:hover{background:#dceaf9}
+@media(max-width:640px){
+ .forte-home .home-desktop-loads{margin-bottom:12px;padding:10px 12px}
+ .home-desktop-load-actions{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+ .home-desktop-load-actions .home-open-loads{width:100%}
+ .home-desktop-load-results span{overflow-wrap:anywhere}
+ .forte-home .ow-destination>.secondary{display:block;width:100%;margin:6px 0;white-space:normal}
+ .forte-home .ow-destination>.ow-quick-tools{justify-content:space-between;align-items:center}
+ .forte-home .ow-destination>.ow-quick-tools span{flex:1 1 130px;min-width:0;overflow-wrap:anywhere}
+ .forte-home .ow-destination>.ow-quick-tools button{min-height:44px!important}
 }
 @media(max-width:480px){
  .forte-home .home-heading{gap:6px}
