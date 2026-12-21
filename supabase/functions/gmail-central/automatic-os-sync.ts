@@ -285,7 +285,8 @@ export async function autoCustomerDocuments(db:any,empresa:string,mailbox:string
    docs.push(documentRow(load,match.doc.categoria,{vendaId:match.sale.vendaId,clienteId:match.sale.clienteId,filename:candidate.filename,
     storageBucket:'forte-vendas-dossies',storagePath:candidate.path,hash:candidate.hash,gmailMailbox:mailbox,gmailMessageId:candidate.messageId,
     gmailPartId:candidate.partId,identidadeGmail:match.doc.identity,receivedAt:new Date(candidate.received).toISOString(),
-    valorCentavos:match.doc.valorCentavos,vencimento:match.doc.vencimento}));
+    valorCentavos:match.doc.valorCentavos,vencimento:match.doc.vencimento,
+    ...(match.doc.referenciaOS?{referenciaOSBoleto:match.doc.referenciaOS}:{})}));
    count++;
   }
   return count;

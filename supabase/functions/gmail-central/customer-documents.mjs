@@ -3,6 +3,11 @@ import {terminalSale} from '../orders-workflow/operation-sheet.mjs';
 
 const normal=v=>String(v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
 const taxId=v=>[11,14].includes(digits(v).length)?digits(v):'';
+const osKey=value=>String(value||'').replace(/^0+(?=\d)/,'');
+
+function documentOSReferences(text){
+ return [...new Set([...text.matchAll(/\bOS\s*(?:[-–—:]\s*)?(\d{1,12})\b/g)].map(match=>osKey(match[1])))];
+}
 
 export function customerDocumentScope(state,cargaId,vendaId){
  const load=(state.cargas||[]).find(c=>c.id===cargaId&&!c.finalizadaEm&&c.status!=='CANCELADA');
@@ -16,7 +21,8 @@ export function customerDocumentScope(state,cargaId,vendaId){
  const issuer=taxId(unit?.cnpj);
  const created=Date.parse(sale.criadoEm||sale.dataOperacao||load.criadaEm);
  if(!payer||issuer?.length!==14||!Number.isFinite(created))throw Error('Confira o CPF/CNPJ do cliente, o CNPJ da unidade e a data da venda.');
- return {payer,issuer,created,names:[customer?.razaoSocial,customer?.nome,customer?.nomeFantasia,customer?.fantasia,sale.cliente],
+ const numeroOS=load.numeroOS||load.codigo;
+ return {payer,issuer,created,os:documentOSReferences(normal(numeroOS))[0],names:[customer?.razaoSocial,customer?.nome,customer?.nomeFantasia,customer?.fantasia,sale.cliente],
   boleto:rows.every(v=>/^BOLETO(?: BANCARIO)?$/.test(normal(v.formaPagamento).trim()))};
 }
 export function customerDocumentQueries(scope){
@@ -42,12 +48,15 @@ export function classifyCustomerPdf(raw,scope){
   if(taxIds(recipient).has(scope.payer))return {categoria:'NF VENDA PDF',numero:doc.key.slice(25,34).replace(/^0+(?=\d)/,''),identity:doc.key};
  }
  if(doc.kind!=='BOLETO'||!doc.valid||!scope.boleto)return null;
- const payers=[...text.matchAll(/\b(?:(?:NOME DO )?PAGADOR(?:\s*\/\s*SACADO)?|SACADO)\s*[:\-]?([\s\S]{0,500})/g)]
+ const references=documentOSReferences(text);
+ if(references.length&&(references.length!==1||references[0]!==scope.os))return null;
+ const payers=[...text.matchAll(/\b(?:(?:NOME DO )?PAGADOR(?:\s*\/\s*SACADO)?|SACADO)\s*[:\-]?(?=([\s\S]{0,500}))/g)]
   .map(m=>m[1].split(/SACADOR|BENEFICIARIO|AUTENTICACAO|FICHA DE COMPENSACAO/)[0]);
- const beneficiaries=[...text.matchAll(/\bBENEFICIARIO\s*[:\-]?([\s\S]{0,350})/g)]
+ const beneficiaries=[...text.matchAll(/\bBENEFICIARIO\s*[:\-]?(?=([\s\S]{0,350}))/g)]
   .map(m=>m[1].split(/PAGADOR|SACADOR|AUTENTICACAO/)[0]);
  if(payers.some(s=>taxIds(s).has(scope.payer))&&beneficiaries.some(s=>taxIds(s).has(scope.issuer))){
-  return {categoria:'BOLETO CLIENTE',numero:doc.invoice_number,valorCentavos:doc.amount_cents,vencimento:doc.due,identity:doc.line};
+  return {categoria:'BOLETO CLIENTE',numero:doc.invoice_number,valorCentavos:doc.amount_cents,vencimento:doc.due,identity:doc.line,
+   ...(references.length?{referenciaOS:references[0]}:{})};
  }
  return null;
 }
