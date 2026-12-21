@@ -45,6 +45,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const [picked,setPicked]=useState([]),[note,setNote]=useState('');
  const [handoff,setHandoff]=useState(null);
+ const [implantationSale,setImplantationSale]=useState(null);
  const lock=useRef(false),pendingRequest=useRef(null);
  const intakeLock=useRef(false),refreshIntake=useRef(null),intakeManual=useRef(false);
  const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState('');
@@ -61,6 +62,11 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  }
  const rows=stage?queues[stage.id]:[];
  const selected=rows.find(load=>load.id===loadId);
+ const editingImplantationSale=stage?.id==='implantacao'&&selected&&implantationSale?.cargaId===selected.id;
+ function purchaseSavedForImplantation(cargaId,clienteId){
+  setLoadId(cargaId);
+  setImplantationSale(clienteId?{cargaId,clienteId}:null);
+ }
  const reservations=implantationIntake(data);
  const draft=stage?.id==='implantacao'?reservations.find(row=>row.id===loadId):null;
  const payment=selected&&stage.id==='conferencia'?paymentInputs(data,selected):null;
@@ -137,6 +143,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   setError('');
   setMessage('');
   setHandoff(null);
+  setImplantationSale(null);
  }
 
  async function save(body,onSaved){
@@ -264,15 +271,18 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      disabled={!order.cargaId||!rows.some(load=>load.id===order.cargaId)} onClick={()=>setLoadId(order.cargaId)}>{order.numero}</button>)}</p>:
      canEdit&&<>
       <OrdersWorkspace key={draft.id} standalone data={data} currentUser={currentUser}
-       initialTab="fornecedor" initialSupplierIntakeId={draft.id} initialIntakeFiscal={draft.fiscalGmail||fiscalCards[draft.id]} onCommit={async body=>{
-        const result=await onCommit(body);
-        if(body.action==='SUPPLIER_CREATE'&&result.cargaId)setLoadId(result.cargaId);
-        return result;
-       }} onRefresh={onRefresh}/>
+       initialTab="fornecedor" initialSupplierIntakeId={draft.id} initialIntakeFiscal={draft.fiscalGmail||fiscalCards[draft.id]}
+       onCommit={onCommit} onImplantationPurchaseSaved={purchaseSavedForImplantation} onRefresh={onRefresh}/>
       <button type="button" className="home-stage-complete" data-stage-action="blocked" disabled>Implantado</button>
      </>}
-   </>:selected?<>
+   </>:canEdit&&editingImplantationSale?<OrdersWorkspace key={'implantacao-venda-'+selected.id} embedded
+    data={data} currentUser={currentUser} focusCargaId={selected.id} operationStage="implantacao" initialTab="venda"
+    initialSaleCustomerId={implantationSale.clienteId} onCommit={onCommit} onRefresh={onRefresh}
+    onCloseImplantationSale={notice=>{setImplantationSale(null);if(notice)setMessage(notice);}}/>
+   :selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
+    {canEdit&&stage.id==='implantacao'&&selected.destinoTipo!=='GALPÃO'&&
+     <button type="button" onClick={()=>setImplantationSale({cargaId:selected.id,clienteId:''})}>Lançar venda</button>}
     {selected.divergenciaValorNFe&&<p role="alert">{supplierInvoiceValueWarning(selected.divergenciaValorNFe)}</p>}
     {!selected.motoristaId&&!selected.motorista&&selected.motoristaPrevisto&&<p role="status">
      Motorista previsto · {selected.motoristaPrevisto.nome} · {selected.motoristaPrevisto.placa}. Cadastro a regularizar.
@@ -281,7 +291,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      <PrintOSDocuments key={selected.id} data={data} load={selected}/>}
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
      focusCargaId={selected.id} operationStage={stage.id}
-     initialTab={stage.id==='carregamento'?'ordem':'cargas'} onCommit={onCommit} onRefresh={onRefresh}/>}
+     initialTab={stage.id==='carregamento'?'ordem':'cargas'} onCommit={onCommit} onRefresh={onRefresh}
+     onImplantationPurchaseSaved={stage.id==='implantacao'?purchaseSavedForImplantation:undefined}/>}
     {canEdit&&paymentRequired&&canSync&&<section className={!paymentCurrent?'ow-blocking-section':undefined} aria-label="Conferência dos pagamentos">
      <button type="button" disabled={busy} onClick={()=>save({action:'PAYMENT_CONFERENCE_ANALYZE',cargaId:selected.id},
       ()=>setMessage('Leitura concluída. Confira os valores e os números dos documentos.'))}>
