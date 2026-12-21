@@ -1,7 +1,7 @@
 import {capacityCheck,supplierDispatchCapacity} from '../supabase/functions/orders-workflow/capacity.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyWorkflow,validDriver,matchingSupplierInvoices,matchingPalletInvoices,supplierProducts,documentStatus,isResaleProduct,supplierCost,supplierExpeditions} from '../supabase/functions/orders-workflow/domain.mjs';
+import {applyWorkflow,validDriver,matchingSupplierInvoices,matchingPalletInvoices,salePrice,supplierProducts,documentStatus,isResaleProduct,supplierCost,supplierExpeditions} from '../supabase/functions/orders-workflow/domain.mjs';
 import {MAX_PROTOCOL_LOADS,pendingOSStage} from '../supabase/functions/orders-workflow/os-stages.mjs';
 import {protocolPDF} from '../apps/web/src/os-protocol-pdf.mjs';
 const p={user_id:'actor',empresa_id:'e',nome:'Admin',perfil:'MASTER',ativo:true,status_aprovacao:'APROVADO'};
@@ -619,4 +619,21 @@ test('quatro clientes ficam na mesma OS, sem duplicidade ou criação de venda',
  assert.deepEqual(edited.state.cargas[0].clientesDestinoIds,ids.slice(1));
  assert.equal(edited.state.cargas[0].clienteDestinoId,ids[1]);
  assert.throws(()=>execute(initial,{...pedido,clientesDestinoIds:[ids[0],'outro']}),/Cliente do pedido não localizado/);
+});
+
+test('só o MASTER ajusta o preço de tabela da OS e o custo permanece no cálculo da compra',()=>{
+ const initial=base(),admin={...p,perfil:'ADMINISTRADOR'};
+ const command={...supplier,itens:[{...supplier.itens[0],precoTabelaOS:'32.50'}]};
+ assert.throws(()=>execute(initial,command,admin),/Somente o MASTER/);
+ const {state,result}=execute(initial,command);
+ const item=state.comprasFornecedor[0].itens[0];
+ assert.equal(item.precoTabelaOS,32.5);
+ assert.equal(item.custoUnitario,22);
+ assert.equal(salePrice(state,'cliente-sem-preco',item.produtoId,result.cargaId),32.5);
+ assert.equal(salePrice(state,'cliente-sem-preco',item.produtoId),initial.produtos[0].precoTabela);
+ state.precosClientes=[{clienteId:'cliente-com-preco',produtoId:item.produtoId,precoFinal:31}];
+ assert.equal(salePrice(state,'cliente-com-preco',item.produtoId,result.cargaId),31);
+ const edit={...command,action:'SUPPLIER_EDIT',id:result.id};
+ assert.equal(execute(state,edit,admin).state.comprasFornecedor[0].itens[0].precoTabelaOS,32.5);
+ assert.throws(()=>execute(state,{...edit,itens:[{...item,precoTabelaOS:''}]},admin),/Somente o MASTER/);
 });
