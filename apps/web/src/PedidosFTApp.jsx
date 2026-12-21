@@ -6,47 +6,52 @@ import {validSupplierCatalog} from '../../../supabase/functions/orders-workflow/
 import {loadCloudState,saveCloudState,supabase} from './supabase.js';
 import './pedidos-ft-standalone.css';
 
+export async function savePedidosFTRegistry(kind,item,original,prices=[]){
+ if(!['produtos','fornecedores','clientes'].includes(kind))throw Error('Cadastro não permitido neste atalho.');
+ const latest=await loadCloudState();
+ if(!latest)throw Error('Base indisponível. Nenhum cadastro foi modificado.');
+ const records=latest[kind]||[];
+ if(original){
+  const current=records.find(r=>r.id===original.id);
+  if(!current)throw Error('Cadastro foi removido por outro usuário. Atualize e confira.');
+  if(JSON.stringify(current)!==JSON.stringify(original))throw Error('Outro usuário alterou este cadastro. Reabra a edição para não sobrescrever alterações.');
+ }else if(records.some(r=>r.id===item.id))throw Error('Identificação de cadastro em uso. Tente novamente.');
+ if(kind==='fornecedores'&&!validSupplierCatalog(item.produtosNegociados||[],latest,item.id))throw Error('Produto não vinculado ao catálogo deste fornecedor ou custo inválido. Atualize o cadastro.');
+ if(kind==='produtos'){
+  const norm=v=>String(v||'').trim().toLocaleLowerCase('pt-BR');
+  if(!norm(item.nome)||!norm(item.marca)||!Number.isFinite(Number(item.pesoKg))||Number(item.pesoKg)<=0)throw Error('Confira nome, marca e peso do produto.');
+  if(records.some(p=>p.id!==item.id&&(norm(p.nome)===norm(item.nome)&&norm(p.marca)===norm(item.marca)||norm(item.codigoInterno)&&norm(p.codigoInterno)===norm(item.codigoInterno))))throw Error('Produto ou código interno já cadastrado.');
+ }else{
+  const digits=v=>String(v||'').replace(/\D/g,'');const doc=digits(kind==='clientes'?item.documento:item.cnpj);
+  if(doc&&records.some(p=>p.id!==item.id&&digits(kind==='clientes'?p.documento:p.cnpj)===doc))throw Error('CPF/CNPJ já cadastrado.');
+ }
+ const terms=kind==='fornecedores'?supplierRegisteredTerms(item):kind==='clientes'?customerRegisteredTerms(item):[];
+ const next={...latest,pagamentos:registerSharedTerms(latest.pagamentos||[],terms),[kind]:original?records.map(r=>r.id===item.id?item:r):[...records,item]};
+ if(kind==='clientes'&&prices.length){
+  if(prices.some(p=>!(latest.produtos||[]).some(x=>x.id===p.produtoId&&x.ativo!==false)||!Number.isFinite(p.precoFinal)||p.precoFinal<=0))throw Error('Confira produtos e preços na base atual.');
+  next.precosClientes=[...(latest.precosClientes||[]).filter(p=>p.clienteId!==item.id||!prices.some(x=>x.produtoId===p.produtoId)),...prices.map(p=>({...p,id:'pc-'+crypto.randomUUID(),clienteId:item.id,ativo:true}))];
+ }
+ const saved=await saveCloudState(next);
+ if(!saved)throw Error('Servidor não confirmou o cadastro.');
+ const confirmedRecord=saved[kind]?.find(row=>row.id===item.id);
+ if(!confirmedRecord)throw Error('Cadastro não localizado na releitura.');
+ if(kind==='clientes'&&item.website!==undefined&&String(confirmedRecord.website||'')!==String(item.website||''))throw Error('Site da empresa não confirmado na releitura do cadastro.');
+ if(kind==='fornecedores'){
+  const confirmed=saved.fornecedores?.find(f=>f.id===item.id);
+  if(!supplierTermsConfirmed(item,confirmed))throw Error('Condições de pagamento não confirmadas na releitura do cadastro.');
+  if(Array.isArray(item.expedicoes)&&(!Array.isArray(confirmed.expedicoes)||JSON.stringify([...confirmed.expedicoes].sort())!==JSON.stringify([...item.expedicoes].sort())||String(confirmed.localCarregamentoPadrao||'')!==String(item.localCarregamentoPadrao||'')))throw Error('Expedições não confirmadas na releitura do cadastro.');
+ }
+ return saved;
+}
+
 export default function PedidosFTApp({profile,data,initialTab,onRefresh,onCommit,onNavigate,onBilling,onStateChange,dossierNavigation,focusCargaId,onOpenImplantation}){
  const [registryCleanup,setRegistryCleanup]=useState(false);
  const [channels,setChannels]=useState(null);
  const [checkingChannels,setCheckingChannels]=useState(false);
 
- const saveRegistry=useCallback(async(kind,item,original,prices=[])=>{
-  if(!['produtos','fornecedores','clientes'].includes(kind))throw Error('Cadastro não permitido neste atalho.');
-  const latest=await loadCloudState();
-  if(!latest)throw Error('Base indisponível. Nenhum cadastro foi modificado.');
-  const records=latest[kind]||[];
-  if(original){
-   const current=records.find(r=>r.id===original.id);
-   if(!current)throw Error('Cadastro foi removido por outro usuário. Atualize e confira.');
-   if(JSON.stringify(current)!==JSON.stringify(original))throw Error('Outro usuário alterou este cadastro. Reabra a edição para não sobrescrever alterações.');
-  }else if(records.some(r=>r.id===item.id))throw Error('Identificação de cadastro em uso. Tente novamente.');
-  if(kind==='fornecedores'&&!validSupplierCatalog(item.produtosNegociados||[],latest,item.id))throw Error('Produto não vinculado ao catálogo deste fornecedor ou custo inválido. Atualize o cadastro.');
-  if(kind==='produtos'){
-   const norm=v=>String(v||'').trim().toLocaleLowerCase('pt-BR');
-   if(!norm(item.nome)||!norm(item.marca)||!Number.isFinite(Number(item.pesoKg))||Number(item.pesoKg)<=0)throw Error('Confira nome, marca e peso do produto.');
-   if(records.some(p=>p.id!==item.id&&(norm(p.nome)===norm(item.nome)&&norm(p.marca)===norm(item.marca)||norm(item.codigoInterno)&&norm(p.codigoInterno)===norm(item.codigoInterno))))throw Error('Produto ou código interno já cadastrado.');
-  }else{
-   const digits=v=>String(v||'').replace(/\D/g,'');const doc=digits(kind==='clientes'?item.documento:item.cnpj);
-   if(doc&&records.some(p=>p.id!==item.id&&digits(kind==='clientes'?p.documento:p.cnpj)===doc))throw Error('CPF/CNPJ já cadastrado.');
-  }
-  const terms=kind==='fornecedores'?supplierRegisteredTerms(item):kind==='clientes'?customerRegisteredTerms(item):[];
-  const next={...latest,pagamentos:registerSharedTerms(latest.pagamentos||[],terms),[kind]:original?records.map(r=>r.id===item.id?item:r):[...records,item]};
-  if(kind==='clientes'&&prices.length){
-   if(prices.some(p=>!(latest.produtos||[]).some(x=>x.id===p.produtoId&&x.ativo!==false)||!Number.isFinite(p.precoFinal)||p.precoFinal<=0))throw Error('Confira produtos e preços na base atual.');
-   next.precosClientes=[...(latest.precosClientes||[]).filter(p=>p.clienteId!==item.id||!prices.some(x=>x.produtoId===p.produtoId)),...prices.map(p=>({...p,id:'pc-'+crypto.randomUUID(),clienteId:item.id,ativo:true}))];
-  }
-  const saved=await saveCloudState(next);
-  if(!saved)throw Error('Servidor não confirmou o cadastro.');
-  const confirmedRecord=saved[kind]?.find(row=>row.id===item.id);
-  if(!confirmedRecord)throw Error('Cadastro não localizado na releitura.');
-  if(kind==='clientes'&&item.website!==undefined&&String(confirmedRecord.website||'')!==String(item.website||''))throw Error('Site da empresa não confirmado na releitura do cadastro.');
+ const saveRegistry=useCallback(async (...args)=>{
+  const saved=await savePedidosFTRegistry(...args);
   onStateChange(saved);
-  if(kind==='fornecedores'){
-   const confirmed=saved.fornecedores?.find(f=>f.id===item.id);
-   if(!supplierTermsConfirmed(item,confirmed))throw Error('Condições de pagamento não confirmadas na releitura do cadastro.');
-   if(Array.isArray(item.expedicoes)&&(!Array.isArray(confirmed.expedicoes)||JSON.stringify([...confirmed.expedicoes].sort())!==JSON.stringify([...item.expedicoes].sort())||String(confirmed.localCarregamentoPadrao||'')!==String(item.localCarregamentoPadrao||'')))throw Error('Expedições não confirmadas na releitura do cadastro.');
-  }
   return saved;
  },[onStateChange]);
  function openUsers(){
