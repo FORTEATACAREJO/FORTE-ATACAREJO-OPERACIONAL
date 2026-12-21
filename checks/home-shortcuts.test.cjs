@@ -36,6 +36,7 @@ const harness=build({
    return {cargaId};
   }
   return <Home orderStages={canView&&<Stages data={data} currentUser={{perfil:'MASTER',nome:'Juliana da Silva Pinto'}} canEdit={canEdit} onCommit={commit}/>}
+   shortcuts={canView?[{id:'clientes',label:'Clientes',open:()=>window.events.push('clientes')}]:[]}
    loads={data.cargas} onOpenLoad={canView?id=>window.events.push(id):undefined}
    onOpenLoads={canView?()=>window.events.push('cargas'):undefined}
    onNewOrder={canEdit?()=>window.events.push('nova-compra'):undefined}/>;
@@ -61,7 +62,7 @@ async function fixture(role){
  return dom;
 }
 
-test('atalhos do desktop localizam a OS e abrem o painel de cargas conforme o acesso',async()=>{
+test('busca abre a OS na etapa atual e preserva os atalhos conforme o acesso',async()=>{
  const dom=await fixture('reader');const w=dom.window,d=w.document;
  try{
   const input=d.querySelector('#home-load-search');
@@ -72,11 +73,15 @@ test('atalhos do desktop localizam a OS e abrem o painel de cargas conforme o ac
   const result=d.querySelector('.home-desktop-load-results button');
   assert.match(result.textContent,/OS-000007/);
   result.click();
+  for(let i=0;i<100&&!d.querySelector('.home-stage-panel h3').textContent.includes('OS-000007');i++)await new Promise(r=>setTimeout(r,5));
+  assert.match(d.querySelector('.home-stage-panel h3').textContent,/Cargas a implantar.*OS-000007/);
+  assert(!d.querySelector('.home-stage-complete'));
   d.querySelector('.home-desktop-load-actions button').click();
-  assert.deepEqual(Array.from(w.events),['c1','cargas']);
+  d.querySelector('.home-work-shortcuts button').click();
+  assert.deepEqual(Array.from(w.events),['cargas','clientes']);
  }finally{dom.window.close();}
  const denied=await fixture('none');
- try{assert.equal(denied.window.document.querySelector('.home-desktop-loads'),null);}
+ try{assert.equal(denied.window.document.querySelector('.home-desktop-loads'),null);assert.equal(denied.window.document.querySelector('.home-work-shortcuts'),null);}
  finally{denied.window.close();}
 });
 
@@ -260,5 +265,20 @@ test('Implantação mantém o vendedor original e permite avançar uma OS com ve
   complete.click();
   for(let i=0;i<100&&!panel.textContent.includes('encaminhada para Carregamento');i++)await new Promise(r=>setTimeout(r,5));
   assert.match(panel.textContent,/OS-000007 encaminhada para Carregamento/);
+ }finally{dom.window.close();}
+});
+
+test('busca leva a OS para Carregamento quando Implantação já foi concluída',async()=>{
+ const dom=await fixture('loading');const w=dom.window,d=w.document;
+ try{
+  const input=d.querySelector('#home-load-search');
+  const valueSetter=Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,'value').set;
+  valueSetter.call(input,'OS 7');
+  input.dispatchEvent(new w.Event('input',{bubbles:true}));
+  for(let i=0;i<100&&!d.querySelector('.home-desktop-load-results button');i++)await new Promise(r=>setTimeout(r,5));
+  d.querySelector('.home-desktop-load-results button').click();
+  for(let i=0;i<100&&!d.querySelector('.home-stage-panel h3').textContent.includes('OS-000007');i++)await new Promise(r=>setTimeout(r,5));
+  assert.match(d.querySelector('.home-stage-panel h3').textContent,/Carregamento.*OS-000007/);
+  assert.deepEqual(Array.from(w.events),[]);
  }finally{dom.window.close();}
 });
