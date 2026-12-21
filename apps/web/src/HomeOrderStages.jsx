@@ -7,6 +7,7 @@ import OrdersWorkspace,{PrintOSDocuments} from './OrdersWorkspace.jsx';
 import {implantationIntake} from './implantation-intake.mjs';
 import {supabase} from './supabase';
 import {operationRows} from './operation-sheet-model.mjs';
+import {buildPedidosFTDossier} from './pedidos-ft-model.mjs';
 import {protocolLoadDate,protocolPDF} from './os-protocol-pdf.mjs';
 import {supplierInvoiceValueWarning} from '../../../supabase/functions/gmail-central/supplier-invoice-preview.mjs';
 
@@ -46,6 +47,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const [picked,setPicked]=useState([]),[note,setNote]=useState('');
  const [handoff,setHandoff]=useState(null);
  const [implantationSale,setImplantationSale]=useState(null);
+ const [implantationCustomer,setImplantationCustomer]=useState(null);
  const lock=useRef(false),pendingRequest=useRef(null);
  const intakeLock=useRef(false),refreshIntake=useRef(null),intakeManual=useRef(false);
  const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState('');
@@ -62,10 +64,13 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  }
  const rows=stage?queues[stage.id]:[];
  const selected=rows.find(load=>load.id===loadId);
+ const linkedSales=selected?buildPedidosFTDossier(data,selected.id)?.sales||[]:[];
+ const saleGroups=[...new Map(linkedSales.map(sale=>[sale.grupoPedidoId||sale.id,sale])).values()];
  const editingImplantationSale=stage?.id==='implantacao'&&selected&&implantationSale?.cargaId===selected.id;
  function purchaseSavedForImplantation(cargaId,clienteId){
   setLoadId(cargaId);
-  setImplantationSale(clienteId?{cargaId,clienteId}:null);
+  setImplantationSale(null);
+  setImplantationCustomer(clienteId?{cargaId,clienteId}:null);
  }
  const reservations=implantationIntake(data);
  const draft=stage?.id==='implantacao'?reservations.find(row=>row.id===loadId):null;
@@ -281,8 +286,20 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     onCloseImplantationSale={notice=>{setImplantationSale(null);if(notice)setMessage(notice);}}/>
    :selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
-    {canEdit&&stage.id==='implantacao'&&selected.destinoTipo!=='GALPÃO'&&
-     <button type="button" onClick={()=>setImplantationSale({cargaId:selected.id,clienteId:''})}>Lançar venda</button>}
+    {saleGroups.length>0&&<section aria-label="Vendas vinculadas à OS" className="ow-record">
+     <h4>Vendas vinculadas</h4>
+     <ul>{saleGroups.map(sale=>{
+      const vendedor=sale.vendedorNome||sale.vendedor||
+       (data.usuarios||[]).find(usuario=>usuario.id===sale.vendedorId)?.nome;
+      return <li key={sale.grupoPedidoId||sale.id}>
+       {[sale.numeroVenda,sale.cliente].filter(Boolean).join(' · ')}
+       {vendedor&&<small>Vendedor: {vendedor}</small>}
+      </li>;
+     })}</ul>
+    </section>}
+    {canEdit&&stage.id==='implantacao'&&selected.destinoTipo!=='GALPÃO'&&saleGroups.length===0&&
+     <button type="button" onClick={()=>setImplantationSale({cargaId:selected.id,
+      clienteId:implantationCustomer?.cargaId===selected.id?implantationCustomer.clienteId:''})}>Lançar venda</button>}
     {selected.divergenciaValorNFe&&<p role="alert">{supplierInvoiceValueWarning(selected.divergenciaValorNFe)}</p>}
     {!selected.motoristaId&&!selected.motorista&&selected.motoristaPrevisto&&<p role="status">
      Motorista previsto · {selected.motoristaPrevisto.nome} · {selected.motoristaPrevisto.placa}. Cadastro a regularizar.
