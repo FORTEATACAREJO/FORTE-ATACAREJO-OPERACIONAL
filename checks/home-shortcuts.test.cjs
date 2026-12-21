@@ -8,14 +8,19 @@ const harness=build({
  import {createRoot} from 'react-dom/client';
  import Home from './apps/web/src/HomeCompactV47.jsx';
  import Stages from './apps/web/src/HomeOrderStages.jsx';
- const canView=window.role!=='none',canEdit=['full','loading','gmail','protocol'].includes(window.role);
+ const canView=window.role!=='none',canEdit=['full','loading','gmail','protocol','sold'].includes(window.role);
  const carga={id:'c1',numeroOS:'OS-000007',fornecedor:'CIPLAN'};
  if(window.role==='loading')Object.assign(carga,{motoristaId:'m1',numeroPedidoFornecedor:'1234',etapasConcluidas:{implantacao:{em:'2026-12-17'}}});
  const completed={implantacao:true,carregamento:true,faturamento:true,conferencia:true};
  const protocolLoads=[carga,{id:'c2',numeroOS:'OS-000008'},{id:'c3',numeroOS:'OS-000009'}]
   .map(load=>({...load,etapasConcluidas:completed}));
  function Fixture(){
-  const [data,setData]=useState({cargas:window.role==='protocol'?protocolLoads:[carga],documentos:[{cargaId:'c1',categoria:'XML NF',validationStatus:'RECEBIDO'}]});
+  const vendas=window.role==='sold'?[
+   {id:'v1',grupoPedidoId:'g1',cargaId:'c1',numeroVenda:'VEN-001',cliente:'Cliente A',vendedorNome:'Vendedor original'},
+   {id:'v2',grupoPedidoId:'g1',cargaId:'c1',numeroVenda:'VEN-001',cliente:'Cliente A',vendedorNome:'Vendedor original'},
+   {id:'v3',cargaId:'outra',numeroVenda:'VEN-002',cliente:'Cliente de outra carga',vendedorNome:'Outro vendedor'}
+  ]:[];
+  const [data,setData]=useState({cargas:window.role==='protocol'?protocolLoads:[carga],vendas,documentos:[{cargaId:'c1',categoria:'XML NF',validationStatus:'RECEBIDO'}]});
   useEffect(()=>{window.confirmOrder=()=>setData({...data,cargas:[{...data.cargas[0],ordemRevisadaEm:'2026-12-18'}]});},[data]);
   async function commit({action,stage,cargaId,cargaIds}){
    if(action==='OS_PROTOCOL_CREATE'){
@@ -30,7 +35,7 @@ const harness=build({
     {...load,etapasConcluidas:{...load.etapasConcluidas,[stage]:{em:'2026-12-18'}}}:load)}));
    return {cargaId};
   }
-  return <Home orderStages={canView&&<Stages data={data} currentUser={{perfil:'MASTER'}} canEdit={canEdit} onCommit={commit}/>}
+  return <Home orderStages={canView&&<Stages data={data} currentUser={{perfil:'MASTER',nome:'Juliana da Silva Pinto'}} canEdit={canEdit} onCommit={commit}/>}
    loads={data.cargas} onOpenLoad={canView?id=>window.events.push(id):undefined}
    onOpenLoads={canView?()=>window.events.push('cargas'):undefined}
    onNewOrder={canEdit?()=>window.events.push('nova-compra'):undefined}/>;
@@ -233,5 +238,27 @@ test('Buscar no Gmail aparece entre Operações e Novo pedido e funciona no Prot
   assert.equal(dom.window.events.length,before+1);
   assert.equal(d.querySelector('.home-stage-panel h3').textContent,'Protocolo');
   assert.equal(d.querySelectorAll('.home-gmail-search').length,1);
+ }finally{dom.window.close();}
+});
+
+test('Implantação mantém o vendedor original e permite avançar uma OS com venda registrada',async()=>{
+ const dom=await fixture('sold');const d=dom.window.document;
+ try{
+  const panel=d.querySelector('.home-stage-panel');
+  const open=[...panel.querySelectorAll('button')].find(button=>button.textContent.includes('OS-000007'));
+  assert(open);
+  open.click();
+  for(let i=0;i<100&&!panel.querySelector('[aria-label="Vendas vinculadas à OS"]');i++)await new Promise(r=>setTimeout(r,5));
+  const vendas=panel.querySelector('[aria-label="Vendas vinculadas à OS"]');
+  assert(vendas);
+  assert.equal(vendas.querySelectorAll('li').length,1);
+  assert.match(vendas.textContent,/VEN-001.*Cliente A.*Vendedor original/);
+  assert.doesNotMatch(vendas.textContent,/Juliana|VEN-002/);
+  assert(![...panel.querySelectorAll('button')].some(button=>button.textContent==='Lançar venda'));
+  const complete=panel.querySelector('.home-stage-complete');
+  assert.equal(complete.disabled,false);
+  complete.click();
+  for(let i=0;i<100&&!panel.textContent.includes('encaminhada para Carregamento');i++)await new Promise(r=>setTimeout(r,5));
+  assert.match(panel.textContent,/OS-000007 encaminhada para Carregamento/);
  }finally{dom.window.close();}
 });
