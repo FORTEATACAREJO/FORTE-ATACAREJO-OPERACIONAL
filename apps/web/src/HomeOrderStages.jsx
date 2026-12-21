@@ -258,6 +258,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     })}</ul>:<p>Nenhuma OS encaminhada para Elaine.</p>}
    </>:draft?<>
     <button type="button" className="secondary" onClick={()=>setLoadId('')}>Voltar às OS</button>
+    {draft.freightReceiptGmail&&<button type="button" className="secondary"
+     onClick={()=>openFiscalDocument(draft.freightReceiptGmail.sourceId)}>Abrir comprovante de frete</button>}
     {draft.existing?.length?<p>Confira o pedido na OS já aberta. {draft.existing.map(order=><button type="button" key={order.id}
      disabled={!order.cargaId||!rows.some(load=>load.id===order.cargaId)} onClick={()=>setLoadId(order.cargaId)}>{order.numero}</button>)}</p>:
      canEdit&&<>
@@ -312,6 +314,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
        {fiscal?.driver?.requiresReview&&<small>Motorista previsto · cadastro a regularizar</small>}
       </button>
       {documents.map(doc=><button key={doc.id} type="button" className="secondary" onClick={()=>openFiscalDocument(doc.id)}>Abrir {doc.kind} · NF-e {doc.number}</button>)}
+      {entry.freightReceiptGmail&&<button type="button" className="secondary"
+       onClick={()=>openFiscalDocument(entry.freightReceiptGmail.sourceId)}>Abrir comprovante de frete</button>}
      </li>;
     })}{rows.map(load=>{
      const notes=stage.id==='implantacao'?[...new Set([load.nfPreenchimento?.numero,
