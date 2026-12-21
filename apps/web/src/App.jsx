@@ -10993,6 +10993,20 @@ function CadModal({
   const [deletingCustomer,setDeletingCustomer]=useState(false);
   useEffect(()=>setLegacyPage(0),[search,type]);
   const [f, setF] = useState({});
+  const usuarios = data.usuarios || [];
+  const vendedoresResponsaveis = type === "clientes"
+    ? usuarios.filter((usuario) =>
+        usuario.ativo !== false &&
+        (["MASTER", "ADMINISTRADOR", "VENDEDOR_INTERNO"].includes(
+          String(usuario.perfil || "").trim().toUpperCase(),
+        ) ||
+          String(usuario.comissionado || "").trim().toUpperCase() === "SIM" ||
+          String(usuario.cargo || "").toUpperCase().includes("VENDEDOR")),
+      ).sort((a, b) => String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR"))
+    : [];
+  const vendedorAtual = f.vendedorResponsavelId
+    ? usuarios.find((usuario) => usuario.id === f.vendedorResponsavelId)
+    : null;
   const [busy, setBusy] = useState(false);
   const [cnpjStatus, setCnpjStatus] = useState('');
   const cnpjRequest = useRef(0);
@@ -11731,18 +11745,16 @@ function CadModal({
                     }
                   >
                     <option value="">SELECIONE O VENDEDOR...</option>
-                    {(data.usuarios || [])
-                      .filter(
-                        (u) =>
-                          u.ativo !== false &&
-                          (u.comissionado === "SIM" ||
-                            String(u.cargo || "").includes("VENDEDOR")),
-                      )
-                      .map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.nome}
-                        </option>
-                      ))}
+                    {f[k] && !vendedoresResponsaveis.some((usuario) => usuario.id === f[k]) && (
+                      <option value={f[k]} disabled>
+                        {vendedorAtual?.nome || "Vendedor anteriormente vinculado"}
+                      </option>
+                    )}
+                    {vendedoresResponsaveis.map((usuario) => (
+                      <option key={usuario.id} value={usuario.id}>
+                        {usuario.nome}
+                      </option>
+                    ))}
                   </select>
                 ) : type === "produtos" && k === "unidadeVenda" ? (
                   <select
