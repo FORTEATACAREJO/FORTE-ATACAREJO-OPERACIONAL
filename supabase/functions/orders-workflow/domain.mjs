@@ -488,6 +488,12 @@ export function applyWorkflow(original,b,p,{id,at}){
  }else if(b.action==='OFFICIAL_CONFIRM'){
   const o=purchase(),n=text(b.numeroPedidoFornecedor,'número oficial'),evidence=text(b.evidencia,'referência do documento ou retorno conferido');const prior=arr(s,'cargas').find(c=>c.id===o.cargaId||c.compraFornecedorId===o.id);if(prior?.finalizadaEm||prior?.status==='CANCELADA')fail('Carga encerrada ou cancelada.');if([o.numeroPedidoFornecedor,prior?.numeroPedidoFornecedor].some(v=>officialNumberKey(v)&&officialNumberKey(v)!==officialNumberKey(n)))fail('Exclua o vínculo anterior antes de alterar o número.');officialUnique(s,o.fornecedorId,n,prior?.id||o.cargaId,o.id);o.numeroPedidoFornecedor=n;o.evidenciaRetorno=evidence;o.confirmadoEm=at;o.confirmadoPor=p.nome;o.status='AGUARDANDO NOTAS FISCAIS';const c=ensureLoad(s,o,id,at);Object.assign(c,{numeroPedidoFornecedor:n,fase:'AGUARDANDO NOTAS FISCAIS',pedidoConfirmadoEm:at,pedidoConfirmadoPor:p.nome});result={id:o.id,cargaId:c.id};
  }else if(b.action==='SALE_CREATE'){
+  if(b.vendaNaImplantacao===true){
+   const carga=arr(s,'cargas').find(c=>c.id===b.osVendaId);
+   if(external||!carga||pendingOSStage(carga)!=='implantacao'||carga.destinoTipo==='GALPÃO'){
+    fail('Abra uma OS para venda na etapa de Implantação.');
+   }
+  }
   if(b.osVendaId&&!external)checkLoadSaleProducts(s,b.osVendaId,b.itens);
   const customer=byId(s,'clientes',b.clienteId,'Cliente'),seller=external?{id:external.vendedorId||'',nome:external.vendedorNome||external.vendedor||'VENDEDOR EXTERNO'}:byId(s,'usuarios',b.vendedorId,'Vendedor');if(!b.itens?.length)fail('Inclua produtos.');if(!['PIX','DINHEIRO','TRANSFERÊNCIA','CARTÃO','BOLETO','A PRAZO'].includes(b.formaPagamento))fail('Selecione o recebimento.');const prazo=text(b.condicaoPagamento,'condição de pagamento'),destino=text(b.destino,'endereço ou obra'),rate=num(b.fretePorTon||0,'frete por tonelada',true);const group=id,number=next(s,'nextVendaSeq',`VEN-${at.slice(0,4)}-`,'vendas','numeroVenda');
   const rows=b.itens.map((i,index)=>{const prod=byId(s,'produtos',i.produtoId,'Produto');if(norm(i.marca)!==norm(prod.marca)||!prod.marca)fail('Selecione a marca antes do produto.');if(!isResaleProduct(prod))fail('Produto não classificado para revenda.');const qtd=integer(i.qtd,'Quantidade'),price=num(i.precoUnitario,'preço unitário'),expected=salePrice(s,customer.id,prod.id);if((expected<=0||cents(price)!==cents(expected))&&!privileged(p)&&p.permissoes?.editarPreco!==true)fail('Preço diferente do cadastro exige autorização.');const pesoKg=qtd*num(prod.pesoKg,'peso cadastrado');return {id:`${id}-${index}`,grupoPedidoId:group,numeroVenda:number,...customerPurchaseOrder(b.ordemCompraCliente,i.itemOrdemCompraCliente),clienteId:customer.id,cliente:customer.nome,clienteEmail:customer.email||'',clienteWhatsapp:customer.whatsapp||customer.telefone||'',vendedorId:seller.id,vendedorNome:seller.nome,produtoId:prod.id,produto:prod.nome,marca:prod.marca,unidadeMedida:prod.unidadeMedida||prod.unidade||'sacos',qtd,pesoKg,precoUnitario:price,totalVenda:cents(qtd*price),fretePorTon:rate,freteValor:cents(pesoKg/1000*rate),freteIncluso:!!b.freteIncluso,totalGeral:cents(qtd*price+(b.freteIncluso?0:pesoKg/1000*rate)),formaPagamento:b.formaPagamento,condicaoPagamento:prazo,destino,status:'APROVADO',origemComercial:'VR',workflowInterno:true,destinoPainel:'AGUARDANDO ROTEAMENTO',criadoEm:at,dataOperacao:at.slice(0,10)};});
@@ -502,7 +508,7 @@ export function applyWorkflow(original,b,p,{id,at}){
    if(creditRequest)Object.assign(creditRequest,{status:'APROVADA',aprovadaEm:at,aprovadaPor:p.user_id,vendaId:group});
   }else if(total>Math.max(0,currentLimit-used)){
    if(b.solicitarCredito!==true||external)fail('Pedido excede o crédito disponível do cliente.');
-   const fields=['clienteId','vendedorId','destino','fretePorTon','freteIncluso','formaPagamento','condicaoPagamento','ordemCompraCliente','osVendaId'];
+   const fields=['clienteId','vendedorId','destino','fretePorTon','freteIncluso','formaPagamento','condicaoPagamento','ordemCompraCliente','osVendaId','vendaNaImplantacao'];
    const venda=Object.fromEntries(fields.filter(field=>b[field]!==undefined).map(field=>[field,b[field]]));
    venda.itens=b.itens.map(({produtoId,marca,qtd,precoUnitario,itemOrdemCompraCliente})=>({produtoId,marca,qtd,precoUnitario,...(itemOrdemCompraCliente===undefined?{}:{itemOrdemCompraCliente})}));
    const existing=arr(s,'solicitacoesCredito').find(r=>r.status==='PENDENTE'&&r.solicitante===p.user_id&&JSON.stringify(r.venda)===JSON.stringify(venda));
@@ -510,7 +516,7 @@ export function applyWorkflow(original,b,p,{id,at}){
    return {state:{...original,solicitacoesCredito:[...arr(original,'solicitacoesCredito'),{id,status:'PENDENTE',cliente:customer.nome,solicitante:p.user_id,at,minimum,venda}]},result:{creditRequested:true,id},replayed:false};
   }
  }
-  if(external){rows.forEach(v=>Object.assign(v,{origemComercial:'VX',vendaExternaId:external.id}));Object.assign(external,{status:'EM ATENDIMENTO',vendaInternaId:group,destinoPainel:'CARGA DIRETA',aprovadaEm:at,aprovadaPor:p.user_id});}s.vendas=[...arr(s,'vendas'),...rows];if(b.osVendaId&&!external){const c=arr(s,'cargas').find(c=>c.id===b.osVendaId);if(c?.destinacaoExclusiva)linkSales(s,c,[group]);}queueCustomer(s,rows,'PEDIDO',id,at);result={id:group,numero:number};
+  if(external){rows.forEach(v=>Object.assign(v,{origemComercial:'VX',vendaExternaId:external.id}));Object.assign(external,{status:'EM ATENDIMENTO',vendaInternaId:group,destinoPainel:'CARGA DIRETA',aprovadaEm:at,aprovadaPor:p.user_id});}s.vendas=[...arr(s,'vendas'),...rows];if(b.osVendaId&&!external){const c=arr(s,'cargas').find(c=>c.id===b.osVendaId);if(c&&(c.destinacaoExclusiva||b.vendaNaImplantacao===true))linkSales(s,c,[group]);}queueCustomer(s,rows,'PEDIDO',id,at);result={id:group,numero:number};
  }else if(b.action==='CIF_DRIVER_UPDATE'){
   const c=load();
   if(c.modalidadeFrete!=='CIF'||c.finalizadaEm||c.fretePublicadaId)fail('Registro disponível para carga CIF em andamento.');

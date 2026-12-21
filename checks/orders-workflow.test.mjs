@@ -573,3 +573,17 @@ test('faturamento confere as duas vendas da OS e ignora a venda de outra carga',
  Object.assign(state.vendas[1],{formaPagamento:'PIX',condicaoPagamento:'Pix'});
  assert.equal(pendingOSStage(execute(state,body).state.cargas[0]),'conferencia');
 });
+
+test('venda na Implantação vincula somente a OS aberta e cliente é opcional para implantar',()=>{
+ const first=execute(base(),{...supplier,destino:'Rua do cliente',destinoTipo:'VENDA DIRETA'}).state;
+ const {state,result:{cargaId}}=execute(first,{...supplier,destino:'Outra rua',destinoTipo:'VENDA DIRETA'});
+ const action={...sale,osVendaId:cargaId,vendaNaImplantacao:true};
+ const sold=execute(state,action).state;
+ assert.deepEqual(sold.cargas[0].vendaIds,[]);
+ assert.equal(sold.vendas[0].cargaId,cargaId);
+ assert.deepEqual(sold.cargas[1].vendaIds,[sold.vendas[0].id]);
+ const implanted=execute(state,{action:'OS_STAGE_COMPLETE',stage:'implantacao',cargaId}).state;
+ assert.deepEqual(implanted.cargas[1].vendaIds,[]);
+ assert.equal(pendingOSStage(implanted.cargas[1]),'carregamento');
+ assert.throws(()=>execute(implanted,action),/etapa de Implantação/);
+});
