@@ -43,7 +43,7 @@ import FinanceiroHub from "./FinanceiroHub.jsx";
 import VendasDiretasPanel from "./VendasDiretasPanel.jsx";
 import { UnifiedSalesPanel, PurchasesDestinationPanel } from "./WorkflowPanels.jsx";
 import OrdersWorkspace from "./OrdersWorkspace.jsx";
-import PedidosFTApp from "./PedidosFTApp.jsx";
+import PedidosFTApp, {savePedidosFTRegistry} from "./PedidosFTApp.jsx";
 import PatioConference from "./PatioConference.jsx";
 import {paymentKey} from "../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs";
 import {palletQuantity, PALLETS, isResaleProduct} from "../../../supabase/functions/orders-workflow/domain.mjs";
@@ -2405,7 +2405,8 @@ export default function App() {
             loads={canSearchLoads?data.cargas:undefined}
             onOpenLoad={canSearchLoads?openLoadDetails:undefined}
             onOpenLoads={canAccessTab("painelCargas")?()=>setTab("painelCargas"):undefined}
-            orderStages={canAccessTab("painelUnicoVendas")&&<HomeOrderStages data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas","editar")} onCommit={commitPurchaseWorkflow} onRefresh={refreshPurchases}/>}
+            orderStages={canAccessTab("painelUnicoVendas")&&<HomeOrderStages data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas","editar")} onCommit={commitPurchaseWorkflow} onRefresh={refreshPurchases}
+              onSaveRegistry={isAdmin?async (...args)=>{const saved=await savePedidosFTRegistry(...args);displayCloudState(saved);return saved;}:undefined}/>}
             onNewOrder={canAccessTab("comprasFornecedor","editar")?()=>{
               setPurchaseLoadId("");
               setWorkflowInitialTab("fornecedor");
