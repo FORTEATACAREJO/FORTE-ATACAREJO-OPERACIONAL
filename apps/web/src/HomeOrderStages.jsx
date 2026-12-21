@@ -50,6 +50,12 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const [implantationSale,setImplantationSale]=useState(null);
  const [implantationCustomer,setImplantationCustomer]=useState(null);
  const lock=useRef(false),pendingRequest=useRef(null);
+ const stageHeading=useRef(null),focusSearchedLoad=useRef(false);
+ useEffect(()=>{
+  if(!focusSearchedLoad.current||!loadId)return;
+  focusSearchedLoad.current=false;
+  stageHeading.current?.focus();
+ },[loadId,stage]);
  const intakeLock=useRef(false),refreshIntake=useRef(null),intakeManual=useRef(false);
  const [intakeBusy,setIntakeBusy]=useState(false),[intakeNotice,setIntakeNotice]=useState('');
  const [customerMailbox,setCustomerMailbox]=useState(null);
@@ -197,6 +203,21 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   else setLoadId(cargaId);
  }
 
+ function openOperationalLoad(cargaId){
+  if(busy)return true;
+  const next=stages.find(item=>queues[item.id].some(load=>load.id===cargaId));
+  if(!next)return false;
+  choose(next);
+  setError('');
+  setMessage('');
+  setHandoff(null);
+  setImplantationSale(null);
+  if(cargaId===loadId&&stage===next)stageHeading.current?.focus();
+  else focusSearchedLoad.current=true;
+  setLoadId(cargaId);
+  return true;
+ }
+
  function generateProtocol(){
   if(!selectedIds.length)return;
   save({action:'OS_PROTOCOL_CREATE',cargaIds:selectedIds,observacao:note.trim()},({protocolo})=>{
@@ -212,7 +233,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   {intakeBusy?'Buscando…':'Buscar no Gmail'}
  </button>;
  return <>
-  {renderHeading?renderHeading(searchButton):searchButton}
+  {renderHeading?renderHeading(searchButton,openOperationalLoad):searchButton}
   {intakeNotice&&(stage.id==='implantacao'||intakeManual.current)&&<p role="status" className="home-intake-notice">{intakeNotice}</p>}
   {canSync&&fiscalUnavailable&&<button type="button" className="secondary"
    onClick={()=>connectMailbox('CONNECT','Gmail Fiscal')}>Autorizar Gmail Fiscal</button>}
@@ -222,7 +243,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    </button>)}
   </nav>
   {stage&&<section className="card home-stage-panel" aria-label={stage.name}>
-   <h3>{stage.id==='implantacao'?'Cargas a implantar':stage.name}{(selected?.numeroOS||draft?.os)&&' · '+(selected?.numeroOS||draft?.os)}</h3>
+   <h3 ref={stageHeading} tabIndex={-1}>{stage.id==='implantacao'?'Cargas a implantar':stage.name}{(selected?.numeroOS||draft?.os)&&' · '+(selected?.numeroOS||draft?.os)}</h3>
    {error&&<p role="alert">{error}</p>}
    {message&&<p role="status">{message}</p>}
    {handoff?<div className="home-stage-actions">
@@ -237,7 +258,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
       <tbody>{protocolRows.map(row=>{
        const checked=selectedIds.includes(row.cargaId);
        const load=canPrint&&rows.find(item=>item.id===row.cargaId);
-       return <tr key={row.cargaId}>
+       return <tr key={row.cargaId} aria-current={row.cargaId===loadId?true:undefined}>
         <td><input type="checkbox" aria-label={'Selecionar '+row.os} checked={checked} disabled={!canEdit||busy||!checked&&selectedIds.length>=MAX_PROTOCOL_LOADS}
          onChange={e=>setPicked(ids=>e.target.checked?[...ids,row.cargaId]:ids.filter(id=>id!==row.cargaId))}/></td>
         <th scope="row">{row.os}</th><td>{row.motorista||'—'}</td><td>{row.clientes.join(' / ')||row.destino||'—'}</td><td>{protocolLoadDate(row)}</td>
@@ -267,7 +288,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    </>:stage===deliveredStage?<>
     {rows.length?<ul>{rows.map(load=>{
      const protocol=protocolsById.get(load.protocoloOSId);
-     return <li key={load.id} className="ow-record">
+     return <li key={load.id} className="ow-record" aria-current={load.id===loadId?true:undefined}>
       <strong>{load.numeroOS}</strong>
       <small>{protocol?.numero||load.etapasConcluidas.protocolo.numero}</small>
       {protocol&&<button type="button" onClick={()=>download(protocol)}>Baixar PDF · {protocol.numero}</button>}
@@ -341,7 +362,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {stage.id==='implantacao'&&canSync&&customerMailbox&&<div>
      {!customerMailbox.authorized&&<button type="button" className="secondary" onClick={()=>connectMailbox('CONNECT_CUSTOMER_MAILBOX','Gmail Entradas Forte Atacarejo')}>Autorizar Gmail Entradas Forte Atacarejo</button>}
     </div>}
-    <ul>{stage.id==='implantacao'&&reservations.map(entry=>{
+    <ul className="home-stage-queue">{stage.id==='implantacao'&&reservations.map(entry=>{
      const fiscal=entry.fiscalGmail||fiscalCards[entry.id];
      const numbers=fiscal?.numbers||(fiscal?.number?[fiscal.number]:[]);
      const documents=fiscal?.documents||(fiscal?.danfeId?[{id:fiscal.danfeId,kind:'DANFE',number:fiscal.number}]:[]);

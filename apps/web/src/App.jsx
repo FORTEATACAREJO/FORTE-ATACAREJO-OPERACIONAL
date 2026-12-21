@@ -2405,6 +2405,12 @@ export default function App() {
             loads={canSearchLoads?data.cargas:undefined}
             onOpenLoad={canSearchLoads?openLoadDetails:undefined}
             onOpenLoads={canAccessTab("painelCargas")?()=>setTab("painelCargas"):undefined}
+            shortcuts={[
+              ...(canAccessTab("comprasFornecedor")?[{id:"pedidos",label:"Pedidos a fornecedores",open:()=>navigateOperation("comprasFornecedor")}]:[]),
+              ...(canAccessTab("painelUnicoVendas")?[{id:"vendas",label:"Vendas",open:()=>navigateOperation("painelUnicoVendas")}]:[]),
+              ...(canOpenRegistry?registryEntries.filter(([id])=>["clientes","fornecedores","produtos","motoristas"].includes(id))
+                .map(([id,label])=>({id,label,open:()=>openRegistry(id)})):[]),
+            ]}
             orderStages={canAccessTab("painelUnicoVendas")&&<HomeOrderStages data={data} currentUser={currentUser} canEdit={canAccessTab("painelUnicoVendas","editar")} onCommit={commitPurchaseWorkflow} onRefresh={refreshPurchases}
               onSaveRegistry={isAdmin?async (...args)=>{const saved=await savePedidosFTRegistry(...args);displayCloudState(saved);return saved;}:undefined}/>}
             onNewOrder={canAccessTab("comprasFornecedor","editar")?()=>{
