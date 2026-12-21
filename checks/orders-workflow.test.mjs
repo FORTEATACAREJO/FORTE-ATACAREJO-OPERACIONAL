@@ -603,3 +603,20 @@ test('cliente escolhido acompanha a OS sem criar uma venda ou trocar vendedor',(
  assert.equal(edited.state.cargas[0].clienteDestinoId,'');
  assert.throws(()=>execute(initial,{...pedido,clienteDestinoId:'inexistente'}),/Cliente do pedido não localizado/);
 });
+
+test('quatro clientes ficam na mesma OS, sem duplicidade ou criação de venda',()=>{
+ const initial=base();
+ initial.clientes=Array.from({length:4},(_,index)=>({...initial.clientes[0],id:'cliente-'+index}));
+ const ids=initial.clientes.map(customer=>customer.id);
+ const pedido={...supplier,destinacaoExclusiva:true,destinoTipo:'VENDA DIRETA',destino:'Rua do primeiro cliente',clientesDestinoIds:[...ids,ids[0]]};
+ const {state,result}=execute(initial,pedido);
+ assert.deepEqual(result.clientesDestinoIds,ids);
+ assert.deepEqual(state.cargas[0].clientesDestinoIds,ids);
+ assert.deepEqual(state.comprasFornecedor[0].clientesDestinoIds,ids);
+ assert.equal(state.cargas[0].clienteDestinoId,ids[0]);
+ assert.equal((state.vendas||[]).length,0);
+ const edited=execute(state,{...pedido,action:'SUPPLIER_EDIT',id:result.id,clientesDestinoIds:ids.slice(1),clienteDestinoId:ids[1]});
+ assert.deepEqual(edited.state.cargas[0].clientesDestinoIds,ids.slice(1));
+ assert.equal(edited.state.cargas[0].clienteDestinoId,ids[1]);
+ assert.throws(()=>execute(initial,{...pedido,clientesDestinoIds:[ids[0],'outro']}),/Cliente do pedido não localizado/);
+});
