@@ -313,7 +313,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
       clienteId:nextCustomer?.id||(implantationCustomer?.cargaId===selected.id&&saleGroups.length===0?implantationCustomer.clienteId:'')})}>
       {saleGroups.length?'Lançar venda para outro cliente':'Lançar venda'}
      </button>}
-    {selected.divergenciaValorNFe&&<p role="alert">{supplierInvoiceValueWarning(selected.divergenciaValorNFe)}</p>}
+    {selected.divergenciaValorNFe&&<p role="alert">{stage.id==='implantacao'?'Valor da NF-e diverge do combinado. Confira os documentos da OS.':supplierInvoiceValueWarning(selected.divergenciaValorNFe)}</p>}
     {!selected.motoristaId&&!selected.motorista&&selected.motoristaPrevisto&&<p role="status">
      Motorista previsto · {selected.motoristaPrevisto.nome} · {selected.motoristaPrevisto.placa}. Cadastro a regularizar.
     </p>}
