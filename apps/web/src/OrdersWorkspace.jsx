@@ -38,7 +38,7 @@ import PedidosFTQuickRegistry from './PedidosFTQuickRegistry.jsx';
 import PedidosFT,{BillingSaleDocuments,LoadAttachment} from './PedidosFT.jsx';
 import {SalePaymentFields} from './SaleEditor.jsx';
 import {OperationIcon,OperationStatusTabs,operationStatus} from './PedidosFTLoadPanel.jsx';
-import {customerDisplayName,customerSearchText} from './customer-search.mjs';
+import {customerDisplayName,customerSearchText,customerMatchPriority} from './customer-search.mjs';
 import {driverOptionsFrom,isDriverSelectable,isDriverDraftSelectable,driverRegistrationWarnings,hasMissingSupplierTransport,supplierTransportDiffers,linkedTransportDiffers} from './pedidos-ft-drivers.mjs';
 import {activeVehicleForDriver,linkedVehicleForRegistration} from './frota-vinculos.mjs';
 import {BusinessDocumentSend,CustomerQuote,ReviewedPDFSend,SupplierSendPicker,OrderMirror,SalesOperations,CommunicationsPanel,LoadReportButton} from './OrderOperations';
@@ -120,16 +120,18 @@ function PurchaseDestination({form,set,units=[],routes=[],customers=[],empresaId
  {choice==='custom'&&<datalist id="ow-purchase-destination">{routes.filter(r=>r.ativo!==false&&(r.destino||r.nome)).map((r,i)=><option key={r.id||i} value={r.destino||r.nome}/>)}</datalist>}
  </div>;
 }
-function SearchSelect({label,value,onChange,options,placeholder='Selecione...',searchable=true,extraMatches=[],searchStatus='',onSearchChange,invalid=false}){
+function SearchSelect({label,value,onChange,options,placeholder='Selecione...',searchable=true,extraMatches=[],searchStatus='',onSearchChange,searchPlaceholder,rank,invalid=false}){
  const [query,setQuery]=useState('');
  const term=searchKey(query);
  const matches=options.filter(option=>searchKey(option.search||option.label).includes(term));
  const results=[...matches,...extraMatches];
- const shown=options.filter(option=>option.value===value||matches.includes(option)).concat(extraMatches);
+ if(rank&&term)results.sort((a,b)=>rank(a,term)-rank(b,term));
+ const selected=options.find(option=>option.value===value&&!results.includes(option));
+ const shown=rank&&term?(selected?[selected,...results]:results):options.filter(option=>option.value===value||matches.includes(option)).concat(extraMatches);
  function updateQuery(next){setQuery(next);onSearchChange?.(next);}
  function select(next){onChange(next);updateQuery('');}
  return <div className="ow-search"><label>{label}{searchable&&<input aria-label={'Pesquisar '+label}
-  placeholder={'Pesquisar '+label.toLowerCase()} value={query} onChange={event=>updateQuery(event.target.value)}/>}
+  placeholder={searchPlaceholder||'Pesquisar '+label.toLowerCase()} value={query} onChange={event=>updateQuery(event.target.value)}/>}
   <select aria-label={label} aria-invalid={invalid||undefined} value={value||''} onChange={event=>select(event.target.value)}><option value="">{placeholder}</option>
    {shown.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}
   </select></label>
@@ -160,7 +162,7 @@ function SaleCustomerSearch({label='Cliente, fantasia ou CPF/CNPJ',customers,exc
   const controller=new AbortController();
   const timer=setTimeout(async()=>{
    try{
-    const response=await searchCentralCustomers(supabase,empresaId,term,0,controller.signal);
+    const response=await searchCentralCustomers(supabase,empresaId,term,0,controller.signal,'',true);
     if(!controller.signal.aborted)setResult({term,rows:response.data||[],error:response.error});
    }catch(error){
     if(!controller.signal.aborted)setResult({term,error});
@@ -169,20 +171,38 @@ function SaleCustomerSearch({label='Cliente, fantasia ou CPF/CNPJ',customers,exc
   return ()=>{clearTimeout(timer);controller.abort();};
  },[canSearch,empresaId,term]);
  const current=result?.term===term?result:null;
- const documents=new Set(customers.map(customer=>customerDocumentDigits(customer.documento||customer.cpf||customer.cnpj)).filter(Boolean));
- const central=(canSearch?current?.rows||[]:[]).filter(row=>value!=='cad-'+row.id&&!documents.has(customerDocumentDigits(row.documento)));
- const extraMatches=central.map(row=>({value:'central:'+row.id,
-  label:[customerDisplayName(centralCustomerDraft(row)),[row.cidade,row.uf].filter(Boolean).join('/')].filter(Boolean).join(' — ')}));
- const options=customers.filter(customer=>customer.ativo!==false&&!excludedIds.includes(customer.id)).map(customer=>({
-  value:customer.id,label:customerDisplayName(customer),search:customerSearchText(customer),
+ const documentFor=customer=>customerDocumentDigits(customer.documento||customer.cpf||customer.cnpj);
+ const operationalDocuments=new Set(customers.map(documentFor).filter(Boolean));
+ const central=canSearch?current?.rows||[]:[];
+ const centralByDocument=new Map(central.map(row=>[documentFor(row),row]).filter(([doc])=>doc));
+ const operational=customers.filter(customer=>customer.ativo!==false&&!excludedIds.includes(customer.id)).map(customer=>{
+  const reference=centralByDocument.get(documentFor(customer));
+  return reference?{...customer,nomeFantasia:customer.nomeFantasia||customer.nome_fantasia||customer.fantasia||reference.nome_fantasia,
+   razaoSocial:customer.razaoSocial||customer.razao_social||reference.razao_social}:customer;
+ });
+ const extraMatches=central.filter(row=>value!=='cad-'+row.id&&!operationalDocuments.has(documentFor(row))&&
+  !excludedIds.includes('cad-'+row.id)).map(row=>({
+   value:'central:'+row.id,customer:row,
+   label:[customerDisplayName(centralCustomerDraft(row)),[row.cidade,row.uf].filter(Boolean).join('/')].filter(Boolean).join(' — '),
  }));
+ const options=operational.map(customer=>{
+  const reference=centralByDocument.get(documentFor(customer));
+  const centralFantasy=reference?.nome_fantasia;
+  const localFantasy=customer.nomeFantasia||customer.nome_fantasia||customer.fantasia;
+  const matchedCentralFantasy=searchKey(term)&&searchKey(centralFantasy).includes(searchKey(term));
+  const display=matchedCentralFantasy&&searchKey(localFantasy)!==searchKey(centralFantasy)?
+   {...customer,nomeFantasia:centralFantasy}:customer;
+  return {value:customer.id,customer:display,label:customerDisplayName(display),
+   search:[customerSearchText(customer),customerSearchText(reference)].join(' ')};
+ });
  return <SearchSelect label={label} value={value} options={options} extraMatches={extraMatches}
+  searchPlaceholder="Nome fantasia, razão social ou CPF/CNPJ" rank={(option,term)=>customerMatchPriority(option.customer,term)}
   searchStatus={canSearch?(current?.error?'Central indisponível. Altere a busca para tentar novamente.':!current?'Buscando na Central de Cadastros…':''):''}
   onSearchChange={next=>{setQuery(next);if(next.trim()!==term)setResult(null);}}
   onChange={id=>{
    const row=central.find(customer=>'central:'+customer.id===id);
    if(row)onSelectCentral(row);
-   else onSelect(customers.find(customer=>customer.id===id));
+   else onSelect(operational.find(customer=>customer.id===id));
   }}/>;
 }
 function Input({label,value,onChange,type='text',...props}){return <label>{label}<input aria-label={label} type={type} value={value??''} onChange={e=>onChange(e.target.value)} {...props}/></label>;}
