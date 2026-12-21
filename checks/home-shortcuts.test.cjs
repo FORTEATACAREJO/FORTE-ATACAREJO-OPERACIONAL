@@ -31,6 +31,8 @@ const harness=build({
    return {cargaId};
   }
   return <Home orderStages={canView&&<Stages data={data} currentUser={{perfil:'MASTER'}} canEdit={canEdit} onCommit={commit}/>}
+   loads={data.cargas} onOpenLoad={canView?id=>window.events.push(id):undefined}
+   onOpenLoads={canView?()=>window.events.push('cargas'):undefined}
    onNewOrder={canEdit?()=>window.events.push('nova-compra'):undefined}/>;
  }
  createRoot(document.getElementById('root')).render(<Fixture/>);`,resolveDir:process.cwd(),loader:'jsx'},
@@ -53,6 +55,25 @@ async function fixture(role){
  assert(dom.window.document.querySelector('.forte-home'));
  return dom;
 }
+
+test('atalhos do desktop localizam a OS e abrem o painel de cargas conforme o acesso',async()=>{
+ const dom=await fixture('reader');const w=dom.window,d=w.document;
+ try{
+  const input=d.querySelector('#home-load-search');
+  const valueSetter=Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,'value').set;
+  valueSetter.call(input,'OS 7');
+  input.dispatchEvent(new w.Event('input',{bubbles:true}));
+  for(let i=0;i<100&&!d.querySelector('.home-desktop-load-results button');i++)await new Promise(r=>setTimeout(r,5));
+  const result=d.querySelector('.home-desktop-load-results button');
+  assert.match(result.textContent,/OS-000007/);
+  result.click();
+  d.querySelector('.home-desktop-load-actions button').click();
+  assert.deepEqual(Array.from(w.events),['c1','cargas']);
+ }finally{dom.window.close();}
+ const denied=await fixture('none');
+ try{assert.equal(denied.window.document.querySelector('.home-desktop-loads'),null);}
+ finally{denied.window.close();}
+});
 
 test('Início abre Implantação com as cargas e um único atalho para Novo pedido',async()=>{
  const dom=await fixture('full');const d=dom.window.document;

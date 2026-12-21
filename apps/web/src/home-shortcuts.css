@@ -1,14 +1,46 @@
 .forte-home{max-width:1100px;margin:0 auto}
 .forte-home .home-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:12px 0}
 .forte-home .home-heading h2{font-size:23px!important;margin:0;color:#092a53}
-.forte-home .home-new-order{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 12px;border:1px solid #153a79;border-radius:12px;background:#153a79;color:#fff;text-transform:none;font-size:16px}
-.forte-home .home-new-order:hover{background:#1d4b93}
-.forte-home .home-new-order:focus-visible{outline:3px solid #397ffd;outline-offset:3px}
-.home-new-order svg{width:22px;height:22px;flex-shrink:0}
+.forte-home :is(.home-new-order,.home-open-loads){display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 12px;border:1px solid #153a79;border-radius:12px;background:#153a79;color:#fff;text-transform:none;font-size:16px}
+.forte-home :is(.home-new-order,.home-open-loads):hover{background:#1d4b93}
+.forte-home :is(.home-new-order,.home-open-loads):focus-visible{outline:3px solid #397ffd;outline-offset:3px}
+:is(.home-new-order,.home-open-loads) svg{width:22px;height:22px;flex-shrink:0}
 .forte-home .home-heading h2{flex:1}
 .forte-home .home-gmail-search{min-height:44px;padding:6px 9px;border:1px solid #9ab2cc;border-radius:12px;background:#e4eef9;color:#163454;text-transform:none;font-size:14px;line-height:1.15}
 .forte-home .home-gmail-search:focus-visible{outline:3px solid #397ffd;outline-offset:3px}
 .forte-home .home-intake-notice{margin:0 0 8px;font-size:13px}
+.forte-home .home-desktop-loads{display:none}
+@media(min-width:900px){
+ .forte-home .home-desktop-loads{
+  display:block;
+  margin:0 0 16px;
+  padding:16px 20px;
+  border:1px solid #d9e4f1;
+  border-radius:12px;
+  background:#fff;
+ }
+ .home-desktop-loads h3{margin:0 0 10px;color:#092a53}
+ .home-desktop-load-actions{display:flex;align-items:end;gap:12px}
+ .home-desktop-load-actions form{display:grid;gap:4px;flex:1}
+ .home-desktop-load-actions input{width:100%;min-height:44px}
+ .home-desktop-load-results{list-style:none;margin:10px 0 0;padding:0}
+ .home-desktop-load-results button{
+  display:flex;
+  flex-wrap:wrap;
+  gap:4px 12px;
+  width:100%;
+  min-height:44px;
+  padding:8px 10px;
+  border:0;
+  border-radius:6px;
+  background:#edf4fb;
+  color:#092a53;
+  text-align:left;
+  text-transform:none;
+ }
+ .home-desktop-load-results li+li{margin-top:4px}
+ .home-desktop-load-results button:hover{background:#dceaf9}
+}
 @media(max-width:480px){
  .forte-home .home-heading{gap:6px}
  .forte-home .home-heading h2{font-size:clamp(16px,4.7vw,21px)!important}
