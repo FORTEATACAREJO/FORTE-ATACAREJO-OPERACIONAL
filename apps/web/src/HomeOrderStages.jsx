@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {
  MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary
 } from '../../../supabase/functions/orders-workflow/os-stages.mjs';
+import {loadSaleProducts} from '../../../supabase/functions/orders-workflow/load-sale-products.mjs';
 import {paymentInputs} from '../../../supabase/functions/orders-workflow/payment-conference.mjs';
 import OrdersWorkspace,{PrintOSDocuments} from './OrdersWorkspace.jsx';
 import {implantationIntake} from './implantation-intake.mjs';
@@ -66,6 +67,10 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const selected=rows.find(load=>load.id===loadId);
  const linkedSales=selected?buildPedidosFTDossier(data,selected.id)?.sales||[]:[];
  const saleGroups=[...new Map(linkedSales.map(sale=>[sale.grupoPedidoId||sale.id,sale])).values()];
+ const plannedIds=selected?.clientesDestinoIds??[selected?.clienteDestinoId].filter(Boolean);
+ const plannedCustomers=plannedIds.map(id=>(data.clientes||[]).find(row=>row.id===id)).filter(Boolean);
+ const nextCustomer=plannedCustomers.find(cliente=>cliente.ativo!==false&&!linkedSales.some(sale=>sale.clienteId===cliente.id));
+ const canAddPlannedSale=stage.id==='implantacao'&&selected?.destinoTipo==='VENDA DIRETA'&&saleGroups.length>0&&nextCustomer&&loadSaleProducts(data,selected.id).length>0;
  const editingImplantationSale=stage?.id==='implantacao'&&selected&&implantationSale?.cargaId===selected.id;
  function purchaseSavedForImplantation(cargaId,clienteId){
   setLoadId(cargaId);
@@ -297,13 +302,17 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
       </li>;
      })}</ul>
     </section>}
-    {canEdit&&stage.id==='implantacao'&&selected.destinoTipo!=='GALPÃO'&&saleGroups.length===0&&
+    {selected.destinoTipo==='VENDA DIRETA'&&plannedCustomers.length>0&&<section aria-label="Clientes do pedido" className="ow-record">
+     <h4>Clientes do pedido</h4>
+     <ul>{plannedCustomers.map(cliente=><li key={cliente.id}>
+      {cliente.nomeFantasia||cliente.nome||cliente.razaoSocial}
+     </li>)}</ul>
+    </section>}
+    {canEdit&&stage.id==='implantacao'&&selected.destinoTipo!=='GALPÃO'&&(saleGroups.length===0||canAddPlannedSale)&&
      <button type="button" onClick={()=>setImplantationSale({cargaId:selected.id,
-      clienteId:selected.clienteDestinoId||(implantationCustomer?.cargaId===selected.id?implantationCustomer.clienteId:'')})}>Lançar venda</button>}
-    {saleGroups.length===0&&selected.destinoTipo==='VENDA DIRETA'&&selected.clienteDestinoId&&(()=>{
-     const cliente=(data.clientes||[]).find(row=>row.id===selected.clienteDestinoId);
-     return cliente&&<p>Cliente do pedido: {cliente.nomeFantasia||cliente.nome||cliente.razaoSocial}</p>;
-    })()}
+      clienteId:nextCustomer?.id||(implantationCustomer?.cargaId===selected.id&&saleGroups.length===0?implantationCustomer.clienteId:'')})}>
+      {saleGroups.length?'Lançar venda para outro cliente':'Lançar venda'}
+     </button>}
     {selected.divergenciaValorNFe&&<p role="alert">{supplierInvoiceValueWarning(selected.divergenciaValorNFe)}</p>}
     {!selected.motoristaId&&!selected.motorista&&selected.motoristaPrevisto&&<p role="status">
      Motorista previsto · {selected.motoristaPrevisto.nome} · {selected.motoristaPrevisto.placa}. Cadastro a regularizar.
