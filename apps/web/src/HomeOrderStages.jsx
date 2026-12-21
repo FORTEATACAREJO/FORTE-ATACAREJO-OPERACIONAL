@@ -41,7 +41,7 @@ const stages=[
  deliveredStage
 ];
 
-export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh,renderHeading}){
+export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh,onSaveRegistry,renderHeading}){
  const [stage,setStage]=useState(stages[0]),[loadId,setLoadId]=useState('');
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const [picked,setPicked]=useState([]),[note,setNote]=useState('');
@@ -277,12 +277,12 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      canEdit&&<>
       <OrdersWorkspace key={draft.id} standalone data={data} currentUser={currentUser}
        initialTab="fornecedor" initialSupplierIntakeId={draft.id} initialIntakeFiscal={draft.fiscalGmail||fiscalCards[draft.id]}
-       onCommit={onCommit} onImplantationPurchaseSaved={purchaseSavedForImplantation} onRefresh={onRefresh}/>
+       onCommit={onCommit} onImplantationPurchaseSaved={purchaseSavedForImplantation} onRefresh={onRefresh} onSaveRegistry={onSaveRegistry}/>
       <button type="button" className="home-stage-complete" data-stage-action="blocked" disabled>Implantado</button>
      </>}
    </>:canEdit&&editingImplantationSale?<OrdersWorkspace key={'implantacao-venda-'+selected.id} embedded
     data={data} currentUser={currentUser} focusCargaId={selected.id} operationStage="implantacao" initialTab="venda"
-    initialSaleCustomerId={implantationSale.clienteId} onCommit={onCommit} onRefresh={onRefresh}
+    initialSaleCustomerId={implantationSale.clienteId} onCommit={onCommit} onRefresh={onRefresh} onSaveRegistry={onSaveRegistry}
     onCloseImplantationSale={notice=>{setImplantationSale(null);if(notice)setMessage(notice);}}/>
    :selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
@@ -299,7 +299,11 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     </section>}
     {canEdit&&stage.id==='implantacao'&&selected.destinoTipo!=='GALPÃO'&&saleGroups.length===0&&
      <button type="button" onClick={()=>setImplantationSale({cargaId:selected.id,
-      clienteId:implantationCustomer?.cargaId===selected.id?implantationCustomer.clienteId:''})}>Lançar venda</button>}
+      clienteId:selected.clienteDestinoId||(implantationCustomer?.cargaId===selected.id?implantationCustomer.clienteId:'')})}>Lançar venda</button>}
+    {saleGroups.length===0&&selected.destinoTipo==='VENDA DIRETA'&&selected.clienteDestinoId&&(()=>{
+     const cliente=(data.clientes||[]).find(row=>row.id===selected.clienteDestinoId);
+     return cliente&&<p>Cliente do pedido: {cliente.nomeFantasia||cliente.nome||cliente.razaoSocial}</p>;
+    })()}
     {selected.divergenciaValorNFe&&<p role="alert">{supplierInvoiceValueWarning(selected.divergenciaValorNFe)}</p>}
     {!selected.motoristaId&&!selected.motorista&&selected.motoristaPrevisto&&<p role="status">
      Motorista previsto · {selected.motoristaPrevisto.nome} · {selected.motoristaPrevisto.placa}. Cadastro a regularizar.
@@ -309,7 +313,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {canEdit&&<OrdersWorkspace key={stage.id+selected.id} embedded data={data} currentUser={currentUser}
      focusCargaId={selected.id} operationStage={stage.id}
      initialTab={stage.id==='carregamento'?'ordem':'cargas'} onCommit={onCommit} onRefresh={onRefresh}
-     onImplantationPurchaseSaved={stage.id==='implantacao'?purchaseSavedForImplantation:undefined}/>}
+     onImplantationPurchaseSaved={stage.id==='implantacao'?purchaseSavedForImplantation:undefined} onSaveRegistry={stage.id==='implantacao'?onSaveRegistry:undefined}/>}
     {canEdit&&paymentRequired&&canSync&&<section className={!paymentCurrent?'ow-blocking-section':undefined} aria-label="Conferência dos pagamentos">
      <button type="button" disabled={busy} onClick={()=>save({action:'PAYMENT_CONFERENCE_ANALYZE',cargaId:selected.id},
       ()=>setMessage('Leitura concluída. Confira os valores e os números dos documentos.'))}>
