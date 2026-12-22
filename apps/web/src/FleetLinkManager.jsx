@@ -191,9 +191,18 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
   <p role="status" aria-live="polite">{message}</p>
   {loading&&<p>Consultando veículos…</p>}
   {!loading&&!loaded&&<button type="button" disabled={busy} onClick={()=>transact(async()=>null)}>Atualizar veículos e vínculos</button>}
-  {initialDriverId&&<p className="ft-fleet-linked">Motorista da carga: <strong>{driverName(allDrivers,initialDriverId)}</strong>. Vincule uma placa existente ou cadastre um veículo abaixo. O vínculo não altera automaticamente uma ordem já gravada; volte à carga para conferir e salvar a ordem.</p>}
-  {linkForm}
-  {compact&&selectedVehicle&&isAdmin&&<button type="button" disabled={busy} onClick={()=>editExisting(selectedVehicle)}>Editar dados do conjunto</button>}
+  {initialDriverId&&!compact&&<p className="ft-fleet-linked">Motorista da carga: <strong>{driverName(allDrivers,initialDriverId)}</strong>. Vincule uma placa existente ou cadastre um veículo abaixo. O vínculo não altera automaticamente uma ordem já gravada; volte à carga para conferir e salvar a ordem.</p>}
+  {!compact?linkForm:!driverLink&&isAdmin&&<form className="ft-fleet-form" onSubmit={linkDriver} aria-label="Usar caminhão já cadastrado">
+   <label>Usar caminhão já cadastrado<select aria-label="Caminhão disponível" value={choice.veiculo_id}
+    disabled={busy||loading} onChange={event=>setChoice(current=>({...current,veiculo_id:event.target.value}))}>
+    <option value="">Selecione a placa</option>
+    {vehicles.filter(vehicle=>!vehicleDriver({links:current,vehicleId:vehicle.id})).map(vehicle=><option key={vehicle.id} value={vehicle.id}>
+     {[vehicle.placa,...(vehicle.placas_carretas||[])].join(' · ')}
+    </option>)}
+   </select></label>
+   <button type="submit" disabled={busy||loading||!loaded||!check.ok}>Salvar caminhão nesta ficha</button>
+  </form>}
+  {compact&&driverLink&&selectedVehicle&&isAdmin&&!editingVehicleId&&<button type="button" disabled={busy} onClick={()=>editExisting(selectedVehicle)}>Editar dados do conjunto</button>}
   <details open={compact&&(!!editingVehicleId||!focused&&!driverLink)?true:undefined}><summary>{focused&&!driverLink?'Cadastrar veículo':compact?'Dados do conjunto veicular':'Cadastro e consulta de veículos'}</summary>
   <h3>Cadastro de veículos</h3>
   {!compact&&<p>Transportadora e proprietário ficam nesta mesma ficha.</p>}
