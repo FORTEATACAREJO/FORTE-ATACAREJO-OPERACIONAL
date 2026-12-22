@@ -17,7 +17,7 @@ import {applyPalletReturn,palletDecision} from '../orders-workflow/pallet-return
 import {orderDocumentQueries,selectSearchMessages} from './order-document-search.mjs';
 import {classifyCustomerPdf,customerDocumentQueries,customerDocumentScope} from './customer-documents.mjs';
 import {intakePlate,matchIntakeDriver,readBuyerTransport,readSupplierIntakeMail,resolveSupplierIntake,supplierContacts,supplierIntakeQueries,supplierRecordedReturns,supplierWhatsappIntake,votorantimIntakeContact} from './supplier-intake.mjs';
-import {autoSupplierDocuments,autoCustomerDocuments,implantationFiscalCards} from './automatic-os-sync.ts';
+import {autoSupplierDocuments,autoCustomerDocuments,implantationFiscalCards,reservationRecords} from './automatic-os-sync.ts';
 import {officialNumberKey,officialNumberConflict} from '../orders-workflow/official-number.mjs';
 const CUSTOMER_MAILBOX='entradasforteatacarejo@gmail.com';
 const VOTORANTIM_SENDER='vc-crc-votorantimcimentos@vcimentos.com';
@@ -271,8 +271,10 @@ Deno.serve(async req=>{
  if(req.method!=='POST')return reply({error:'Método inválido'},405);const body=await req.json();
 
  if(body.action==='TICK'){const s=await secrets();if(!s.worker_token||req.headers.get('x-forte-worker')!==s.worker_token)return reply({error:'Não autorizado'},401);return reply(await worker());}
- if(!source)return reply({error:'Origem não permitida'},403);const auth=req.headers.get('authorization')||'';let actor,empresa,actorProfile;
- if(source.app==='vendas'||source.app==='financeiro'){const client=createClient(url,env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:auth}}});const user=await client.auth.getUser();if(user.error||!user.data.user)return reply({error:'Entre no sistema'},401);const p=ok(await client.from('fc_perfis').select('*').eq('user_id',user.data.user.id).single());if(!p?.ativo||p.trocar_senha||p.status_aprovacao!=='APROVADO'||!(['MASTER','ADMINISTRADOR'].includes(p.perfil)||(source.app==='financeiro'&&(p.permissoes?.financeiro===true||p.permissoes?.FINANCEIRO===true))))return reply({error:'Acesso administrativo necessário'},403);const grant=ok(await db.rpc('access_module_context',{p_user:user.data.user.id,p_app:source.app}));if(!grant.allowed||!grant.isAdmin)return reply({error:'Aprovação administrativa neste módulo é necessária'},403);actor=user.data.user.id;empresa=p.empresa_id;actorProfile={...p,user_id:actor,perfil:grant.role||p.perfil};
+ if(!source)return reply({error:'Origem não permitida'},403);
+ const palletSearch=source.app==='vendas'&&body.action==='SEARCH_PALLET_INVOICE';
+ const auth=req.headers.get('authorization')||'';let actor,empresa,actorProfile;
+ if(source.app==='vendas'||source.app==='financeiro'){const client=createClient(url,env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:auth}}});const user=await client.auth.getUser();if(user.error||!user.data.user)return reply({error:'Entre no sistema'},401);const p=ok(await client.from('fc_perfis').select('*').eq('user_id',user.data.user.id).single());if(!p?.ativo||p.trocar_senha||p.status_aprovacao!=='APROVADO'||!((palletSearch||['MASTER','ADMINISTRADOR'].includes(p.perfil))||(source.app==='financeiro'&&(p.permissoes?.financeiro===true||p.permissoes?.FINANCEIRO===true))))return reply({error:'Acesso administrativo necessário'},403);const grant=ok(await db.rpc('access_module_context',{p_user:user.data.user.id,p_app:source.app}));if(!grant.allowed||(!grant.isAdmin&&!palletSearch))return reply({error:'Aprovação administrativa neste módulo é necessária'},403);if(palletSearch&&!['MASTER','ADMINISTRADOR'].includes(grant.role)&&(!['OPERADOR_GERAL','VENDEDOR_INTERNO'].includes(grant.role)||!(p.permissoes?.vendas===true||p.permissoes?.['carga-direta']===true||p.permissoes?.['VENDAS E COMPRAS']?.editar===true)))return reply({error:'Sem permissão para editar esta OS em Vendas e Compras.'},403);actor=user.data.user.id;empresa=p.empresa_id;actorProfile={...p,user_id:actor,perfil:grant.role||p.perfil};
  }else{const r=await fetch('https://'+source.project+'.supabase.co/functions/v1/access-invites',{method:'POST',headers:{Origin:origin,Authorization:auth,'Content-Type':'application/json'},body:JSON.stringify({app:source.app,action:'AUTHORIZE_CONFIG'}),signal:AbortSignal.timeout(15000)});const a=await r.json();if(!r.ok||!a.authorized)return reply({error:'Acesso master necessário'},403);actor=a.actor;empresa=(await config())?.empresa_id;}
  let c=await config();if(c&&c.empresa_id!==empresa)return reply({error:'Integração de outra empresa'},403);
  if(body.action==='CONFIGURE'){if(source.app!=='vendas')throw Error('Configure a conta central no Vendas.');const clientId=String(body.client_id||'').trim(),topic=String(body.topic||'').trim(),pushEmail=String(body.push_email||'').trim();if(!/^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$/.test(clientId))throw Error('Client ID Google inválido');if(topic&&!/^projects\/[a-z0-9-]+\/topics\/[a-zA-Z0-9_.~-]+$/.test(topic))throw Error('Tópico Pub/Sub inválido');if(Boolean(topic)!==Boolean(pushEmail))throw Error('Informe tópico e conta de serviço juntos.');if(topic&&!topic.endsWith('/topics/forte-gmail-central'))throw Error('Selecione o tópico forte-gmail-central.');if(pushEmail&&!/^[^@]+@[^@]+\.iam\.gserviceaccount\.com$/.test(pushEmail))throw Error('Conta de serviço Pub/Sub inválida');if(c&&c.client_id!==clientId&&c.refresh_secret_id)throw Error('Client ID de uma conexão ativa não pode ser substituído.');ok(await db.from('gmail_hub_config').upsert({id:true,empresa_id:empresa,client_id:clientId,topic:topic||null,push_email:pushEmail||null,...(c?.topic!==topic||c?.push_email!==pushEmail?{watch_expires:null,last_push:null,watch_updated_at:null}:{}),error:null}));if(body.client_secret)ok(await db.rpc('gmail_hub_secret_save',{p_kind:'client',p_value:String(body.client_secret)}));return reply({message:'Configuração salva. Autorize a conta central para continuar.'});}
@@ -541,6 +543,52 @@ Deno.serve(async req=>{
    }
   }
   return reply({matches,incomplete});
+ }
+ if(body.action==='SEARCH_PALLET_INVOICE'){
+  if(!palletSearch||!actorProfile)return reply({error:'Busca disponível no Forte Gestão.'},403);
+  const scoped=createClient(url,env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:auth}}});
+  const permission=await scoped.rpc('fc_operacao_autorizada');
+  if(permission.error||permission.data!==true)return reply({error:'Acesso operacional não autorizado.'},403);
+  const readState=async()=>ok(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
+  const state=await readState();
+  const load=body.cargaId&&(state.cargas||[]).find((item:any)=>item.id===body.cargaId&&item.numeroOS&&item.status!=='CANCELADA');
+  const entry=!body.cargaId&&body.reservationId&&reservationRecords(state).find(({entry})=>entry.id===body.reservationId)?.entry;
+  if(!load&&(!entry?.os||entry.cargaId||resolveSupplierIntake(state,entry)||officialNumberConflict(state,entry.numero))){
+   return reply({error:'Abra uma OS disponível na Implantação ou no dossiê.'},404);
+  }
+  const documents=(current:any)=>(current.documentos||[]).filter((doc:any)=>doc.cargaId===load.id&&
+   doc.categoria==='NF PALLETS'&&['RECEBIDO','VALIDADO'].includes(doc.validationStatus)&&(doc.storagePath||doc.gmailSourceId));
+  const collect=async()=>{
+   if(entry){
+    const fiscal=(await implantationFiscalCards(db,empresa,entry.id))[entry.id];
+    return {numbers:fiscal?.palletNumbers||[],fiscal,waitingForSave:true};
+   }
+   await autoSupplierDocuments(db,empresa,load.id,{onlyPallets:true});
+   return {numbers:[...new Set(documents(await readState()).map((doc:any)=>doc.numeroNotaFiscal).filter(Boolean))],waitingForSave:false};
+  };
+  const cached=await collect();
+  if(cached.numbers.length)return reply(cached);
+  const order=load&&(state.comprasFornecedor||[]).find((o:any)=>o.id===load.compraFornecedorId||o.cargaId===load.id);
+  const supplierId=entry?.fornecedorId||load?.fornecedorId||order?.fornecedorId;
+  const supplier=(state.fornecedores||[]).find((f:any)=>f.id===supplierId);
+  const issuer=String(order?.fornecedorSnapshot?.cnpj||supplier?.cnpj||'').replace(/\D/g,'');
+  const refs=[entry?.os,entry?.numero,load?.numeroOS,load?.numeroPedidoFornecedor,order?.numeroPedidoFornecedor,
+   ...((entry?.fiscalGmail?.palletNumbers)||[]),...((entry?.fiscalGmail?.numbers)||[]),
+   ...(load?(state.documentos||[]).filter((d:any)=>d.cargaId===load.id&&['XML NF','PDF NF','NF PALLETS'].includes(d.categoria))
+    .flatMap((d:any)=>[d.numeroNotaFiscal,d.chaveNfe]):[])];
+  const references=[...new Set<string>(refs.filter(Boolean).map((v:any)=>String(v).trim())
+   .filter((v:string)=>/^[A-Za-z0-9][A-Za-z0-9 /.-]{1,49}$/.test(v)).flatMap((v:string)=>/^0+\d+$/.test(v)?[v,v.replace(/^0+(?=\d)/,'')]:[v]))].slice(0,24);
+  if(!references.length)throw Error('Informe o número do pedido para localizar a nota de paletes.');
+  const date=Date.parse(entry?.receivedAt||order?.criadaEm||load?.criadaEm||load?.criadoEm);
+  const start=new Date((Number.isFinite(date)?date:Date.now())-14*86400000);
+  const query='after:'+Math.floor(start.getTime()/1000)+' has:attachment -in:spam -in:trash -in:drafts {'+references.map(v=>'"'+v+'"').join(' ')+'}';
+  const rules=ok(await db.from('gmail_hub_supplier_rules').select('senders,domains').eq('empresa_id',empresa).eq('cnpj',issuer).eq('active',true));
+  const senders=rules.flatMap((r:any)=>r.senders||[]),domains=rules.flatMap((r:any)=>r.domains||[]);
+  const queries=[query,...(senders.length||domains.length?orderDocumentQueries({references,senders,domains,createdAt:start.toISOString()}):[])];
+  const result=await worker({empresa,queries,cargaId:load?.id||entry.id});
+  if(result.busy)return reply({error:'Gmail fiscal em atualização. Tente buscar a NF de paletes novamente em instantes.'},409);
+  if(result.pending)return reply({error:'O Gmail Fiscal precisa ser autorizado.'},400);
+  return reply({...await collect(),incomplete:Boolean(result.incomplete)});
  }
  if(body.action==='SEARCH_OS_DOCUMENTS'){
   if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Consulta de documentos restrita à administração de Vendas.'},403);
