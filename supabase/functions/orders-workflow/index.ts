@@ -120,7 +120,7 @@ Deno.serve(async(req)=>{
    if(b.action==='PAYMENT_CONFERENCE_ANALYZE'){
     if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))throw Error('Conferência de pagamentos restrita à administração.');
     const load=(row.estado.cargas||[]).find((c:any)=>c.id===b.cargaId&&c.status!=='CANCELADA');
-    if(!load||pendingOSStage(load)!=='conferencia')throw Error('Abra uma OS que esteja na Conferência.');
+    if(!load||!['conferencia','protocolo'].includes(pendingOSStage(load)))throw Error('Abra uma OS que esteja na Conferência ou no Protocolo.');
     if(!(row.estado.workflowEvents||[]).some((event:any)=>event.requestId===b.requestId)){
      b.internalPaymentReadings=await readPaymentDocuments(stateClient,p.empresa_id,row.estado,load,Deno.env.get('OPENAI_API_KEY')||'');
     }
