@@ -41,8 +41,8 @@ export function paymentInputs(state,load){
  return {groups,docs,signature};
 }
 
-export function registerCashReceipt(state,load,sales,input,hash,{id,at,actor,vendaId}){
- if(!load||load.etapasConcluidas?.conferencia||!sales.length||!sales.every(sale=>active(sale)&&requiresCashReceipt(sale))){
+export function registerCashReceipt(state,load,sales,input,hash,{id,at,actor,vendaId,allowProtocolCorrection=false}){
+ if(!load||(load.etapasConcluidas?.conferencia&&!allowProtocolCorrection)||!sales.length||!sales.every(sale=>active(sale)&&requiresCashReceipt(sale))){
   throw Error('Registre dinheiro somente em uma venda da OS em aberto, fora do balcão.');
  }
  const value=String(input?.valor||'').trim();
@@ -152,14 +152,19 @@ export function paymentSummary(state,load,readings){
  return {signature,documentos:rows,vendas,pendencias:[...new Set(issues)]};
 }
 
+export function reviewedPaymentSummary(state,load,inputs=paymentInputs(state,load)){
+ const review=load.conferenciaPagamento;
+ if(!review||review.signature!==inputs.signature)return null;
+ return paymentSummary(state,load,Object.fromEntries((review.documentos||[]).map(row=>[row.documentoId,{
+  reference:row.reference,barcode:row.barcode,beneficiario:row.beneficiario,valorCentavos:row.valorCentavos,efetivado:row.efetivado,erro:row.erro
+ }])));
+}
+
 export function confirmPaymentSummary(state,load,at,actor){
  const inputs=paymentInputs(state,load);
  if(!inputs.docs.length&&!inputs.groups.size)return;
- const review=load.conferenciaPagamento;
- if(!review||review.signature!==inputs.signature)throw Error('Faça a conferência dos pagamentos da OS antes de avançar.');
- const current=paymentSummary(state,load,Object.fromEntries(review.documentos.map(row=>[row.documentoId,{
-  reference:row.reference,barcode:row.barcode,beneficiario:row.beneficiario,valorCentavos:row.valorCentavos,efetivado:row.efetivado,erro:row.erro
- }])));
+ const current=reviewedPaymentSummary(state,load,inputs);
+ if(!current)throw Error('Faça a conferência dos pagamentos da OS antes de avançar.');
  if(current.pendencias.length)throw Error(current.pendencias[0]);
- load.conferenciaPagamento={...current,analisadoEm:review.analisadoEm,confirmadoEm:at,confirmadoPor:actor};
+ load.conferenciaPagamento={...current,analisadoEm:load.conferenciaPagamento.analisadoEm,confirmadoEm:at,confirmadoPor:actor};
 }
