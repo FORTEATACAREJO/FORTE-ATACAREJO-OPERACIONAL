@@ -637,3 +637,22 @@ test('só o MASTER ajusta o preço de tabela da OS e o custo permanece no cálcu
  assert.equal(execute(state,edit,admin).state.comprasFornecedor[0].itens[0].precoTabelaOS,32.5);
  assert.throws(()=>execute(state,{...edit,itens:[{...item,precoTabelaOS:''}]},admin),/Somente o MASTER/);
 });
+
+test('inclui boleto esquecido na OS entregue sem reabrir a venda nem alterar o protocolo',()=>{
+ const state=base();
+ const completed={implantacao:true,carregamento:true,faturamento:true,conferencia:true,protocolo:{numero:'PROT-1'}};
+ const c={id:'load',status:'AZUL',finalizadaEm:'2026-10-09',numeroOS:'OS-000009',protocoloOSId:'proto',etapasConcluidas:completed};
+ state.cargas=[c];
+ state.vendas=[{id:'sale',clienteId:'c',cargaId:c.id,status:'ENTREGUE'},{id:'other',clienteId:'c',cargaId:'fora',status:'ABERTA'}];
+ const request={action:'DOCUMENT_ADD',cargaId:c.id,vendaId:'sale',categoria:'BOLETO CLIENTE',path:'e/boleto.pdf',hash:'a'.repeat(64),filename:'boleto.pdf'};
+ assert.throws(()=>execute(state,request),/Documento de faturamento/);
+ const late={...request,complementoOS:true};
+ const {state:next}=execute(state,late);
+ assert.equal(next.documentos[0].complementoOS,true);
+ assert.equal(next.documentos[0].validationStatus,'RECEBIDO');
+ assert.deepEqual(next.cargas[0],c);
+ assert.deepEqual(next.vendas,state.vendas);
+ assert.equal(execute(next,late).state.documentos.length,1);
+ assert.throws(()=>execute(state,{...late,vendaId:'other'}),/mesmo cliente e da mesma carga/);
+ assert.throws(()=>execute(state,{...late,categoria:'COMPROVANTE PAGAMENTO CLIENTE',recebimentoDinheiro:{valor:'10'} }),/Documento de faturamento/);
+});
