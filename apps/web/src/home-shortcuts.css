@@ -206,3 +206,8 @@
 .forte-vendas .drawer-registries button {
   text-transform: none;
 }
+
+.forte-home .home-protocol-table .home-protocol-pending,
+.forte-home .home-protocol-table .home-protocol-pending[aria-current="true"]{background:#fff0f0;color:#8d1c26}
+.forte-home .home-protocol-pending th{border-left:3px solid #bb3442}
+.forte-home .home-protocol-pending ul{min-width:180px;margin:0;padding:0;gap:4px}
