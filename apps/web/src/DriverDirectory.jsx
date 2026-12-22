@@ -1,3 +1,4 @@
+import {DriverContactEditor,DriverFreightPanel} from './DriverProfileFields.jsx';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabase.js';
 import ForteOpMigrationAudit from './ForteOpMigrationAudit.jsx';
@@ -31,7 +32,7 @@ function registeredPlates(vehicle,driver){
  const plates=vehicle?[vehicle.placa,...(vehicle.placas_carretas||[])]:[driver?.placa1,driver?.placa2,driver?.placa3,driver?.placa4];
  return [...new Set(plates.map(plateKey).filter(Boolean))];
 }
-export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDataRefresh,forForm,initialView='motoristas',initialDriverId='',initialMode='view',initialSearch=''}){
+export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDataRefresh,forForm,initialView='motoristas',initialDriverId='',initialMode='view',initialSearch='',initialCargaId='',currentUser}){
  const correcting=Boolean(initialDriverId&&forForm&&['edit','link-vehicle'].includes(initialMode));
  const [correction,setCorrection]=useState(initialMode==='link-vehicle'?'vehicle':'documents');
  const [query,setQuery]=useState(initialSearch);
@@ -47,9 +48,12 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  useEffect(()=>{if(editor&&editorRef.current)editorRef.current.scrollIntoView({block:'start',behavior:'instant'});},[editor,selected]);
  useEffect(()=>{if(fleetReady&&initialDriverId&&['edit','link-vehicle'].includes(initialMode))initialCardRef.current?.scrollIntoView({block:'start'});},[fleetReady,initialDriverId,initialMode]);
  const selectable=forForm==='fornecedor'?isDriverDraftSelectable:isDriverSelectable;
- const [freshDrivers,setFreshDrivers]=useState(null);
+ const [freshData,setFreshData]=useState(null);
+ const [contactEditorId,setContactEditorId]=useState('');
+ const canEditContact=isAdmin||currentUser?.permissoes?.editarMotoristas===true;
+ const canEditFreight=isAdmin||currentUser?.permissoes?.editarFrete===true;
  const [removedIds,setRemovedIds]=useState([]);
- const operational=freshDrivers||data?.motoristas||[];
+ const operational=freshData?.motoristas||data?.motoristas||[];
  const {fichas,unresolved}=useMemo(()=>reconcileFleetDrivers(existing,operational),[existing,operational]);
  const term=query.trim().toLocaleLowerCase('pt-BR');
  const today=new Date().toLocaleDateString('sv-SE',{timeZone:'America/Sao_Paulo'});
@@ -68,7 +72,8 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    return {driver,orderDriver,vehicle,linkNeedsReview,selectableVehicle,dispatchRestricted,
     capacity:vehicle?vehicle.capacidade_kg:driver.capacidade_operacional_kg};
   })
-  .filter(({driver,orderDriver,vehicle})=>!term||[driver.nome,driver.apelido,orderDriver?.apelido,driver.cpf,driver.cnh,orderDriver?.placa1,orderDriver?.placa2,orderDriver?.placa3,orderDriver?.placa4].some(value=>searchKey(value).includes(searchKey(term)))||vehicleMatchesPlate(vehicle,term));
+  .filter(({driver,orderDriver,vehicle})=>!term||[driver.nome,orderDriver?.nome,driver.apelido,orderDriver?.apelido,driver.cpf,driver.cnh,orderDriver?.placa1,orderDriver?.placa2,orderDriver?.placa3,orderDriver?.placa4].some(value=>searchKey(value).includes(searchKey(term)))||vehicleMatchesPlate(vehicle,term))
+  .sort((a,b)=>String(a.orderDriver?.nome||a.driver.nome||'').localeCompare(String(b.orderDriver?.nome||b.driver.nome||''),'pt-BR',{sensitivity:'base'}));
  const knownIds=new Set([...existing,...operational].flatMap(driverIdentityKeys).filter(key=>key.startsWith('id:')));
  const legacyRows=legacy.filter(l=>!knownIds.has('id:'+l.id_origem)&&!removedIds.includes(l.id_origem)&&!l.requisitos_pendentes?.includes('EXCLUIDO_DO_CADASTRO'))
   .filter(l=>[l.dados?.nome,l.dados?.cpf,l.dados?.whatsapp].join(' ').toLocaleLowerCase('pt-BR').includes(term));
@@ -78,6 +83,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  function openDriver(id){
   setOpenedDriverId(id);
   setReviewId('');
+  setContactEditorId('');
   setVehicleEditorId('');
   setMessage('');
   dialogRef.current?.scrollTo?.({top:0});
@@ -85,6 +91,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  function backToList(){
   setOpenedDriverId('');
   setReviewId('');
+  setContactEditorId('');
   setVehicleEditorId('');
   setMessage('');
   dialogRef.current?.scrollTo?.({top:0});
@@ -93,7 +100,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   if(!supabase)return;
   const [drivers,veiculos,vinculos]=await Promise.all([
    supabase.from('fc_motoristas').select('id,nome,cpf,whatsapp,cnh,categoria_cnh,ativo,capacidade_operacional_kg,status_ia,validade_cnh,endereco,apelido,email').order('nome').limit(150),
-   supabase.from('fc_veiculos').select('id,placa,tipo,ativo,placas_carretas,proprietario_nome,capacidade_kg').order('placa').limit(500),
+   supabase.from('fc_veiculos').select('id,placa,tipo,ativo,placas_carretas,proprietario_nome,capacidade_kg,marca_modelo,crlv_referencia,rntrc,transportadora_nome').order('placa').limit(500),
    supabase.from('fc_frota_vinculos').select('id,motorista_operacional_id,veiculo_id,fim_em').is('fim_em',null).limit(500)
   ]);
   if(drivers.error)throw new Error('Falha ao consultar motoristas do FORTE-OP: '+drivers.error.message);
@@ -111,7 +118,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  useEffect(()=>{let live=true;load().catch(e=>{if(live)setMessage(e.message)});return()=>{live=false}},[isAdmin]);
  async function reloadOperational(){
   const state=await onDataRefresh?.();
-  if(state?.motoristas)setFreshDrivers(state.motoristas);
+  if(state?.motoristas)setFreshData(state);
   return state;
  }
  async function refresh(){
@@ -295,7 +302,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   const nickname=orderDriver?.apelido||driver.apelido;
   const plates=registeredPlates(vehicle,orderDriver||driver);
   return <li key={driver.id} className={`ft-driver-summary${dispatchRestricted?' ft-driver-summary-restricted':''}`}>
-   <button type="button" onClick={()=>openDriver(driver.id)}>{driver.nome||'Nome não informado'}</button>
+   <button type="button" onClick={()=>openDriver(driver.id)}>{orderDriver?.nome||driver.nome||'Nome não informado'}</button>
    <div className="ft-driver-summary-meta">
     {dispatchRestricted&&<strong className="ft-driver-restriction">Restrição para expedição</strong>}
     {nickname&&<span>Apelido: {nickname}</span>}
@@ -318,7 +325,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   const plates=registeredPlates(vehicle,orderDriver||m);
   return <article className="ft-driver-card" key={m.id} ref={m.id===initialDriverId||orderDriver?.id===initialDriverId?initialCardRef:undefined}>
   <header className="ft-driver-sheet-heading">
-   <h3 className="ft-driver-name">{m.nome||'Nome não informado'}</h3>
+   <h3 className="ft-driver-name">{intakeDriver.nome||'Nome não informado'}</h3>
    <span><b>Apelido</b> {intakeDriver.apelido||'A informar'}</span>
    <span><b>{vehicle?'Placas do conjunto':'Placas registradas nos pedidos'}</b> {plates.length?plates.join(' · '):'A informar'}</span>
   </header>
@@ -326,17 +333,32 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    <button type="button" aria-pressed={correction==='documents'} onClick={()=>setCorrection('documents')}>Documentos</button>
    <button type="button" aria-pressed={correction==='vehicle'} onClick={()=>setCorrection('vehicle')}>Veículo e placa</button>
   </div>}
-  <span>CPF: {maskCpf(intakeDriver.cpf)} · CNH: {intakeDriver.cnhNumero||intakeDriver.cnh?'Informada':'A conferir'}</span>
+  <span>CPF: {isAdmin&&intakeDriver.cpf?intakeDriver.cpf:maskCpf(intakeDriver.cpf)} · CNH: {isAdmin?(intakeDriver.cnhNumero||intakeDriver.cnh||'A conferir'):intakeDriver.cnhNumero||intakeDriver.cnh?'Informada':'A conferir'}</span>
   <span>Categoria: {intakeDriver.cnhCategoria||intakeDriver.categoria_cnh||'A conferir'} · Validade: {intakeDriver.cnhValidade||intakeDriver.validade_cnh||'A conferir'}</span>
   <span>WhatsApp: {intakeDriver.whatsapp||'A informar'}</span>
   {intakeDriver.email&&<span>E-mail: {intakeDriver.email}</span>}
   {intakeDriver.endereco&&<span>Endereço: {intakeDriver.endereco}</span>}
-  {vehicle?.proprietario_nome&&<span>Proprietário do veículo: {vehicle.proprietario_nome}</span>}
-  <span>{vehicle?'Capacidade do conjunto':'Capacidade do motorista'}: {Number(capacity)>0?Number(capacity).toLocaleString('pt-BR')+' kg':'A conferir'}</span>
+  {!correcting&&canEditContact&&orderDriver&&<button type="button" aria-expanded={contactEditorId===m.id}
+   onClick={()=>setContactEditorId(previous=>previous===m.id?'':m.id)}>Editar dados pessoais e contato</button>}
+  {canEditContact&&orderDriver&&contactEditorId===m.id&&<DriverContactEditor key={orderDriver.id} driver={orderDriver} onSaved={reloadOperational}/>}
+  <section className="ft-driver-pending" aria-label="Veículo vinculado">
+   <h4>Veículo e capacidade</h4>
+   {vehicle?<>
+    <span>Placa do cavalo: {vehicle.placa}</span>
+    <span>Placas das carretas: {(vehicle.placas_carretas||[]).join(' · ')||'A informar'}</span>
+    <span>Tipo e modelo: {[vehicle.tipo,vehicle.marca_modelo].filter(Boolean).join(' · ')||'A informar'}</span>
+    <span>Proprietário: {vehicle.proprietario_nome||'A informar'}</span>
+    <span>Transportadora: {vehicle.transportadora_nome||'A informar'}</span>
+    <span>CRLV: {vehicle.crlv_referencia||'A conferir'} · RNTRC: {vehicle.rntrc||'A conferir'}</span>
+   </>:<span>Veículo a vincular.</span>}
+   <span>Capacidade máxima do conjunto: {vehicle&&Number(capacity)>0?Number(capacity).toLocaleString('pt-BR')+' kg':'A conferir'}</span>
+  </section>
   {vehicle?.ativo===false&&<span>Conjunto pendente de liberação para transporte</span>}
   {isAdmin&&linkNeedsReview&&<span>Vínculo de pedido a conciliar antes de editar o conjunto.</span>}
-  {!correcting&&isAdmin&&!linkNeedsReview&&<button type="button" aria-expanded={editingVehicle} onClick={()=>setVehicleEditorId(editingVehicle?'':m.id)}>{editingVehicle?'Fechar ficha do conjunto':'Editar ficha do conjunto'}</button>}
-  {!linkNeedsReview&&showVehicle&&<FleetLinkManager key={m.id} drivers={[m]} isAdmin={isAdmin} initialDriverId={m.id} compact focused={correcting} onChanged={load}/>}
+  {!correcting&&isAdmin&&!linkNeedsReview&&<button type="button" aria-expanded={editingVehicle} onClick={()=>setVehicleEditorId(editingVehicle?'':m.id)}>{editingVehicle?'Fechar edição do conjunto':vehicle?'Editar ficha do conjunto':'Vincular veículo'}</button>}
+  {!linkNeedsReview&&showVehicle&&<FleetLinkManager key={m.id} drivers={[m]} isAdmin={isAdmin} initialDriverId={m.id} compact focused={correcting} initialEditLinked={Boolean(vehicle)&&!correcting} onChanged={load}/>}
+  {(!correcting||initialCargaId)&&<DriverFreightPanel key={orderDriver?.id||m.id} data={freshData||data}
+   driverId={orderDriver?.id||m.id} initialCargaId={initialCargaId} canEdit={canEditFreight} onSaved={reloadOperational}/>}
 
   
   <span className="ft-driver-status">{!dispatchRestricted&&selectableVehicle?'APTO PARA EXPEDIÇÃO':orderDriver?.cadastroAdministrativoLiberado?'CADASTRO ATIVO · DOCUMENTOS A CONFERIR':orderDriver?.preAprovadoCadastro?'PRÉ-APROVADO CADASTRAL · DOCUMENTOS A CONFERIR':dispatchRestricted?'RESTRIÇÃO PARA EXPEDIÇÃO':'CONFERINDO O CONJUNTO'}</span>
