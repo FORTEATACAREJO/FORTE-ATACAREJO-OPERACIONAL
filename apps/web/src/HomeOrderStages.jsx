@@ -4,6 +4,7 @@ import {
 } from '../../../supabase/functions/orders-workflow/os-stages.mjs';
 import {loadSaleProducts} from '../../../supabase/functions/orders-workflow/load-sale-products.mjs';
 import {paymentInputs} from '../../../supabase/functions/orders-workflow/payment-conference.mjs';
+import {isOwnWarehouseDestination} from '../../../supabase/functions/orders-workflow/warehouse-invoice-cost.mjs';
 import OrdersWorkspace,{PrintOSDocuments} from './OrdersWorkspace.jsx';
 import {implantationIntake} from './implantation-intake.mjs';
 import {supabase} from './supabase';
@@ -306,7 +307,10 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
          onChange={e=>setPicked(ids=>e.target.checked?[...ids,row.cargaId]:ids.filter(id=>id!==row.cargaId))}/></td>
         <th scope="row">{row.os}</th><td>{row.motorista||'—'}</td><td>{row.clientes.join(' / ')||row.destino||'—'}</td><td>{protocolLoadDate(row)}</td>
         <td>{blocked?<ul>{row.pending.map((issue,index)=><li key={index}>{issue.label}</li>)}</ul>:'Liberada'}</td>
-        {load&&(canPrint||canEdit)&&<td>{editOSButton(load,row.pending[0]?.section)}{canPrint&&!blocked&&<PrintOSDocuments data={data} load={load}/>}</td>}
+        {load&&(canPrint||canEdit)&&<td>{editOSButton(load,row.pending[0]?.section)}
+         {canEdit&&isOwnWarehouseDestination(load,data.unidades||[])&&<button type="button" className="secondary" disabled={busy}
+          onClick={()=>setEditingOS({cargaId:load.id,section:'conferencia'})}>Ver custo da NF-e</button>}
+         {canPrint&&!blocked&&<PrintOSDocuments data={data} load={load}/>}</td>}
        </tr>;
       })}</tbody>
      </table>
