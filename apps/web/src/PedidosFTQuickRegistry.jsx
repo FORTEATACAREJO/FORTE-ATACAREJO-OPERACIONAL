@@ -32,7 +32,7 @@ const labels={produtos:'Produto',fornecedores:'Fornecedor',clientes:'Cliente',mo
 const digits=v=>String(v||'').replace(/\D/g,'');
 const fieldValue=(row,key)=>row[key]??'';
 
-export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onManageUsers,onPickDriver,onDataRefresh,onRegisterTerm,onChooseTerm}){
+export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onManageUsers,onPickDriver,onDataRefresh,onRegisterTerm,onChooseTerm,currentUser}){
  const {kind,mode='view',id=''}=request;
  const collection=data[kind]||[];
  const [recordId,setRecordId]=useState(id);
@@ -163,7 +163,8 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
    onClose();
   }catch(err){setError(err.message||'Não foi possível salvar o cadastro.');}finally{saveLock.current=false;setBusy(false);}
  }
- if(kind==='motoristas')return <Suspense fallback={<div role="status">Abrindo cadastro de motoristas…</div>}><DriverDirectory initialMode={mode} initialView={mode==='link-vehicle'?'veiculos':'motoristas'} initialDriverId={mode==='link-vehicle'||mode==='edit'?id:''} forForm={request.forForm} data={data} onClose={onClose} onPick={mode==='link-vehicle'||request.forForm==='dossie'?undefined:(id,vehicle,confirmed)=>onPickDriver?.(id,request.forForm,vehicle,confirmed)} onDataRefresh={onDataRefresh} isAdmin/></Suspense>;
+ if(kind==='motoristas')return <Suspense fallback={<div role="status">Abrindo cadastro de motoristas…</div>}><DriverDirectory initialMode={mode} initialView={mode==='link-vehicle'?'veiculos':'motoristas'} initialDriverId={['link-vehicle','edit','profile'].includes(mode)?id:''} forForm={request.forForm} data={data} onClose={onClose} onPick={mode==='link-vehicle'||request.forForm==='dossie'?undefined:(id,vehicle,confirmed)=>onPickDriver?.(id,request.forForm,vehicle,confirmed)} onDataRefresh={onDataRefresh} initialCargaId={request.cargaId} currentUser={currentUser}
+  isAdmin={currentUser?.master===true||['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil)}/></Suspense>;
  if(kind==='usuarios')return <div className="ft-quick-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget)onClose();}}>
   <section className="ft-quick-modal" role="dialog" aria-modal="true" aria-label="Atalhos de usuários">
    <header><h2>Usuários e permissões</h2><button type="button" onClick={onClose}>← Voltar ao pedido</button></header>
