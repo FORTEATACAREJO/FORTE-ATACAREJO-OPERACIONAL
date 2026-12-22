@@ -21,6 +21,8 @@ test('transportadora fica na mesma ficha do veículo e pode ser editada',()=>{
  assert.match(fleet,/p_transportadora:\{nome:vehicle\.transportadora_nome/);
  assert.match(fleet,/fc_gravar_ficha_veiculo/);
  assert.match(fleet,/fc_gravar_conjunto_do_motorista/);
+ assert.match(directory,/fc_assumir_caminhao/);
+ assert.match(directory,/Registrar saída e substituir motorista/);
  assert.match(directory,/fc_gravar_cadastro_conjunto/);
  assert.doesNotMatch(fleet,/CADASTRAR TRANSPORTADORA|Cadastro independente de transportadoras/);
  assert.doesNotMatch(fleet,/\.from\('fc_transportadoras'\)\.insert/);
@@ -83,7 +85,7 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
      export const getAuthContext=()=>null;
      export const supabase={
       from(table){const q={select:()=>q,order:()=>q,is:()=>q,
-       limit:()=>Promise.resolve({data:data[table]||[],error:null})};return q;},
+       limit:()=>Promise.resolve({data:table==='fc_frota_vinculos'&&window.writes?data[table].filter(row=>row.motorista_operacional_id!=='driver'):data[table]||[],error:null})};return q;},
       rpc(name,args){window.writes++;if(name==='fc_excluir_motorista'&&args.p_motorista_id==='driver')return Promise.resolve({data:{ids:['driver']}});throw Error('Cadastro duplicado');}
      };
    `}));
@@ -154,6 +156,12 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   opened.querySelector('.ft-driver-delete').click();
   await find(()=>window.document.body.textContent.includes('Motorista excluído.'));
   assert.equal(window.writes,1);
-  assert.equal(window.document.querySelector('.ft-driver-names button'),null);
+  assert.equal(window.document.querySelector('.ft-driver-summary button'),null);
+  const reuse=await find(()=>window.document.querySelector('[aria-label="Caminhões livres encontrados"] button'));
+  assert.match(reuse.textContent,/XYZ9A87/);
+  reuse.click();
+  const reusedForm=await find(()=>window.document.querySelector('form.ft-driver-form'));
+  assert.match(reusedForm.textContent,/XYZ9A87/);
+  assert.doesNotMatch(reusedForm.textContent,/Placa do cavalo/);
  }finally{dom.window.close();}
 });
