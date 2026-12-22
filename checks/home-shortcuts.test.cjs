@@ -46,7 +46,7 @@ const harness=build({
  plugins:[{name:'home-dependencies',setup(builder){
   builder.onResolve({filter:/OrdersWorkspace\.jsx$/},()=>({path:'workspace',namespace:'fixture'}));
   builder.onResolve({filter:/^\.\/supabase$/},()=>({path:'supabase',namespace:'fixture'}));
-  builder.onLoad({filter:/^workspace$/,namespace:'fixture'},()=>({resolveDir:process.cwd(),contents:"export {PrintOSDocuments} from './apps/web/src/OrdersWorkspace';export default function Workspace(){return null;}"}));
+  builder.onLoad({filter:/^workspace$/,namespace:'fixture'},()=>({resolveDir:process.cwd(),contents:"export {PrintOSDocuments} from './apps/web/src/OrdersWorkspace';export default function Workspace({editOSCorrections,focusCargaId,operationStage}){return editOSCorrections?focusCargaId+':'+operationStage:null;}"}));
   builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:"export const supabase=window.role==='gmail'?{functions:{invoke:async(name,{body})=>{window.events.push(body.action);return {data:{warnings:[]}};}}}:null;export const getAuthContext=()=>null;"}));
  }}]
 });
@@ -184,7 +184,7 @@ test('protocolo encaminha apenas as OS selecionadas ao sexto botão',async()=>{
   assert.equal(buttons[5].textContent,'Entregue/Elaine 2');
   const panel=d.querySelector('.home-stage-panel');
   assert.deepEqual([...panel.querySelectorAll('li strong')].map(el=>el.textContent),['OS-000007','OS-000008']);
-  assert.equal(panel.querySelectorAll('li button').length,2);
+  assert.equal([...panel.querySelectorAll('li button')].filter(button=>button.textContent.startsWith('Baixar PDF')).length,2);
   buttons[4].click();
   await waitFor(()=>d.querySelectorAll('.home-protocol-table input').length===1);
   assert.equal(d.querySelector('.home-protocol-table input').getAttribute('aria-label'),'Selecionar OS-000009');
@@ -280,5 +280,29 @@ test('busca leva a OS para Carregamento quando Implantação já foi concluída'
   for(let i=0;i<100&&!d.querySelector('.home-stage-panel h3').textContent.includes('OS-000007');i++)await new Promise(r=>setTimeout(r,5));
   assert.match(d.querySelector('.home-stage-panel h3').textContent,/Carregamento.*OS-000007/);
   assert.deepEqual(Array.from(w.events),[]);
+ }finally{dom.window.close();}
+});
+
+test('protocolo e Entregue/Elaine abrem a edição e os boletos da mesma OS',async()=>{
+ const dom=await fixture('protocol');const d=dom.window.document;
+ const until=async find=>{for(let i=0;i<100;i++){const value=find();if(value)return value;await new Promise(r=>setTimeout(r,5));}assert.fail('Controle não encontrado');};
+ try{
+  const stage=label=>[...d.querySelectorAll('.home-order-stages button')].find(button=>button.textContent.startsWith(label));
+  stage('Protocolo').click();
+  let edit=await until(()=>d.querySelector('button[aria-label="Editar OS-000007"]'));
+  edit.click();
+  let panel=await until(()=>d.querySelector('section[aria-label="Editar OS-000007"]'));
+  assert.match(panel.textContent,/c1:faturamento/);
+  assert.equal(stage('Protocolo').getAttribute('aria-expanded'),'true');
+  [...panel.querySelectorAll('button')].find(b=>b.textContent==='Voltar à etapa atual').click();
+  const choice=await until(()=>d.querySelector('input[aria-label="Selecionar OS-000007"]'));
+  choice.click();
+  const generate=await until(()=>[...d.querySelectorAll('button')].find(b=>b.textContent==='Gerar protocolo'&&!b.disabled));
+  generate.click();
+  edit=await until(()=>stage('Entregue/Elaine').getAttribute('aria-expanded')==='true'&&d.querySelector('button[aria-label="Editar OS-000007"]'));
+  edit.click();
+  panel=await until(()=>d.querySelector('section[aria-label="Editar OS-000007"]'));
+  assert.match(panel.textContent,/c1:faturamento/);
+  assert.equal(stage('Entregue/Elaine').getAttribute('aria-expanded'),'true');
  }finally{dom.window.close();}
 });

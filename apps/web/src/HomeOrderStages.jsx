@@ -42,11 +42,19 @@ const stages=[
  deliveredStage
 ];
 
+const editSections=[
+ {id:'implantacao',name:'Pedido',tab:'cargas'},
+ {id:'carregamento',name:'Carregamento',tab:'ordem'},
+ {id:'faturamento',name:'Faturamento e boletos',tab:'cargas'},
+ {id:'conferencia',name:'Conferência',tab:'cargas'},
+];
+
 export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh,onSaveRegistry,renderHeading}){
  const [stage,setStage]=useState(stages[0]),[loadId,setLoadId]=useState('');
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const [picked,setPicked]=useState([]),[note,setNote]=useState('');
  const [handoff,setHandoff]=useState(null);
+ const [editingOS,setEditingOS]=useState(null);
  const [implantationSale,setImplantationSale]=useState(null);
  const [implantationCustomer,setImplantationCustomer]=useState(null);
  const lock=useRef(false),pendingRequest=useRef(null);
@@ -70,6 +78,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   if(queue)queues[queue].push(load);
  }
  const rows=stage?queues[stage.id]:[];
+ const editLoad=editingOS&&loads.find(load=>load.id===editingOS.cargaId);
+ const editSection=editingOS&&editSections.find(item=>item.id===editingOS.section);
  const selected=rows.find(load=>load.id===loadId);
  const linkedSales=selected?buildPedidosFTDossier(data,selected.id)?.sales||[]:[];
  const saleGroups=[...new Map(linkedSales.map(sale=>[sale.grupoPedidoId||sale.id,sale])).values()];
@@ -155,6 +165,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  function choose(next){
   if(stage===next)return;
   setStage(next);
+  setEditingOS(null);
   setLoadId('');
   setError('');
   setMessage('');
@@ -208,6 +219,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   const next=stages.find(item=>queues[item.id].some(load=>load.id===cargaId));
   if(!next)return false;
   choose(next);
+  setEditingOS(null);
   setError('');
   setMessage('');
   setHandoff(null);
@@ -216,6 +228,15 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   else focusSearchedLoad.current=true;
   setLoadId(cargaId);
   return true;
+ }
+
+ function editOSButton(load){
+  if(!canEdit||!load)return null;
+  return <button type="button" className="secondary" disabled={busy}
+   aria-label={'Editar '+load.numeroOS} onClick={()=>{
+    const section=editSections.some(item=>item.id===stage.id)?stage.id:'faturamento';
+    setEditingOS({cargaId:load.id,section});
+   }}>Editar OS</button>;
  }
 
  function generateProtocol(){
@@ -246,23 +267,37 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    <h3 ref={stageHeading} tabIndex={-1}>{stage.id==='implantacao'?'Cargas a implantar':stage.name}{(selected?.numeroOS||draft?.os)&&' · '+(selected?.numeroOS||draft?.os)}</h3>
    {error&&<p role="alert">{error}</p>}
    {message&&<p role="status">{message}</p>}
-   {handoff?<div className="home-stage-actions">
+   {canEdit&&editLoad&&editSection?<section aria-label={'Editar '+editLoad.numeroOS}>
+    <div className="home-stage-actions">
+     <button type="button" className="secondary" onClick={()=>setEditingOS(null)}>Voltar à etapa atual</button>
+     <strong>Editar OS · {editLoad.numeroOS}</strong>
+    </div>
+    <nav className="home-stage-actions" aria-label="Seções da edição da OS">
+     {editSections.map(item=><button type="button" key={item.id} aria-pressed={item.id===editSection.id}
+      onClick={()=>setEditingOS(current=>({...current,section:item.id}))}>{item.name}</button>)}
+    </nav>
+    <OrdersWorkspace key={editLoad.id+':editar:'+editSection.id} embedded editOSCorrections
+     data={data} currentUser={currentUser} focusCargaId={editLoad.id} operationStage={editSection.id}
+     initialTab={editSection.tab} onCommit={onCommit} onRefresh={onRefresh}
+     onSaveRegistry={editSection.id==='implantacao'?onSaveRegistry:undefined}/>
+   </section>:handoff?<div className="home-stage-actions">
     <button type="button" disabled data-stage-action="done">{stage.action}</button>
     <button type="button" data-stage-action={handoffReady?'ready':'blocked'} disabled={!handoffReady} onClick={openNextStage}>
      Abrir {handoff.next.name} · {handoff.numeroOS}
     </button>
+    {editOSButton(loads.find(load=>load.id===handoff.cargaId))}
     <button type="button" className="secondary" onClick={()=>{setHandoff(null);setMessage('');}}>Voltar às OS</button>
    </div>:stage.id==='protocolo'?<>
     {protocolRows.length>0?<div className="home-protocol-table" tabIndex={0} role="region" aria-label="OS conferidas para gerar protocolo">
-     <table><thead><tr><th scope="col">Selecionar</th><th scope="col">OS</th><th scope="col">Motorista</th><th scope="col">Cliente / destino</th><th scope="col">Data</th>{canPrint&&<th scope="col">Documentação</th>}</tr></thead>
+     <table><thead><tr><th scope="col">Selecionar</th><th scope="col">OS</th><th scope="col">Motorista</th><th scope="col">Cliente / destino</th><th scope="col">Data</th>{(canPrint||canEdit)&&<th scope="col">Ações</th>}</tr></thead>
       <tbody>{protocolRows.map(row=>{
        const checked=selectedIds.includes(row.cargaId);
-       const load=canPrint&&rows.find(item=>item.id===row.cargaId);
+       const load=rows.find(item=>item.id===row.cargaId);
        return <tr key={row.cargaId} aria-current={row.cargaId===loadId?true:undefined}>
         <td><input type="checkbox" aria-label={'Selecionar '+row.os} checked={checked} disabled={!canEdit||busy||!checked&&selectedIds.length>=MAX_PROTOCOL_LOADS}
          onChange={e=>setPicked(ids=>e.target.checked?[...ids,row.cargaId]:ids.filter(id=>id!==row.cargaId))}/></td>
         <th scope="row">{row.os}</th><td>{row.motorista||'—'}</td><td>{row.clientes.join(' / ')||row.destino||'—'}</td><td>{protocolLoadDate(row)}</td>
-        {load&&<td><PrintOSDocuments data={data} load={load}/></td>}
+        {load&&(canPrint||canEdit)&&<td>{editOSButton(load)}{canPrint&&<PrintOSDocuments data={data} load={load}/>}</td>}
        </tr>;
       })}</tbody>
      </table>
@@ -291,6 +326,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      return <li key={load.id} className="ow-record" aria-current={load.id===loadId?true:undefined}>
       <strong>{load.numeroOS}</strong>
       <small>{protocol?.numero||load.etapasConcluidas.protocolo.numero}</small>
+      {editOSButton(load)}
       {protocol&&<button type="button" onClick={()=>download(protocol)}>Baixar PDF · {protocol.numero}</button>}
      </li>;
     })}</ul>:<p>Nenhuma OS encaminhada para Elaine.</p>}
@@ -312,6 +348,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     onCloseImplantationSale={notice=>{setImplantationSale(null);if(notice)setMessage(notice);}}/>
    :selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
+    {editOSButton(selected)}
     {saleGroups.length>0&&<section aria-label="Vendas vinculadas à OS" className="ow-record">
      <h4>Vendas vinculadas</h4>
      <ul>{saleGroups.map(sale=>{
