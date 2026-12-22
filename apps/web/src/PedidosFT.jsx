@@ -397,7 +397,7 @@ function LoadDestination({load,buyerName,clients,disabled,onSave,onAddCustomer})
  </div>;
 }
 
-export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onStartEmailPurchase,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onSearchClientDocs,onLinkClientDoc,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onValidateDocument,onReleasePallets,onFinalize,onNotifySupplierCancellation,onRetryCancellationNotices,onPurchaseToolbar,onBillingActions,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation,onRefreshDocuments}) {
+export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onStartEmailPurchase,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onSearchClientDocs,onLinkClientDoc,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onValidateDocument,onReleasePallets,onFinalize,onNotifySupplierCancellation,onRetryCancellationNotices,onPurchaseToolbar,onBillingActions,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation,onRefreshDocuments,onOpenDriverProfile}) {
  const cargas=useMemo(()=>ordersForUnit(data.cargas,unitFilter).filter(x=>x?.id).reverse(),[data.cargas,unitFilter]);
  const [selection,setSelection]=useState(initialCargaId);
  const [actionPanel,setActionPanel]=useState(null);
@@ -551,6 +551,8 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
 
   <Panel part title="2. Motorista e carregamento" showTitle={false}>
    {!assignedDriverName&&<Field label="Motorista" value="A definir"/>}
+   {c.motoristaId&&onOpenDriverProfile&&<button type="button" className="ft-outline" disabled={busy}
+    onClick={()=>onOpenDriverProfile(c.motoristaId,c.id)}>Abrir ficha completa do motorista</button>}
    {onSaveAgreedFreight&&c.modalidadeFrete==='FOB'&&c.motoristaId&&!c.finalizadaEm&&c.status!=='CANCELADA'&&!documents.some(doc=>doc.categoria==='COMPROVANTE FRETE'&&doc.validationStatus==='VALIDADO')&&<AgreedFreight key={JSON.stringify([c.id,c.motoristaId,c.fretePorTon])} load={c} loads={cargas} busy={busy} onSave={onSaveAgreedFreight}/>}
    <DriverChange key={c.id} carga={c} options={driverOptions} onSave={onChangeDriver} onAdjustPallets={()=>go('ordem',1)} busy={busy}/>
    {driver&&<details className="ft-subsection" key={driver.id}><summary>Cadastro do motorista</summary>

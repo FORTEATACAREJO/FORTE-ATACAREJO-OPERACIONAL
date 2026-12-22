@@ -117,6 +117,10 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   assert.match(sheet.textContent,/Piloto/);
   assert.match(sheet.textContent,/XYZ9A87 · BRA2E19/);
   assert.match(sheet.textContent,/Solicitar atualização pelo WhatsApp/);
+  assert.match(sheet.textContent,/Placa do cavalo: XYZ9A87/);
+  assert.match(sheet.textContent,/Placas das carretas: BRA2E19/);
+  assert.match(sheet.textContent,/Capacidade máxima do conjunto/);
+  assert(sheet.querySelector('[aria-label="Fretes do motorista por OS"]'));
   [...window.document.querySelectorAll('.ft-driver-head button')].find(button=>button.textContent.includes('VOLTAR À LISTA')).click();
   await find(()=>window.document.querySelector('.ft-driver-names'));
   const form=window.document.querySelector('form.ft-driver-form');

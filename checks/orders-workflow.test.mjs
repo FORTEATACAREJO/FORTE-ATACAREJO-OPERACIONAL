@@ -698,3 +698,35 @@ test('CSN vincula estrado em remessa de vasilhame ao pedido exato, separado do c
   assert.deepEqual(matchingPalletInvoices(state,load.id,[{...source,metadata:{...metadata,...patch}}]),[]);
  }
 });
+
+test('edição cadastral mantém habilitação e exige autorização e a versão atual da ficha',()=>{
+ const initial=base();
+ initial.motoristas[0].documentosConferidos=true;
+ initial.motoristas[0].statusCadastro='APROVADO';
+ const original={nome:'Motorista',apelido:'',email:'',endereco:'',telefone:'34999999999'};
+ const action={action:'DRIVER_PROFILE_EDIT',motoristaId:'m',anterior:original,...original,apelido:'Parceiro',email:'motorista@example.test'};
+ const operator={...p,perfil:'OPERADOR_GERAL'};
+ assert.throws(()=>execute(initial,action,operator),/Sem autorização/);
+ const edited=execute(initial,action,{...operator,permissoes:{editarMotoristas:true}}).state;
+ assert.equal(edited.motoristas[0].apelido,'Parceiro');
+ assert.equal(edited.motoristas[0].documentosConferidos,true);
+ assert.equal(edited.motoristas[0].statusCadastro,'APROVADO');
+ assert.throws(()=>execute(edited,action),/ficha foi atualizada/);
+});
+
+test('proposta usa peso da venda da própria OS sem mudar frete do motorista, vendedor ou total da venda',()=>{
+ const state=base();
+ state.cargas=[{id:'os',motoristaId:'m',fretePorTon:125,modalidadeFrete:'FOB'},
+  {id:'outra-os',motoristaId:'m',fretePorTon:150,modalidadeFrete:'FOB'}];
+ state.vendas=[{id:'v1',grupoPedidoId:'g1',cargaId:'os',clienteId:'c',vendedorId:'v',pesoKg:4000,totalGeral:500},
+  {id:'v2',grupoPedidoId:'g1',cargaId:'os',clienteId:'c',vendedorId:'v',pesoKg:1000,totalGeral:600},
+  {id:'v3',grupoPedidoId:'g2',cargaId:'outra-os',clienteId:'c',pesoKg:10000}];
+ const quote={action:'CUSTOMER_FREIGHT_PROPOSAL',cargaId:'os',motoristaId:'m',vendaId:'g1',taxa:215};
+ assert.throws(()=>execute(state,{...quote,vendaId:'g2'}),/própria OS/);
+ assert.throws(()=>execute(state,{...quote,motoristaId:'outro'}),/motorista da OS mudou/);
+ const saved=execute(state,quote).state;
+ assert.equal(saved.cargas[0].fretePropostasCliente.g1.total,1075);
+ assert.equal(saved.cargas[0].fretePorTon,125);
+ assert.deepEqual(saved.vendas,state.vendas);
+ assert.throws(()=>execute(saved,quote),/proposta foi atualizada/);
+});
