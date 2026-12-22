@@ -1,3 +1,4 @@
+import {validatePlannedDistribution,loadDistributionItems,belongsToLoad,countsForDistribution} from './load-sale-products.mjs';
 import {attachReservedFiscalDocuments,reservationInvoiceSources,reservationRecords} from '../gmail-central/automatic-os-sync.ts';
 import {verifyCiplanPortalOrder} from '../gmail-central/ciplan-portal-evidence.mjs';
 import { supplierWhatsappCandidates } from './communications.mjs';
@@ -392,6 +393,17 @@ Deno.serve(async(req)=>{
   if(!out.replayed&&['SUPPLIER_CREATE','SUPPLIER_EDIT'].includes(b.action)){
    const reservedTotal=b.action==='SUPPLIER_CREATE'&&(b.intakeId||b.ciplanPortalNumber)?
     await attachReservedFiscalDocuments(stateClient,p.empresa_id,row.estado,out.state,b,out.result.cargaId):undefined;
+   if(out.result.vendasImplantacao?.length){
+    const load=(out.state.cargas||[]).find((item:any)=>item.id===out.result.cargaId);
+    const totals=new Map<string,any>();
+    for(const sale of (out.state.vendas||[]).filter((sale:any)=>belongsToLoad(sale,load)&&countsForDistribution(sale))){
+     const key=JSON.stringify([sale.clienteId,sale.produtoId]);
+     const quantity=(totals.get(key)?.qtd||0)+Number(sale.qtd);
+     totals.set(key,{clienteId:sale.clienteId,produtoId:sale.produtoId,qtd:quantity});
+    }
+    const distribution=[...totals.values()];
+    validatePlannedDistribution(distribution,loadDistributionItems(out.state,load),distribution.map(row=>row.clienteId));
+   }
    const fiscalTotal=reservedTotal??b.internalSupplierInvoice?.totalFiscalCentavos;
    if(fiscalTotal!=null){
     const order=(out.state.comprasFornecedor||[]).find((item:any)=>item.id===out.result.id);
