@@ -1,6 +1,6 @@
 // Search only the registered supplier and the lifetime of the selected OS.
 export function orderDocumentQueries({references,senders,domains,createdAt}){
- const safeRefs=[...new Set((references||[]).map(v=>String(v||'').trim()).filter(v=>/^[A-Za-z0-9][A-Za-z0-9 /.-]{1,39}$/.test(v)))];
+ const safeRefs=[...new Set((references||[]).map(v=>String(v||'').trim()).filter(v=>/^[A-Za-z0-9][A-Za-z0-9 /.-]{1,49}$/.test(v)))];
  const sources=[...new Set([...(senders||[]),...(domains||[])].map(v=>String(v).toLowerCase().trim()).filter(v=>/^[a-z0-9._+%-]+(?:@[a-z0-9.-]+)?\.[a-z]{2,}$/.test(v)))];
  const created=Date.parse(createdAt);
  if(!safeRefs.length||!sources.length||!Number.isFinite(created))throw Error('OS sem referência, data ou remetente de fornecedor homologado.');
