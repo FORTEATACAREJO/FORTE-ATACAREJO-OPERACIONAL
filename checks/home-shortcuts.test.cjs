@@ -8,7 +8,7 @@ const harness=build({
  import {createRoot} from 'react-dom/client';
  import Home from './apps/web/src/HomeCompactV47.jsx';
  import Stages from './apps/web/src/HomeOrderStages.jsx';
- const canView=window.role!=='none',canEdit=['full','loading','gmail','protocol','protocol-pending','sold'].includes(window.role);
+ const canView=window.role!=='none',canEdit=['full','loading','gmail','pallet','protocol','protocol-pending','sold'].includes(window.role);
  const carga={id:'c1',numeroOS:'OS-000007',fornecedor:'CIPLAN'};
  if(window.role==='loading')Object.assign(carga,{motoristaId:'m1',numeroPedidoFornecedor:'1234',etapasConcluidas:{implantacao:{em:'2026-12-17'}}});
  const completed={implantacao:true,carregamento:true,faturamento:true,conferencia:true};
@@ -20,7 +20,7 @@ const harness=build({
    {id:'v2',grupoPedidoId:'g1',cargaId:'c1',numeroVenda:'VEN-001',cliente:'Cliente A',vendedorNome:'Vendedor original'},
    {id:'v3',cargaId:'outra',numeroVenda:'VEN-002',cliente:'Cliente de outra carga',vendedorNome:'Outro vendedor'}
   ]:[];
-  const [data,setData]=useState({cargas:window.role.startsWith('protocol')?protocolLoads:[carga],vendas,documentos:(window.role==='protocol'?['c1','c2','c3']:['c1']).map(cargaId=>({cargaId,categoria:'XML NF',validationStatus:'RECEBIDO'}))});
+  const [data,setData]=useState({supplierIntake:window.role==='pallet'?[{id:'reserved-13',os:'OS-000013',numero:'0009230178',fornecedor:'CSN',fornecedorId:'f-csn',channel:'Gmail',fiscalGmail:{numbers:['459137'],palletNumbers:['459138']}}]:[],cargas:window.role.startsWith('protocol')?protocolLoads:[carga],vendas,documentos:(window.role==='protocol'?['c1','c2','c3']:['c1']).map(cargaId=>({cargaId,categoria:'XML NF',validationStatus:'RECEBIDO'}))});
   useEffect(()=>{window.addInvoice=cargaId=>setData(previous=>({...previous,documentos:[...previous.documentos,{cargaId,categoria:'PDF NF',validationStatus:'RECEBIDO'}]}));window.confirmOrder=()=>setData({...data,cargas:[{...data.cargas[0],ordemRevisadaEm:'2026-12-18'}]});},[data]);
   async function commit({action,stage,cargaId,cargaIds}){
    if(action==='OS_PROTOCOL_CREATE'){
@@ -35,7 +35,7 @@ const harness=build({
     {...load,etapasConcluidas:{...load.etapasConcluidas,[stage]:{em:'2026-12-18'}}}:load)}));
    return {cargaId};
   }
-  return <Home orderStages={canView&&<Stages data={data} currentUser={{perfil:'MASTER',nome:'Juliana da Silva Pinto'}} canEdit={canEdit} onCommit={commit}/>}
+  return <Home orderStages={canView&&<Stages data={data} currentUser={{perfil:window.role==='pallet'?'OPERADOR_GERAL':'MASTER',nome:'Operadora',permissoes:{vendas:true}}} canEdit={canEdit} onCommit={commit}/>}
    shortcuts={canView?[{id:'clientes',label:'Clientes',open:()=>window.events.push('clientes')}]:[]}
    loads={data.cargas} onOpenLoad={canView?id=>window.events.push(id):undefined}
    onOpenLoads={canView?()=>window.events.push('cargas'):undefined}
@@ -47,7 +47,7 @@ const harness=build({
   builder.onResolve({filter:/OrdersWorkspace\.jsx$/},()=>({path:'workspace',namespace:'fixture'}));
   builder.onResolve({filter:/^\.\/supabase$/},()=>({path:'supabase',namespace:'fixture'}));
   builder.onLoad({filter:/^workspace$/,namespace:'fixture'},()=>({resolveDir:process.cwd(),contents:"export {PrintOSDocuments} from './apps/web/src/OrdersWorkspace';export default function Workspace({editOSCorrections,focusCargaId,operationStage}){return editOSCorrections?focusCargaId+':'+operationStage:null;}"}));
-  builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:"export const supabase=window.role==='gmail'?{functions:{invoke:async(name,{body})=>{window.events.push(body.action);if(body.action==='SEARCH_OS_DOCUMENTS'){window.searchedLoad=body.cargaId;return {data:{imported:1,documents:[{id:'d1',categoria:'NF PALLETS',numero:'459138',novo:true}]}};}return {data:{warnings:[]}};}}}:null;export const getAuthContext=()=>null;"}));
+  builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:"export const supabase=['gmail','pallet'].includes(window.role)?{functions:{invoke:async(name,{body})=>{window.events.push(body.action);if(body.action==='SEARCH_PALLET_INVOICE'){window.palletRequest=body;return {data:{numbers:['459138'],waitingForSave:!!body.reservationId}};}if(body.action==='SEARCH_OS_DOCUMENTS'){window.searchedLoad=body.cargaId;return {data:{imported:1,documents:[{id:'d1',categoria:'NF PALLETS',numero:'459138',novo:true}]}};}return {data:{warnings:[]}};}}}:null;export const getAuthContext=()=>null;"}));
  }}]
 });
 
@@ -351,4 +351,20 @@ test('comprovante localizado exige a mesma OS, pagador, beneficiário e autentic
  assert.equal(classifyCustomerPayment(pdf,'OS 000015 e OS 000016',scope),null);
  assert.equal(classifyCustomerPayment(pdf+'\nPAGAMENTO AGENDADO','OS 000015',scope),null);
  assert.equal(classifyCustomerPayment(pdf,'OS 000015',{...scope,payer:'12345678000190'}),null);
+});
+
+test('Implantação abre a busca de paletes pela reserva para um operador e orienta a gravação',async()=>{
+ const dom=await fixture('pallet');const w=dom.window,d=w.document;
+ try{
+  const panel=d.querySelector('.home-stage-panel');
+  [...panel.querySelectorAll('button')].find(button=>button.textContent.includes('OS-000013')).click();
+  for(let i=0;i<100&&!panel.querySelector('[aria-label="NF de paletes"]');i++)await new Promise(r=>setTimeout(r,5));
+  const pallet=panel.querySelector('[aria-label="NF de paletes"]');
+  assert(pallet);
+  pallet.querySelector('button').click();
+  for(let i=0;i<100&&!pallet.querySelector('[role="status"]');i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(w.palletRequest.reservationId,'reserved-13');
+  assert.equal(w.palletRequest.cargaId,undefined);
+  assert.match(pallet.querySelector('[role="status"]').textContent,/459138.*Clique em Gravar/);
+ }finally{w.close();}
 });
