@@ -1,4 +1,4 @@
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabase.js';
 import {activeLink,canLink,driverName,plateKey,validPlate,vehicleDriver,vehicleMatchesPlate} from './frota-vinculos.mjs';
 import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
@@ -10,7 +10,7 @@ const pretty=v=>v?new Date(v).toLocaleString('pt-BR'):'';
 const vehicleNotices=v=>[!v.proprietario_nome?'Proprietário a conferir':null,!v.crlv_referencia?'CRLV a conferir':null,!v.rntrc?'RNTRC a conferir':null,!(Number(v.capacidade_kg)>0)?'Capacidade a conferir':null,v.ativo===false?'Veículo não liberado para transporte':null].filter(Boolean);
 const carrierLabel=(vehicle,link)=>link?.transportadora_nome_snapshot||vehicle?.transportadora_nome||'Transportadora não informada';
 
-export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged,compact=false,focused=false}){
+export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged,compact=false,focused=false,initialEditLinked=false}){
  const [vehicles,setVehicles]=useState([]),[links,setLinks]=useState([]),[registeredDrivers,setRegisteredDrivers]=useState([]);
  const [vehicle,setVehicle]=useState(emptyVehicle),[editingVehicleId,setEditingVehicleId]=useState('');
  const [choice,setChoice]=useState(()=>({...emptyLink,motorista_operacional_id:initialDriverId}));
@@ -72,7 +72,27 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
   }catch(e){setMessage(e.message);}
   finally{setBusy(false);}
  }
+ const openedEditor=useRef(false);
+ useEffect(()=>{
+  if(!initialEditLinked||!isAdmin||!selectedVehicle||openedEditor.current)return;
+  openedEditor.current=true;
+  editExisting(selectedVehicle);
+ },[initialEditLinked,isAdmin,selectedVehicle]);
  function cancelEdit(){setEditingVehicleId('');setVehicle(emptyVehicle);}
+ async function saveCapacity(){
+  await transact(async()=>{
+   const {empresaId}=await admin();
+   const current=vehicleById.get(editingVehicleId);
+   const kg=Number(vehicle.capacidade_kg);
+   if(!current||!Number.isSafeInteger(kg)||kg<=0||kg>2147483647)throw Error('Informe a capacidade em kg inteiros positivos.');
+   const update=supabase.from('fc_veiculos').update({capacidade_kg:kg,updated_at:new Date().toISOString()})
+    .eq('empresa_id',empresaId).eq('id',current.id);
+   const scoped=current.capacidade_kg==null?update.is('capacidade_kg',null):update.eq('capacidade_kg',current.capacidade_kg);
+   const result=await scoped.select('id,capacidade_kg').single();
+   if(result.error||Number(result.data?.capacidade_kg)!==kg)throw Error('A capacidade não foi confirmada. Atualize a ficha e tente novamente.');
+   return 'Capacidade do conjunto salva.';
+  });
+ }
  async function saveVehicle(event){
   event.preventDefault();
   await transact(async()=>{
@@ -177,6 +197,8 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    <label>Placa do cavalo<input required value={vehicle.placa} onChange={e=>setVehicle(v=>({...v,placa:e.target.value}))} placeholder="AAA1B23" maxLength={8}/></label>
    {['carreta1','carreta2','carreta3'].map((key,index)=><label key={key}>Placa da carreta {index+1} (opcional)<input value={vehicle[key]} onChange={e=>setVehicle(v=>({...v,[key]:e.target.value}))} maxLength={8}/></label>)}
    <label>Capacidade máxima do conjunto (kg)<input type="number" min="1" step="1" value={vehicle.capacidade_kg} onChange={e=>setVehicle(v=>({...v,capacidade_kg:e.target.value}))}/></label>
+   {editingVehicleId&&<button type="button" disabled={busy||!(Number(vehicle.capacidade_kg)>0)||
+    Number(vehicle.capacidade_kg)===Number(vehicleById.get(editingVehicleId)?.capacidade_kg)} onClick={saveCapacity}>Salvar somente a capacidade</button>}
    <label>Nome completo do proprietário<input required value={vehicle.proprietario_nome} onChange={e=>setVehicle(v=>({...v,proprietario_nome:e.target.value}))}/></label>
    <label>Chave Pix do frete<input required autoComplete="off" value={vehicle.chave_pix} onChange={e=>setVehicle(v=>({...v,chave_pix:e.target.value}))}/></label>
    <details><summary>Transportadora (opcional)</summary>
