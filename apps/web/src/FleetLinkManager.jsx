@@ -101,14 +101,18 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    const carretas=[vehicle.carreta1,vehicle.carreta2,vehicle.carreta3].map(plateKey).filter(Boolean);
    if(!vehicle.proprietario_nome.trim()||!vehicle.chave_pix.trim())throw Error('Informe o nome do proprietário e a chave Pix do frete.');
    if(!validPlate(plate)||carretas.some(p=>!validPlate(p)))throw Error('Confira as placas do cavalo e das carretas.');
-   const result=await supabase.rpc('fc_gravar_ficha_veiculo',{
-    p_id:editingVehicleId||null,p_placa:plate,p_proprietario:vehicle.proprietario_nome,
-    p_carretas:carretas,p_pix:vehicle.chave_pix,p_capacidade_kg:vehicle.capacidade_kg?Number(vehicle.capacidade_kg):null,
+   const args={
+    p_placa:plate,p_proprietario:vehicle.proprietario_nome,p_carretas:carretas,p_pix:vehicle.chave_pix,
+    p_capacidade_kg:vehicle.capacidade_kg?Number(vehicle.capacidade_kg):null,
     p_transportadora:{nome:vehicle.transportadora_nome,cnpj:vehicle.transportadora_cnpj.replace(/\D/g,''),whatsapp:vehicle.transportadora_whatsapp.replace(/\D/g,'')}
-   });
-   if(result.error)throw Error(result.error.code==='23505'?'Placa já cadastrada. Utilize Editar veículo.':result.error.message);
+   };
+   if(!editingVehicleId&&(!selectedDriver||driverLink))throw Error('Selecione um motorista sem caminhão vinculado para gravar o conjunto.');
+   const result=editingVehicleId?
+    await supabase.rpc('fc_gravar_ficha_veiculo',{p_id:editingVehicleId,...args}):
+    await supabase.rpc('fc_gravar_conjunto_do_motorista',{p_motorista_id:selectedDriver.id,...args});
+   if(result.error)throw Error(result.error.code==='23505'?'Já existe uma ficha com esta placa ou vínculo. Atualize e use a ficha existente.':result.error.message);
    cancelEdit();
-   return 'Ficha do veículo salva.';
+   return editingVehicleId?'Ficha do veículo salva.':'Caminhão cadastrado e vinculado ao motorista.';
   });
  }
  async function linkDriver(event){
@@ -205,7 +209,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    {[['transportadora_nome','Nome da transportadora'],['transportadora_cnpj','CNPJ da transportadora'],['transportadora_whatsapp','WhatsApp da transportadora']].map(([key,label])=><label key={key}>{label}<input value={vehicle[key]} onChange={e=>setVehicle(v=>({...v,[key]:e.target.value}))}/></label>)}
    </details>
    <div className="ft-fleet-actions">
-    <button type="submit" disabled={busy}>{editingVehicleId?'SALVAR ALTERAÇÕES DO VEÍCULO':'CADASTRAR VEÍCULO'}</button>
+    <button type="submit" disabled={busy}>{editingVehicleId?'SALVAR ALTERAÇÕES DO VEÍCULO':'CADASTRAR E VINCULAR CAMINHÃO'}</button>
     {editingVehicleId&&<button type="button" disabled={busy} onClick={cancelEdit}>CANCELAR EDIÇÃO</button>}
    </div>
   </form>}
