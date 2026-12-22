@@ -1,3 +1,5 @@
+import {warehouseInvoiceCosts} from '../orders-workflow/warehouse-invoice-cost.mjs';
+import {loadDistributionItems,validatePlannedDistribution} from '../orders-workflow/load-sale-products.mjs';
 import {isCsnPalletInvoice} from '../orders-workflow/domain.mjs';
 import {getDocumentProxy,extractText} from 'npm:unpdf@1.8.1';
 import {decodeBytes,partsOf} from './domain.mjs';
@@ -194,7 +196,15 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
   if(!docs.some((doc:any)=>doc.cargaId===load.id&&doc.categoria===(isCsnPalletInvoice(invoice.metadata)?'NF PALLETS':'XML NF')&&doc.gmailSourceId===invoice.id))
    throw Error('O XML da NF-e '+invoice.metadata.number+' ainda não pôde ser anexado. Use Buscar NF de paletes no Gmail na Implantação ou confira os documentos de compra.');
  }
- const {payment,totalFiscalCentavos}=reservationInvoiceFields(scoped.filter(source=>!isCsnPalletInvoice(source.metadata)));
+ const purchases=scoped.filter(source=>!isCsnPalletInvoice(source.metadata));
+ const products=(after.produtos||[]).filter((product:any)=>(order?.itens||load.itens||[]).some((item:any)=>item.produtoId===product.id));
+ const supplier=(after.fornecedores||[]).find((item:any)=>item.id===(order?.fornecedorId||load.fornecedorId));
+ const fiscal=warehouseInvoiceCosts(purchases,{buyer:{cnpj:buyer},supplier,products});
+ if(fiscal?.itens.length&&!fiscal.unmatched.length){
+  load.nfQuantidadesPorProduto=fiscal.itens.map(({produtoId,produto,qtd})=>({produtoId,produto,qtd}));
+  validatePlannedDistribution(load.distribuicaoPlanejada||[],loadDistributionItems(after,load),load.clientesDestinoIds||[]);
+ }
+ const {payment,totalFiscalCentavos}=reservationInvoiceFields(purchases);
  if(order&&payment&&JSON.stringify(paymentDays(order.pagamento))===JSON.stringify(paymentDays(payment.term))){
   const {dataBasePagamento,vencimentosPagamento}=payment;
   Object.assign(order,{dataBasePagamento,vencimentosPagamento});

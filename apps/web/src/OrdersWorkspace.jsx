@@ -15,7 +15,7 @@ import {ordersForUnit} from './orders-unit-scope.mjs';
 import {operationalRules} from '../../../supabase/functions/orders-workflow/operational-rules.mjs';
 import FtActionIcon from './FtActionIcon.jsx';
 import {customerRegisteredTerms} from './supplier-terms-selection.mjs';
-import {loadSaleProducts} from '../../../supabase/functions/orders-workflow/load-sale-products.mjs';
+import {loadSaleProducts,validatePlannedDistribution,belongsToLoad,countsForDistribution} from '../../../supabase/functions/orders-workflow/load-sale-products.mjs';
 import {supplierBuyerCode} from '../../../supabase/functions/orders-workflow/supplier-buyer-codes.mjs';
 import {useForteViewState,useForteTabs,useForteLayer} from './use-forte-navigation.js';
 import {getFile,openFile} from './fileStore';
@@ -78,6 +78,43 @@ export function fiscalUnitCosts(fiscal){
  return new Map([...totals].map(([id,{quantity,cents}])=>[id,Number((cents/100/quantity).toFixed(6))]));
 }
 
+function PlannedCustomerDistribution({form,set,customers,ids}){
+ const products=[...new Map(form.itens.filter(item=>item.produtoId).map(item=>[item.produtoId,item])).values()];
+ const plan=(form.distribuicaoPlanejada||[]).filter(row=>ids.includes(row.clienteId)&&products.some(product=>product.produtoId===row.produtoId));
+ if(!ids.length||!products.length)return null;
+ return <section className="ow-record" aria-label="Distribuição por cliente">
+  <h4>Distribuição por cliente</h4>
+  <p>Informe os sacos por cliente. A quantidade da compra fica na seção Produtos.</p>
+  {ids.map(id=><fieldset key={id} className="ow-grid">
+   <legend>{customerDisplayName(customers.find(customer=>customer.id===id))||'Cliente do pedido'}</legend>
+   {products.map(product=>{
+    const selected=plan.find(row=>row.clienteId===id&&row.produtoId===product.produtoId);
+    return <Input key={product.produtoId} type="number" min="0" step="1"
+     label={product.produto||product.produtoId} value={selected?.qtd??''} onChange={qtd=>set({...form,
+      distribuicaoPlanejada:[...plan.filter(row=>row!==selected),...(qtd!==''&&Number(qtd)!==0?
+       [{clienteId:id,produtoId:product.produtoId,qtd}]:[])]})}/>;
+   })}
+  </fieldset>)}
+  <ul>{products.map(product=>{
+   const total=form.itens.filter(item=>item.produtoId===product.produtoId).reduce((sum,item)=>sum+Number(item.qtd||0),0);
+   const allocated=plan.filter(row=>row.produtoId===product.produtoId).reduce((sum,row)=>sum+Number(row.qtd||0),0);
+   return <li key={product.produtoId}>{product.produto||product.produtoId} · {allocated} de {total} sacos · {allocated>total?'Excesso: '+(allocated-total):'Saldo: '+(total-allocated)}</li>;
+  })}</ul>
+ </section>;
+}
+function plannedSaleItems(state,load,clienteId){
+ if(!load||!clienteId)return [];
+ const products=loadSaleProducts(state,load.id);
+ return (load.distribuicaoPlanejada||[]).filter(row=>row.clienteId===clienteId).flatMap(row=>{
+  const product=products.find(item=>item.id===row.produtoId);
+  if(!product)return [];
+  const sold=(state.vendas||[]).filter(sale=>sale.produtoId===row.produtoId&&sale.clienteId===clienteId&&belongsToLoad(sale,load)&&countsForDistribution(sale))
+   .reduce((sum,sale)=>sum+Number(sale.qtd||0),0);
+  const qtd=Math.min(Number(row.qtd)-sold,product.saldoNaCarga);
+  return qtd>0?[{...blankItem(),produtoId:product.id,marca:product.marca,qtd,precoUnitario:salePrice(state,clienteId,product.id,load.id)}]:[];
+ });
+}
+
 function PurchaseDestination({form,set,units=[],routes=[],customers=[],empresaId,explicit=false,blocked=false,implantation=false,onUseCentralCustomer,onCreateCustomer}){
  const [addingCustomer,setAddingCustomer]=useState(false);
  const warehouses=[...new Set(units.filter(u=>u.ativo!==false&&u.nome).map(u=>u.nome))];
@@ -118,7 +155,7 @@ function PurchaseDestination({form,set,units=[],routes=[],customers=[],empresaId
    return <div className="ow-quick-tools" key={id}>
     <span>{name}</span>
     <button type="button" className="secondary" aria-label={'Remover '+name}
-     onClick={()=>set({...form,clientesDestinoIds:ids.filter(value=>value!==id)})}>Remover</button>
+     onClick={()=>set({...form,clientesDestinoIds:ids.filter(value=>value!==id),distribuicaoPlanejada:(form.distribuicaoPlanejada||[]).filter(row=>row.clienteId!==id)})}>Remover</button>
    </div>;
   })}
   {addingCustomer&&<SaleCustomerSearch label="Outro cliente do pedido"
@@ -126,6 +163,7 @@ function PurchaseDestination({form,set,units=[],routes=[],customers=[],empresaId
    onSelectCentral={onUseCentralCustomer?async row=>{await onUseCentralCustomer(row,true);setAddingCustomer(false);}:undefined}/>}
   {ids.length>0&&!addingCustomer&&<button type="button" className="secondary" onClick={()=>setAddingCustomer(true)}>Incluir outro cliente</button>}
   {onCreateCustomer&&<button className="secondary" type="button" onClick={()=>onCreateCustomer(ids.length>0)}>Cadastrar cliente no pedido</button>}
+  {implantation&&<PlannedCustomerDistribution form={form} set={set} customers={destinationCustomers} ids={ids}/>}
  </>}
  {(choice==='direct'||choice==='custom')&&<Input label="Destino / endereço" aria-invalid={blocked||undefined} value={form.destino}
   list={choice==='custom'?'ow-purchase-destination':undefined} onChange={destino=>set({...form,destino})}/>}
@@ -340,10 +378,11 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const [dossierFocus,setDossierFocus]=useState(focusCargaId);
  const [tab,setTab]=useForteTabs(tabsKey,initialTab,directScopedPanel?[initialTab]:(standalone||initialTab==='dossie')?['fornecedor','venda','ordem','cargas','dossie']:['fornecedor','venda','ordem','cargas'],{resetOnMount:standalone||directOrder||!!operationStage||scopedEditor||initialTab==='dossie'}),[supplier,setSupplier]=useState(()=>initialTab==='fornecedor'?recoverPurchase(saleIds.length?{...blank(),...purchaseSeed(data,saleIds)}:blank()):blank()),[loading,setLoading]=useState(()=>{const c=(data.cargas||[]).find(c=>c.id===focusCargaId);return c?{...blank(),...c,cargaId:c.id,codigoClienteFornecedor:c.codigoFornecedor||supplierBuyerCode((data.fornecedores||[]).find(f=>f.id===c.fornecedorId),(data.unidades||[]).find(u=>u.id===c.unidadeId)),pagamento:c.condicaoFornecedor||'',origem:c.localCarregamento||c.origem||'',evidencia:c.evidenciaPedido||c.numeroPedidoFornecedor||''}:blank();}),[sale,setSale]=useState(()=>{
   const customer=onCloseImplantationSale&&(data.clientes||[]).find(row=>row.id===initialSaleCustomerId&&row.ativo!==false);
+  const planned=customer?plannedSaleItems(data,(data.cargas||[]).find(row=>row.id===focusCargaId),customer.id):[];
   return {osVendaId:onCloseImplantationSale?focusCargaId:'',clienteId:customer?.id||'',ordemCompraCliente:'',
    vendedorId:customer?.vendedorResponsavelId||'',destino:customer?.endereco||
     [customer?.logradouro,customer?.numero,customer?.bairro,customer?.cidade,customer?.uf].filter(Boolean).join(', '),
-   formaPagamento:'',condicaoPagamento:customer?.condicaoPagamento||'',fretePorTon:0,freteIncluso:false,itens:[blankItem()]};
+   formaPagamento:'',condicaoPagamento:customer?.condicaoPagamento||'',fretePorTon:0,freteIncluso:false,itens:planned.length?planned:[blankItem()]};
  }),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[preview,setPreview]=useState(null),[expanded,setExpanded]=useState(focusCargaId),[filters,setFilters]=useForteViewState('order-filters',{query:'',status:'',from:'',to:''},currentUser?.authUserId||currentUser?.id||'');const lock=useRef(false),pending=useRef(new Map());
  const [quickRegistry,setQuickRegistry]=useState(null);
  useForteLayer('pedidos-ft-cadastro-'+(standalone?'standalone':'embedded'),quickRegistry,setQuickRegistry);
@@ -368,7 +407,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   if(tab!=='fornecedor'||(!supplier.id&&(purchaseContext||generatedPurchase)))return;
   const key=draftKey(supplier.id||supplier.intakeId);
   if(!key)return;
-  const fields=Object.fromEntries([...Object.keys(blank()),'destinoEstoqueUnidadeId','destinoOutro','clienteDestino','clienteDestinoId','clientesDestinoIds','veiculoId','placaVeiculo','freteMotoristaId','gmailInvoiceSourceId','origemPreenchimento','codigoClienteFornecedor','numeroPedidoFornecedor'].filter(field=>field in supplier).map(field=>[field,supplier[field]]));
+  const fields=Object.fromEntries([...Object.keys(blank()),'destinoEstoqueUnidadeId','destinoOutro','clienteDestino','clienteDestinoId','clientesDestinoIds','distribuicaoPlanejada','veiculoId','placaVeiculo','freteMotoristaId','gmailInvoiceSourceId','origemPreenchimento','codigoClienteFornecedor','numeroPedidoFornecedor'].filter(field=>field in supplier).map(field=>[field,supplier[field]]));
   try {
    const prior=localStorage.getItem(key);
    const unchanged=editorBaseline.current?.value===JSON.stringify(supplier);
@@ -469,11 +508,12 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const centralCustomerLock=useRef(false);
  function selectSaleCustomer(customer,registry=data){
   const clienteId=customer?.id||'';
+  const planned=plannedSaleItems(registry,activeSaleLoad,clienteId);
   setSale(old=>({...old,clienteId,ordemCompraCliente:'',
    vendedorId:customer?.vendedorResponsavelId||old.vendedorId,
    destino:customer?.endereco||[customer?.logradouro,customer?.numero,customer?.bairro,customer?.cidade,customer?.uf].filter(Boolean).join(', '),
    condicaoPagamento:customer?.condicaoPagamento||'',
-   itens:old.itens.map(item=>({...item,itemOrdemCompraCliente:'',precoUnitario:salePrice(registry,clienteId,item.produtoId,old.osVendaId)})),
+   itens:planned.length?planned:old.itens.map(item=>({...item,itemOrdemCompraCliente:'',precoUnitario:salePrice(registry,clienteId,item.produtoId,old.osVendaId)})),
   }));
  }
  async function selectCentralSaleCustomer(row,forForm='venda',appendCustomer=false){
@@ -641,11 +681,12 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  };
  const changeItem=(form,set,index,patch)=>set({...form,palletQuantidadeAjustada:'',justificativaPallets:'',itens:form.itens.map((i,n)=>n===index?{...i,...patch}:i)});
  function items(form,set,commercial=false){
- const warehousePricing=!commercial&&form===supplier&&showWarehouseCost;const blocks=commercial?null:purchaseBlocks(form);const scoped=!!(commercial&&form.osVendaId);let osProducts=[];if(scoped){try{osProducts=loadSaleProducts(data,form.osVendaId);}catch{}}const products=commercial?(scoped?osProducts:(data.produtos||[])).filter(isResaleProduct):supplierProducts(data,form.fornecedorId).filter(p=>!supplierLocationPrices(data,form.fornecedorId,p.id).length||supplierCost(data,form.fornecedorId,p.id,form.modalidadeCompra,form.origem,form.unidadeId)!=null||form.itens.some(i=>i.produtoId===p.id));return <><h3>Produtos</h3>{form.itens.map((i,index)=><div className="ow-item" key={index}>{commercial&&!scoped&&<SearchSelect label={'Marca '+(index+1)} value={i.marca} options={brands.map(x=>({value:x,label:x}))} onChange={marca=>changeItem(form,set,index,{marca,produtoId:'',precoUnitario:''})}/>}<SearchSelect label={'Produto '+(index+1)} invalid={blocks?.product(i)} value={i.produtoId} options={products.filter(p=>!commercial||scoped||p.marca===i.marca).map(p=>({value:p.id,label:scoped?p.nome+" — saldo "+p.saldoNaCarga:p.nome}))} onChange={produtoId=>changeItem(form,set,index,{produtoId,...(!commercial&&produtoId!==i.produtoId?{precoTabelaOS:undefined}:{}),...(scoped?{marca:products.find(p=>p.id===produtoId)?.marca||''}:{}),[commercial?'precoUnitario':'custoUnitario']:commercial?salePrice(data,form.clienteId,produtoId,form.osVendaId):supplierCost(data,form.fornecedorId,produtoId,form.modalidadeCompra,form.origem,form.unidadeId)??''})}/><div className="ow-grid"><Input label={'Quantidade '+(index+1)} aria-invalid={blocks?.quantity(i)||undefined} type="number" min="1" step="1" value={i.qtd} onChange={qtd=>changeItem(form,set,index,{qtd})}/>{warehousePricing?<Input label={'Custo unitário da NF-e '+(index+1)} type="number" readOnly step="any"
+ const officialPurchase=!commercial&&Boolean(form.ciplanPortalNumber);
+ const warehousePricing=!commercial&&form===supplier&&showWarehouseCost;const blocks=commercial?null:purchaseBlocks(form);const scoped=!!(commercial&&form.osVendaId);let osProducts=[];if(scoped){try{osProducts=loadSaleProducts(data,form.osVendaId);}catch{}}const products=commercial?(scoped?osProducts:(data.produtos||[])).filter(isResaleProduct):supplierProducts(data,form.fornecedorId).filter(p=>!supplierLocationPrices(data,form.fornecedorId,p.id).length||supplierCost(data,form.fornecedorId,p.id,form.modalidadeCompra,form.origem,form.unidadeId)!=null||form.itens.some(i=>i.produtoId===p.id));return <><h3>Produtos</h3>{form.itens.map((i,index)=><div className="ow-item" key={index}>{commercial&&!scoped&&<SearchSelect label={'Marca '+(index+1)} value={i.marca} options={brands.map(x=>({value:x,label:x}))} onChange={marca=>changeItem(form,set,index,{marca,produtoId:'',precoUnitario:''})}/>}<SearchSelect label={'Produto '+(index+1)} invalid={blocks?.product(i)} value={i.produtoId} options={products.filter(p=>!commercial||scoped||p.marca===i.marca).map(p=>({value:p.id,label:scoped?p.nome+" — saldo "+p.saldoNaCarga:p.nome}))} onChange={produtoId=>changeItem(form,set,index,{produtoId,...(!commercial&&produtoId!==i.produtoId?{precoTabelaOS:undefined}:{}),...(scoped?{marca:products.find(p=>p.id===produtoId)?.marca||''}:{}),[commercial?'precoUnitario':'custoUnitario']:commercial?salePrice(data,form.clienteId,produtoId,form.osVendaId):supplierCost(data,form.fornecedorId,produtoId,form.modalidadeCompra,form.origem,form.unidadeId)??''})}/><div className="ow-grid"><Input label={(officialPurchase?'Quantidade da compra ':'Quantidade ')+(index+1)} readOnly={officialPurchase} aria-invalid={blocks?.quantity(i)||undefined} type="number" min="1" step="1" value={i.qtd} onChange={qtd=>changeItem(form,set,index,{qtd})}/>{warehousePricing?<Input label={'Custo unitário da NF-e '+(index+1)} type="number" readOnly step="any"
    value={warehouseUnitCosts.get(i.produtoId)??''}/>:implantationPricing&&!commercial?<Input label={'Preço de tabela '+(index+1)} type="number" min="0.01" step="0.01"
   readOnly={!isCreditMaster||!i.produtoId}
   value={i.precoTabelaOS??(data.produtos||[]).find(product=>product.id===i.produtoId)?.precoTabela??''}
-  onChange={isCreditMaster&&i.produtoId?precoTabelaOS=>changeItem(form,set,index,{precoTabelaOS}):undefined}/>:<Input label={(commercial?'Preço unitário ':'Custo unitário ')+(index+1)} aria-invalid={blocks?.cost(i)||undefined} type="number" min="0.01" step={commercial?'0.01':'0.0001'} readOnly={!commercial} value={commercial?i.precoUnitario:form.gmailInvoiceSourceId?i.custoUnitario:supplierCost(data,form.fornecedorId,i.produtoId,form.modalidadeCompra,form.origem,form.unidadeId)??''} onChange={value=>changeItem(form,set,index,{[commercial?'precoUnitario':'custoUnitario']:value})}/>}</div>{commercial&&form.ordemCompraCliente?.trim()&&<Input label={'Item da ordem de compra '+(index+1)+' (opcional)'} inputMode="numeric" value={i.itemOrdemCompraCliente} onChange={itemOrdemCompraCliente=>changeItem(form,set,index,{itemOrdemCompraCliente})}/>}<small>{commercial?'Preço de venda: alterações são conferidas conforme a permissão do seu perfil.':warehousePricing?(warehouseUnitCosts.has(i.produtoId)?warehouseInvoiceLabel:warehouseMissingCost):implantationPricing?'Somente o perfil Master pode ajustar o preço de tabela neste pedido.':'Custo automático: preço negociado para o fornecedor e a expedição; sem preço específico, confira o cadastro.'}</small><button type="button" className="secondary" onClick={()=>set({...form,itens:form.itens.filter((_,n)=>n!==index)})}>Remover produto</button></div>)}<button type="button" className={blocks&&!form.itens.length?'secondary ow-blocking-note':'secondary'} onClick={()=>set({...form,itens:[...form.itens,blankItem()]})}>+ Adicionar produto</button></>;}
+  onChange={isCreditMaster&&i.produtoId?precoTabelaOS=>changeItem(form,set,index,{precoTabelaOS}):undefined}/>:<Input label={(commercial?'Preço unitário ':'Custo unitário ')+(index+1)} aria-invalid={blocks?.cost(i)||undefined} type="number" min="0.01" step={commercial?'0.01':'0.0001'} readOnly={!commercial} value={commercial?i.precoUnitario:form.gmailInvoiceSourceId?i.custoUnitario:supplierCost(data,form.fornecedorId,i.produtoId,form.modalidadeCompra,form.origem,form.unidadeId)??''} onChange={value=>changeItem(form,set,index,{[commercial?'precoUnitario':'custoUnitario']:value})}/>}</div>{commercial&&form.ordemCompraCliente?.trim()&&<Input label={'Item da ordem de compra '+(index+1)+' (opcional)'} inputMode="numeric" value={i.itemOrdemCompraCliente} onChange={itemOrdemCompraCliente=>changeItem(form,set,index,{itemOrdemCompraCliente})}/>}<small>{commercial?'Preço de venda: alterações são conferidas conforme a permissão do seu perfil.':warehousePricing?(warehouseUnitCosts.has(i.produtoId)?warehouseInvoiceLabel:warehouseMissingCost):implantationPricing?'Somente o perfil Master pode ajustar o preço de tabela neste pedido.':'Custo automático: preço negociado para o fornecedor e a expedição; sem preço específico, confira o cadastro.'}</small>{!officialPurchase&&<button type="button" className="secondary" onClick={()=>set({...form,itens:form.itens.filter((_,n)=>n!==index)})}>Remover produto</button>}</div>)}{!officialPurchase&&<button type="button" className={blocks&&!form.itens.length?'secondary ow-blocking-note':'secondary'} onClick={()=>set({...form,itens:[...form.itens,blankItem()]})}>+ Adicionar produto</button>}</>;}
  function sum(form,commercial=false){let weight=0,total=0,suggestion=0,palletError='';form.itens.forEach(i=>{const p=(data.produtos||[]).find(p=>p.id===i.produtoId),q=Number(i.qtd||0);weight+=q*Number(p?.pesoKg||0);total+=q*Number(commercial?i.precoUnitario:supplierCost(data,form.fornecedorId,i.produtoId,form.modalidadeCompra,form.origem,form.unidadeId)||0);});try{suggestion=palletQuantity(data,form.itens,form.regraPallets);}catch(e){palletError=e.message;}return {weight,total,suggestion,palletError};}
  function capacity(form,weight=sum(form).weight,request=tab==='fornecedor'){const m=(data.motoristas||[]).find(m=>m.id===form.motoristaId),linked=activeVehicleFor(form.motoristaId),max=Number(linked?linked.vehicle.capacidade_kg||0:m?.capacidadeMaximaKg||m?.capacidadeAlvoKg||m?.capacidade_operacional_kg||0);return {m,max,blocked:!!m&&!(request&&isDriverDraftSelectable(m)&&!isDriverSelectable(m))&&(!max||weight>max&&!request),above:weight>max,request,weight};}
  function capacityNotice(form,weight){const c=capacity(form,weight);return c.m&&<p className={c.blocked?'ow-error':'ow-hint'} role={c.blocked?'alert':undefined}>Carga: {c.weight.toLocaleString('pt-BR')} kg • capacidade máxima: {c.max>0?c.max.toLocaleString('pt-BR')+' kg':'Não informada'} • {!c.max?'Cadastre a capacidade do conjunto.':c.blocked?'Não é permitido expedir: reduza a quantidade ou selecione outro motorista.':c.above?'Pedido acima da capacidade: será exigida confirmação. A expedição deverá ser reduzida.':'disponível: '+(c.max-c.weight).toLocaleString('pt-BR')+' kg'}</p>;}
@@ -996,12 +1037,16 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const {clienteDestino,...purchase}=supplier;
   let out;
   try{
-   out=await run({...purchase,action:supplier.id?'SUPPLIER_EDIT':'SUPPLIER_CREATE',
+   const ids=purchaseCustomerIds(supplier);
+   const products=supplier.itens.map(item=>({...item,produto:(data.produtos||[]).find(p=>p.id===item.produtoId)?.nome}));
+   const plan=(supplier.distribuicaoPlanejada||[]).filter(row=>ids.includes(row.clienteId)&&products.some(item=>item.produtoId===row.produtoId));
+   const distribuicaoPlanejada=validatePlannedDistribution(supplier.destinoTipo==='VENDA DIRETA'?plan:[],products,ids);
+   out=await run({...purchase,distribuicaoPlanejada,action:supplier.id?'SUPPLIER_EDIT':'SUPPLIER_CREATE',
     fretePorTon:supplier.freteMotoristaId===supplier.motoristaId?supplier.fretePorTon:'',
     ...(standalone?{destinacaoExclusiva:true}:{}),vendaIds:saleIds,palletQuantidade:su.suggestion,
     itens:supplier.itens.map(i=>({...i,custoUnitario:supplier.gmailInvoiceSourceId?i.custoUnitario:
      supplierCost(data,supplier.fornecedorId,i.produtoId,supplier.modalidadeCompra,supplier.origem,supplier.unidadeId)}))});
-  }catch{return;}
+  }catch(error){setError(error.message);return;}
   clearPurchaseDraft(supplier.id||supplier.intakeId);
   setSupplier(blank());
   setInvoicePreview(null);
@@ -1105,6 +1150,9 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   const expeditions=supplierExpeditions(data,registered.id);
   const origin=expeditions.length===1?expeditions[0].nome:'';
   const fiscal=confirmation.fiscalGmail||(initialSupplierIntakeId==='ciplan:'+confirmation.numero?initialIntakeFiscal:null);
+  const registeredPlan=confirmation.distribuicaoPlanejada||[];
+  const planCustomers=[...new Set(registeredPlan.map(item=>item.clienteId))];
+  const firstCustomer=(data.clientes||[]).find(customer=>customer.id===planCustomers[0]&&customer.ativo!==false);
   const next={...blank(),...intakeDriverFields(fiscal),numero:confirmation.os,fornecedorId:registered.id,unidadeId:buyer.id,origem:origin,ciplanPortalNumber:confirmation.numero,
    numeroPedidoFornecedor:confirmation.numero,origemPreenchimento:'PORTAL CIPLAN — Gmail fiscal',
    destinoTipo:'A DEFINIR',modalidadeFrete:ciplanPortalFreight,pagamento:fiscal?.payment?.term||ciplanPortalPayment,
@@ -1113,7 +1161,9 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     custoUnitario:item.produtoId?supplierCost(data,registered.id,item.produtoId,'PADRAO',origin,buyer.id)??'':''}))};
   setError('');setMessage('');setPreview(null);setInvoicePreview(null);setGeneratedPurchase(null);setPurchaseContext('');
   setDossierFocus('');setExpanded('');
-  setSupplier(next);editorBaseline.current={tab:'fornecedor',value:JSON.stringify(next)};
+  const draft=firstCustomer?{...purchaseWithCustomer({...next,destinoTipo:'VENDA DIRETA'},firstCustomer),
+   clientesDestinoIds:planCustomers,distribuicaoPlanejada:registeredPlan}:next;
+  setSupplier(draft);editorBaseline.current={tab:'fornecedor',value:JSON.stringify(draft)};
   setTab('fornecedor');window.scrollTo({top:0,behavior:'instant'});
  }
  function openSupplierIntake(row){

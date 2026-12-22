@@ -88,7 +88,8 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const plannedIds=selected?.clientesDestinoIds??[selected?.clienteDestinoId].filter(Boolean);
  const plannedCustomers=plannedIds.map(id=>(data.clientes||[]).find(row=>row.id===id)).filter(Boolean);
  const nextCustomer=plannedCustomers.find(cliente=>cliente.ativo!==false&&!linkedSales.some(sale=>sale.clienteId===cliente.id));
- const canAddPlannedSale=stage.id==='implantacao'&&selected?.destinoTipo==='VENDA DIRETA'&&saleGroups.length>0&&nextCustomer&&loadSaleProducts(data,selected.id).length>0;
+ const hasDistributionBalance=Boolean(stage.id==='implantacao'&&selected?.destinoTipo==='VENDA DIRETA'&&
+  !selected.finalizadaEm&&loadSaleProducts(data,selected.id).length>0);
  const editingImplantationSale=stage?.id==='implantacao'&&selected&&implantationSale?.cargaId===selected.id;
  function purchaseSavedForImplantation(cargaId,clienteId){
   setLoadId(cargaId);
@@ -385,9 +386,14 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      <h4>Clientes do pedido</h4>
      <ul>{plannedCustomers.map(cliente=><li key={cliente.id}>
       {cliente.nomeFantasia||cliente.nome||cliente.razaoSocial}
+      <ul>{(selected.distribuicaoPlanejada||[]).filter(row=>row.clienteId===cliente.id).map(row=><li key={row.produtoId}>
+       {data.produtos?.find(product=>product.id===row.produtoId)?.nome||row.produtoId} · {row.qtd} sacos
+      </li>)}</ul>
+      {canEdit&&hasDistributionBalance&&cliente.ativo!==false&&<button type="button" className="secondary"
+       onClick={()=>setImplantationSale({cargaId:selected.id,clienteId:cliente.id})}>Lançar venda deste cliente</button>}
      </li>)}</ul>
     </section>}
-    {canEdit&&stage.id==='implantacao'&&selected.destinoTipo!=='GALPÃO'&&(saleGroups.length===0||canAddPlannedSale)&&
+    {canEdit&&stage.id==='implantacao'&&selected.destinoTipo!=='GALPÃO'&&(saleGroups.length===0||hasDistributionBalance)&&
      <button type="button" onClick={()=>setImplantationSale({cargaId:selected.id,
       clienteId:nextCustomer?.id||(implantationCustomer?.cargaId===selected.id&&saleGroups.length===0?implantationCustomer.clienteId:'')})}>
       {saleGroups.length?'Lançar venda para outro cliente':'Lançar venda'}

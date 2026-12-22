@@ -730,3 +730,31 @@ test('proposta usa peso da venda da própria OS sem mudar frete do motorista, ve
  assert.deepEqual(saved.vendas,state.vendas);
  assert.throws(()=>execute(saved,quote),/proposta foi atualizada/);
 });
+
+test('distribui os produtos da mesma NF entre dois clientes e mantém a venda de balcão separada',()=>{
+ const state=base();
+ state.cargas=[{id:'os9',numeroOS:'OS-000009',destinoTipo:'VENDA DIRETA',destinacaoExclusiva:true,qtd:890,itens:[{produtoId:'p',qtd:450,produto:'Extra Forte'},{produtoId:'q',qtd:440,produto:'CP II'}],
+  nfQuantidadesPorProduto:[{produtoId:'p',qtd:450,produto:'Extra Forte'},{produtoId:'q',qtd:440,produto:'CP II'}]}];
+ state.clientes.push({id:'gaucho',nome:'Gaúcho',limiteCredito:100000});
+ state.vendasBalcao=[{id:'balcao',cargaId:'os9',produtoId:'p',qtd:500}];
+ const sale={action:'SALE_CREATE',osVendaId:'os9',vendaNaImplantacao:true,vendedorId:'v',destino:'Obra',
+  formaPagamento:'PIX',condicaoPagamento:'À vista'};
+ const first=execute(state,{...sale,clienteId:'c',itens:[{produtoId:'p',marca:'CSN',qtd:350,precoUnitario:34}]}).state;
+ assert.throws(()=>execute(first,{...sale,clienteId:'gaucho',itens:[{produtoId:'p',marca:'CSN',qtd:101,precoUnitario:34}]}),/saldo disponível/);
+ const second=execute(first,{...sale,clienteId:'gaucho',itens:[{produtoId:'p',marca:'CSN',qtd:100,precoUnitario:34},
+  {produtoId:'q',marca:'CIPLAN',qtd:440,precoUnitario:34}]}).state;
+ assert.equal(second.cargas[0].qtdSemDestino,0);
+ assert.deepEqual(second.vendas.map(v=>[v.clienteId,v.produtoId,v.qtd]),[['c','p',350],['gaucho','p',100],['gaucho','q',440]]);
+ assert.deepEqual(second.vendasBalcao,state.vendasBalcao);
+});
+test('grava plano antes de lançar venda e bloqueia excesso no produto',()=>{
+ const state=base();
+ state.clientes.push({id:'gaucho',nome:'Gaúcho'});
+ const draft={...supplier,motoristaId:'',destinacaoExclusiva:true,destinoTipo:'VENDA DIRETA',destino:'Obra',
+  clientesDestinoIds:['c','gaucho'],itens:[{produtoId:'p',qtd:450}]};
+ const plan=[{clienteId:'c',produtoId:'p',qtd:350},{clienteId:'gaucho',produtoId:'p',qtd:100}];
+ const saved=execute(state,{...draft,distribuicaoPlanejada:plan}).state;
+ assert.deepEqual(saved.cargas[0].distribuicaoPlanejada,plan);
+ assert.equal(saved.vendas.length,0);
+ assert.throws(()=>execute(state,{...draft,distribuicaoPlanejada:[...plan.map(row=>row.clienteId==='gaucho'?{...row,qtd:101}:row)]}),/Disponíveis|disponíveis/);
+});

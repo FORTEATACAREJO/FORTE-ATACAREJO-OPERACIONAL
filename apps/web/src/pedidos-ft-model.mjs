@@ -1,3 +1,4 @@
+import {loadDistributionItems,countsForDistribution} from '../../../supabase/functions/orders-workflow/load-sale-products.mjs';
 import {operationalRules} from '../../../supabase/functions/orders-workflow/operational-rules.mjs';
 import {supplierPalletRule,SUPPLIER_PALLET_OPTIONS} from './supplier-pallet-preferences.mjs';
 import {documentStatus} from '../../../supabase/functions/orders-workflow/domain.mjs';
@@ -62,9 +63,10 @@ export function buildPedidosFTDossier(state,cargaId){
  const scopedIds=new Set(scopedSales.map(sale=>sale.id));
  const otherGroups=new Set(allSales.filter(sale=>!scopedIds.has(sale.id)).map(sale=>sale.grupoPedidoId).filter(Boolean));
  const saleRefs=new Set(scopedSales.flatMap(sale=>[sale.id,sale.grupoPedidoId&&!otherGroups.has(sale.grupoPedidoId)?sale.grupoPedidoId:null]).filter(Boolean));
- const sold=scopedSales.filter(sale=>!isCancelled(sale));
+ const sold=scopedSales.filter(countsForDistribution);
  const items=order?.itens?.length?order.itens:c.itensPedido?.length?c.itensPedido:c.itens||[];
- const reconciliation=quantityReconciliation(items,c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!sold.length?items:sold);
+ const available=loadDistributionItems(state,c);
+ const reconciliation=quantityReconciliation(available,c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO'&&!sold.length?available:sold);
  const finance=financialSummary({carga:c,order,sales:sold});
  const docs=rows(state,'documentos').filter(d=>pertainsToLoad(d,c,order,saleRefs));
  const chats=rows(state,'comunicacoes').filter(j=>pertainsToLoad(j,c,order,saleRefs));
