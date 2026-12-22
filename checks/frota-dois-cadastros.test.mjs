@@ -20,6 +20,7 @@ test('transportadora fica na mesma ficha do veículo e pode ser editada',()=>{
  assert.match(fleet,/Transportadora \(opcional\)/);
  assert.match(fleet,/p_transportadora:\{nome:vehicle\.transportadora_nome/);
  assert.match(fleet,/fc_gravar_ficha_veiculo/);
+ assert.match(fleet,/fc_gravar_conjunto_do_motorista/);
  assert.match(directory,/fc_gravar_cadastro_conjunto/);
  assert.doesNotMatch(fleet,/CADASTRAR TRANSPORTADORA|Cadastro independente de transportadoras/);
  assert.doesNotMatch(fleet,/\.from\('fc_transportadoras'\)\.insert/);
@@ -33,8 +34,8 @@ test('vínculo usa o motorista escolhido e transportadora do veículo, sem subst
  assert.doesNotMatch(fleet,/<label>Transportadora<select/);
 });
 
-test('ficha conserva CPF do motorista e dispensa documento do proprietário',()=>{
- assert.match(directory,/\['cpf','CPF',false\]/);
+test('ficha exige CPF do motorista e dispensa documento do proprietário',()=>{
+ assert.match(directory,/\['cpf','CPF',true\]/);
  assert.match(directory,/cpf:digits\(form\.cpf\)\|\|null/);
  assert.doesNotMatch(directory,/proprietario_documento/);
  assert.doesNotMatch(fleet,/proprietario_documento|CPF\/CNPJ do proprietário/);
@@ -133,6 +134,7 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   };
   fill('Nome completo','Motorista de teste');
   fill('WhatsApp com DDD','11999999999');
+  fill('CPF','52998224725');
   fill('Placa do cavalo','XYZ-9A87');
   fill('Nome completo do proprietário','Titular de teste');
   fill('Chave Pix do frete','teste@example.test');
