@@ -684,3 +684,17 @@ test('bloqueia impressão em lote até o boleto correto ser anexado e conferido'
  assert.equal(final.cargas[0].etapasConcluidas.conferencia,true);
  assert(final.cargas[0].conferenciaPagamento.confirmadoEm);
 });
+
+test('CSN vincula estrado em remessa de vasilhame ao pedido exato, separado do cimento',()=>{
+ const buyer='49832961000232';
+ const load={id:'load1',numeroOS:'OS-000013',numeroPedidoFornecedor:'0009230178',fornecedorId:'f-csn',unidadeId:'u',nfPalletsAplica:false};
+ const state={cargas:[load],fornecedores:[{id:'f-csn',cnpj:'60869336000148'}],unidades:[{id:'u',cnpj:buyer}]};
+ const metadata={issuer_cnpj:'60869336027740',recipient_cnpj:buyer,order_references:['9230178'],protocol:{status:'100'},key:'1'.repeat(44),items:[{description:'ESTRADO 1000X 1200MM MAD',cfop:'6920'}]};
+ const source={kind:'XML_NFE',allowed:true,dossier_id:'d',metadata};
+ assert.deepEqual(matchingPalletInvoices(state,load.id,[source]),[source]);
+ for(const patch of [{recipient_cnpj:'49832961000100'},{order_references:['9230171']},
+  {items:[{description:'CIMENTO CP II F 32 ENSACADO',cfop:'6401'}]},
+  {items:[{description:'ESTRADO 1000X 1200MM MAD',cfop:'6401'}]}]){
+  assert.deepEqual(matchingPalletInvoices(state,load.id,[{...source,metadata:{...metadata,...patch}}]),[]);
+ }
+});
