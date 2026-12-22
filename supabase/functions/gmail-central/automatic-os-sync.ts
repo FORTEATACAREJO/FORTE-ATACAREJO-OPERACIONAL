@@ -39,7 +39,7 @@ async function fiscalFleet(db:any,empresa:string,plates:string[]){
  return links.map((link:any)=>({...byId.get(link.veiculo_id) as any,linkId:link.id,motoristaId:String(link.motorista_operacional_id)}));
 }
 
-export async function autoSupplierDocuments(db:any,empresa:string,cargaId?:string){
+export async function autoSupplierDocuments(db:any,empresa:string,cargaId?:string,{onlyPallets=false}={}){
  const state=checked(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
  const eligible=(load:any)=>cargaId?load.id===cargaId&&load.status!=='CANCELADA':openOS(load);
  const open=(state.cargas||[]).filter(eligible);
@@ -60,7 +60,7 @@ export async function autoSupplierDocuments(db:any,empresa:string,cargaId?:strin
  for(let i=0;i<dossiers.length;i+=35)cached.push(...checked(await db.from('gmail_hub_sources').select(sources).eq('empresa_id',empresa)
   .eq('allowed',true).in('dossier_id',dossiers.slice(i,i+35)).in('kind',['XML_NFE','DANFE','BOLETO'])));
  const plans=open.map((load:any)=>supplierDocumentPlan(state,load,xml,cached,{allowClosed:Boolean(cargaId)}));
- const relevant=[...new Set<string>(plans.flatMap((plan:any)=>plan.documents.map(({source}:any)=>source.file_id)))];
+ const relevant=[...new Set<string>(plans.flatMap((plan:any)=>plan.documents.filter(({categoria}:any)=>!onlyPallets||categoria==='NF PALLETS').map(({source}:any)=>source.file_id)))];
  const files=new Map<string,any>();
  for(let i=0;i<relevant.length;i+=50){
   for(const file of checked(await db.from('gmail_hub_files').select('id,hash,storage_path').eq('empresa_id',empresa).in('id',relevant.slice(i,i+50))))files.set(file.id,file);
@@ -74,6 +74,7 @@ export async function autoSupplierDocuments(db:any,empresa:string,cargaId?:strin
   for(const load of (current.cargas||[]).filter(eligible)){
    const plan=supplierDocumentPlan(current,load,xml,cached,{allowClosed:Boolean(cargaId)});
    for(const {source,categoria} of plan.documents){
+    if(onlyPallets&&categoria!=='NF PALLETS')continue;
     const file=files.get(source.file_id);
     if(!file?.hash||!file.storage_path||used.has(file.hash)||used.has(source.id))continue;
     docs.push(documentRow(load,categoria,{filename:source.filename,hash:file.hash,storageBucket:'forte-gmail-central',storagePath:file.storage_path,
@@ -190,8 +191,8 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
    used.add(file.hash);
    used.add(source.id);
   }
-  if(!docs.some((doc:any)=>doc.cargaId===load.id&&doc.categoria==='XML NF'&&doc.gmailSourceId===invoice.id))
-   throw Error('O XML da NF-e '+invoice.metadata.number+' ainda não pode ser anexado a esta OS. Confira o documento.');
+  if(!docs.some((doc:any)=>doc.cargaId===load.id&&doc.categoria===(isCsnPalletInvoice(invoice.metadata)?'NF PALLETS':'XML NF')&&doc.gmailSourceId===invoice.id))
+   throw Error('O XML da NF-e '+invoice.metadata.number+' ainda não pôde ser anexado. Use Buscar NF de paletes no Gmail na Implantação ou confira os documentos de compra.');
  }
  const {payment,totalFiscalCentavos}=reservationInvoiceFields(scoped.filter(source=>!isCsnPalletInvoice(source.metadata)));
  if(order&&payment&&JSON.stringify(paymentDays(order.pagamento))===JSON.stringify(paymentDays(payment.term))){
@@ -212,9 +213,9 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
  return totalFiscalCentavos;
 }
 
-export async function implantationFiscalCards(db:any,empresa:string){
+export async function implantationFiscalCards(db:any,empresa:string,reservationId?:string){
  const state=checked(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
- const reservations=reservationRecords(state).map(({entry})=>entry).filter(entry=>entry.os&&entry.numero&&entry.fornecedorId&&!entry.cargaId&&
+ const reservations=reservationRecords(state).map(({entry})=>entry).filter(entry=>(!reservationId||entry.id===reservationId)&&entry.os&&entry.numero&&entry.fornecedorId&&!entry.cargaId&&
   !resolveSupplierIntake(state,entry)&&!officialNumberConflict(state,entry.numero));
  const unique=[...new Map(reservations.slice().reverse().map(entry=>[officialNumberKey(entry.numero),entry])).values()];
  const cards=[];
