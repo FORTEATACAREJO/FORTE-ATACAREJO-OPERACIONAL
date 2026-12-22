@@ -1,3 +1,4 @@
+import {CSN_FISCAL_BRANCH} from '../gmail-central/intake.mjs';
 import {ciplanPortalBuyer,ciplanPortalFreight,ciplanPortalItems,existingCiplanOrders} from '../gmail-central/ciplan-portal.mjs';
 import {queueInternalCancellation} from './internal-os-cancellation.mjs';
 import {saveOperationalRules} from './operational-rules.mjs';
@@ -816,9 +817,14 @@ export function matchingSupplierInvoices(state,cargaId,xmlSources){
 }
 
 
+export function isCsnPalletInvoice(metadata){
+ return metadata?.issuer_cnpj===CSN_FISCAL_BRANCH&&metadata.items?.length>0&&metadata.items.every(item=>
+  /^(?:5920|6920)$/.test(String(item.cfop))&&/\b(?:ESTRADOS?|PALLE?TS?|PALETES?)\b/i.test(item.description||''));
+}
+
 export function matchingPalletInvoices(state,cargaId,sources){
  const load=arr(state,'cargas').find(c=>c.id===cargaId);
- if(!load||load.nfPalletsAplica===false)return [];
+ if(!load)return [];
  const order=arr(state,'comprasFornecedor').find(o=>o.id===load.compraFornecedorId||o.cargaId===load.id);
  const supplier=arr(state,'fornecedores').find(f=>f.id===load.fornecedorId);
  const unit=arr(state,'unidades').find(u=>u.id===load.unidadeId);
@@ -830,9 +836,13 @@ export function matchingPalletInvoices(state,cargaId,sources){
   const m=src.metadata||{},refs=[...new Set((m.order_references||[]).map(v=>String(v).trim().toUpperCase()))];
   const osRefs=refs.filter(v=>/^OS-\d+$/.test(v)),officialRefs=refs.filter(v=>!/^OS-\d+$/.test(v)).map(officialNumberKey);
   const referenceOK=osRefs.length===1&&osRefs[0]===os&&officialRefs.every(n=>!official||n===official)||!osRefs.length&&!!official&&officialRefs.length===1&&officialRefs[0]===official;
+  const csnPallet=load.fornecedorId==='f-csn'&&isCsnPalletInvoice(m);
+  if(load.nfPalletsAplica===false&&!csnPallet)return false;
+  if(csnPallet&&arr(state,'cargas').some(other=>other.id!==load.id&&other.status!=='CANCELADA'&&
+   officialNumberKey(other.numeroPedidoFornecedor)===official))return false;
   return src.kind==='XML_NFE'&&src.allowed===true&&src.dossier_id&&referenceOK&&m.protocol?.status==='100'&&/^\d{44}$/.test(m.key||'')&&
-   digits(m.issuer_cnpj)===issuer&&digits(m.recipient_cnpj)===buyer&&
+   (digits(m.issuer_cnpj)===issuer||csnPallet)&&digits(m.recipient_cnpj)===buyer&&
    !(m.issues||[]).some(issue=>/INVALID|DIVERGENT|NAO_CADASTRADO/.test(issue))&&
-   m.items?.length&&m.items.every(i=>/\b(?:PALLE?TS?|PALETES?)\b/i.test(i.description||''));
+   (csnPallet||m.items?.length&&m.items.every(i=>/\b(?:PALLE?TS?|PALETES?)\b/i.test(i.description||'')));
  });
 }

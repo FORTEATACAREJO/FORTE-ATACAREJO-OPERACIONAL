@@ -423,11 +423,11 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      return <li key={entry.id}>
       <button type="button" disabled={!canEdit} onClick={()=>{setError('');setMessage('');setLoadId(entry.id);}}>
        <strong>{entry.os||entry.fornecedor}</strong> {entry.os&&entry.fornecedor+' · '}Pedido {entry.numero}
-       <small>{entry.channel||'Retorno'}{numbers.length>0&&' · NF-e '+numbers.join(' / ')}</small>
+       <small>{entry.channel||'Retorno'}{numbers.length>0&&' · NF-e '+numbers.join(' / ')}{fiscal?.palletNumbers?.length>0&&' · NF-e de paletes '+fiscal.palletNumbers.join(' / ')}</small>
        {(driver||plate)&&<small>{[driver,plate].filter(Boolean).join(' · ')}</small>}
        {fiscal?.driver?.requiresReview&&<small>Motorista previsto · cadastro a regularizar</small>}
       </button>
-      {documents.map(doc=><button key={doc.id} type="button" className="secondary" onClick={()=>openFiscalDocument(doc.id)}>Abrir {doc.kind} · NF-e {doc.number}</button>)}
+      {documents.map(doc=><button key={doc.id} type="button" className="secondary" onClick={()=>openFiscalDocument(doc.id)}>Abrir {doc.kind} · {doc.category==='NF PALLETS'?'NF-e de paletes':'NF-e'} {doc.number}</button>)}
       {entry.freightReceiptGmail&&<button type="button" className="secondary"
        onClick={()=>openFiscalDocument(entry.freightReceiptGmail.sourceId)}>Abrir comprovante de frete</button>}
      </li>;
