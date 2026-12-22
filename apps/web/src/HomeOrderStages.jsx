@@ -1,3 +1,4 @@
+import OSGmailDocuments from './OSGmailDocuments.jsx';
 import {useEffect,useRef,useState} from 'react';
 import {
  MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary,protocolStagePending
@@ -275,6 +276,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      <button type="button" className="secondary" onClick={()=>{setEditingOS(null);setMessage('');setError('');}}>Voltar à etapa atual</button>
      <strong>Editar OS · {editLoad.numeroOS}</strong>
     </div>
+    <OSGmailDocuments key={editLoad.id} load={editLoad} currentUser={currentUser} onRefresh={onRefresh} busy={busy}/>
     <nav className="home-stage-actions" aria-label="Seções da edição da OS">
      {editSections.map(item=><button type="button" key={item.id} aria-pressed={item.id===editSection.id}
       onClick={()=>setEditingOS(current=>({...current,section:item.id}))}>{item.name}</button>)}
@@ -364,6 +366,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    :selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
     {editOSButton(selected)}
+    <OSGmailDocuments key={selected.id} load={selected} currentUser={currentUser} onRefresh={onRefresh} busy={busy}/>
     {saleGroups.length>0&&<section aria-label="Vendas vinculadas à OS" className="ow-record">
      <h4>Vendas vinculadas</h4>
      <ul>{saleGroups.map(sale=>{
