@@ -1,3 +1,4 @@
+import {loadDistributionItems,countsForDistribution,belongsToLoad} from './load-sale-products.mjs';
 import {customerPurchaseOrder} from './customer-purchase-order.mjs';
 import {requireSupplierFreightMode,assertFreightSnapshot} from './supplier-freight-mode.mjs';
 const norm=v=>String(v??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toUpperCase();
@@ -33,9 +34,15 @@ export function linkSales(s,c,ids){
  if(c.destinacaoExclusiva&&c.destinoTipo==='GALPÃO')fail('Carga exclusiva do Galpão de Caldas Novas: não vincule clientes.');
  const rows=selectedSales(s,ids);if(rows.some(v=>v.cargaId&&v.cargaId!==c.id))fail('Venda vinculada a outra carga.');
  const future=[...new Set([...(c.vendaIds||[]),...rows.map(v=>v.id)])];
- const allocated=list(s,'vendas').filter(v=>future.includes(v.id)&&!terminalSale(v));
- if(allocated.some(v=>!(c.itens||[]).some(i=>i.produtoId===v.produtoId)))fail('Produto da venda não consta na carga.');
- for(const i of c.itens||[]){if(allocated.filter(v=>v.produtoId===i.produtoId).reduce((a,v)=>a+Number(v.qtd),0)>Number(i.qtd))fail('Quantidade de venda maior que a quantidade deste produto na carga.');}
+ const scope={...c,vendaIds:future};
+ const allocated=list(s,'vendas').filter(v=>belongsToLoad(v,scope)&&countsForDistribution(v));
+ const products=loadDistributionItems(s,c);
+ const limits=new Map(products.map(item=>[item.produtoId,item]));
+ if(allocated.some(v=>!limits.has(v.produtoId)))fail('Produto da venda não consta na distribuição desta carga.');
+ for(const item of products){
+  const total=allocated.filter(v=>v.produtoId===item.produtoId).reduce((sum,v)=>sum+Number(v.qtd),0);
+  if(total>item.qtd)fail('Quantidade de venda maior que a quantidade deste produto na carga. '+(item.produto||item.produtoId)+': '+item.qtd+' sacos disponíveis.');
+ }
  if(c.destinoTipo!=='VENDA DIRETA'||!c.destinoEnderecoEditado){c.destino=clientDestinations(allocated)||c.unidade||c.destino;c.destinoEnderecoEditado=false;}c.destinoTipo='VENDA DIRETA';syncPurchaseDestination(s,c);c.vendaIds=future;c.qtdSemDestino=Number(c.qtd||0)-allocated.reduce((a,v)=>a+Number(v.qtd),0);
  rows.forEach(v=>Object.assign(v,{cargaId:c.id,destinoPainel:'CARGA DIRETA'}));for(const d of list(s,'documentos'))if(d.vendaId&&rows.some(v=>d.vendaId===v.id||d.vendaId===v.grupoPedidoId))d.cargaId=c.id;return rows;
 }
