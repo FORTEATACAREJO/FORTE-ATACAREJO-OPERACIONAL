@@ -57,9 +57,17 @@ test('protocolo reúne somente as OS selecionadas, trava duplicidade e gera uma 
   {id:'c',numeroOS:'OS-000009',etapasConcluidas},
   {id:'d',numeroOS:'OS-000010'}
  ],vendas:[
-  {id:'v1',cliente:'Cliente A',cargaId:'a',entregueEm:'2026-10-09T17:00:00Z'},
-  {id:'foreign',cliente:'Outra OS',cargaId:'c'}
+  {id:'v1',cliente:'Cliente A',cargaId:'a',entregueEm:'2026-10-09T17:00:00Z',formaPagamento:'PIX',condicaoPagamento:'À VISTA',totalGeral:100},
+  {id:'foreign',cliente:'Outra OS',cargaId:'c',formaPagamento:'PIX',condicaoPagamento:'À VISTA',totalGeral:100}
  ]};
+ state.documentos=['a','b','c'].map(cargaId=>({cargaId,categoria:'PDF NF',validationStatus:'RECEBIDO'}));
+ for(const [cargaId,vendaId] of [['a','v1'],['c','foreign']]){
+  const doc={id:'pix-'+cargaId,cargaId,vendaId,categoria:'COMPROVANTE PAGAMENTO CLIENTE',validationStatus:'RECEBIDO'};
+  state.documentos.push(doc);
+  state.cargas.find(load=>load.id===cargaId).conferenciaPagamento=execute(state,{
+   action:'PAYMENT_CONFERENCE_ANALYZE',cargaId,internalPaymentReadings:{[doc.id]:{reference:'REF-'+cargaId,valorCentavos:10000,efetivado:true}},
+  }).state.cargas.find(load=>load.id===cargaId).conferenciaPagamento;
+ }
  const command={action:'OS_PROTOCOL_CREATE',cargaIds:['a','b'],observacao:'Conferência no escritório',requestId:'protocolo'};
  assert.throws(()=>execute(state,{...command,cargaIds:['a','d']}),/saiu da fila/);
  assert.throws(()=>execute(state,{...command,cargaIds:['a','a']}),/diferentes/);
@@ -655,4 +663,24 @@ test('inclui boleto esquecido na OS entregue sem reabrir a venda nem alterar o p
  assert.equal(execute(next,late).state.documentos.length,1);
  assert.throws(()=>execute(state,{...late,vendaId:'other'}),/mesmo cliente e da mesma carga/);
  assert.throws(()=>execute(state,{...late,categoria:'COMPROVANTE PAGAMENTO CLIENTE',recebimentoDinheiro:{valor:'10'} }),/Documento de faturamento/);
+});
+
+test('bloqueia impressão em lote até o boleto correto ser anexado e conferido',()=>{
+ const state=base();
+ const etapasConcluidas={implantacao:true,carregamento:true,faturamento:true,conferencia:true};
+ state.cargas=[{id:'a',numeroOS:'OS-000001',etapasConcluidas},{id:'b',numeroOS:'OS-000002',etapasConcluidas}];
+ state.vendas=[{id:'v',cargaId:'a',clienteId:'c',cliente:'Cliente A',formaPagamento:'BOLETO',condicaoPagamento:'14 dias',totalGeral:100}];
+ state.documentos=state.cargas.map(load=>({cargaId:load.id,categoria:'PDF NF',validationStatus:'RECEBIDO'}));
+ const command={action:'OS_PROTOCOL_CREATE',cargaIds:['a','b']};
+ assert.throws(()=>execute(state,command),/OS-000001.*boleto.*Cliente A/);
+ assert(!state.protocolosOS);
+ const doc={id:'boleto',cargaId:'a',vendaId:'v',categoria:'BOLETO CLIENTE',validationStatus:'RECEBIDO'};
+ state.documentos.push(doc);
+ assert.throws(()=>execute(state,command),/Refaça a conferência/);
+ const reviewed=execute(state,{action:'PAYMENT_CONFERENCE_ANALYZE',cargaId:'a',
+  internalPaymentReadings:{boleto:{reference:'B665',valorCentavos:10000}}}).state;
+ const final=execute(reviewed,command).state;
+ assert.equal(final.protocolosOS[0].cargas.length,2);
+ assert.equal(final.cargas[0].etapasConcluidas.conferencia,true);
+ assert(final.cargas[0].conferenciaPagamento.confirmadoEm);
 });
