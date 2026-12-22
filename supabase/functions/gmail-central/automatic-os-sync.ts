@@ -39,22 +39,27 @@ async function fiscalFleet(db:any,empresa:string,plates:string[]){
  return links.map((link:any)=>({...byId.get(link.veiculo_id) as any,linkId:link.id,motoristaId:String(link.motorista_operacional_id)}));
 }
 
-export async function autoSupplierDocuments(db:any,empresa:string){
+export async function autoSupplierDocuments(db:any,empresa:string,cargaId?:string){
  const state=checked(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
- const open=(state.cargas||[]).filter(openOS);
+ const eligible=(load:any)=>cargaId?load.id===cargaId&&load.status!=='CANCELADA':openOS(load);
+ const open=(state.cargas||[]).filter(eligible);
  if(!open.length)return 0;
  const query=()=>db.from('gmail_hub_sources').select(sources).eq('empresa_id',empresa).eq('allowed',true).eq('kind','XML_NFE');
  const recent=checked(await query().order('gmail_date',{ascending:false}).limit(175));
  const already=new Set(open.map((item:any)=>item.id));
  const previousIds=[...new Set<string>((state.documentos||[]).filter((doc:any)=>already.has(doc.cargaId)&&doc.categoria==='XML NF'&&doc.gmailSourceId).map((doc:any)=>doc.gmailSourceId))].slice(0,200);
- const older=previousIds.length?checked(await query().in('id',previousIds)):[];
+ const scopedOrder=cargaId&&(state.comprasFornecedor||[]).find((order:any)=>order.id===open[0]?.compraFornecedorId||order.cargaId===cargaId);
+ const number=cargaId&&(open[0]?.numeroPedidoFornecedor||scopedOrder?.numeroPedidoFornecedor);
+ const referenced=number?await loadSupplierInvoiceSources(db,empresa,number).catch(()=>[]):[];
+ const attached=[...new Set<string>([...previousIds,...referenced.map(source=>source.id)])].slice(0,300);
+ const older=attached.length?checked(await query().in('id',attached)):[];
  const xml=[...new Map([...recent,...older].map((source:any)=>[source.id,source])).values()] as any[];
  const dossiers=[...new Set<string>(xml.map(source=>source.dossier_id).filter(Boolean))];
  if(!dossiers.length)return 0;
  const cached:any[]=[];
  for(let i=0;i<dossiers.length;i+=35)cached.push(...checked(await db.from('gmail_hub_sources').select(sources).eq('empresa_id',empresa)
   .eq('allowed',true).in('dossier_id',dossiers.slice(i,i+35)).in('kind',['XML_NFE','DANFE','BOLETO'])));
- const plans=open.map((load:any)=>supplierDocumentPlan(state,load,xml,cached));
+ const plans=open.map((load:any)=>supplierDocumentPlan(state,load,xml,cached,{allowClosed:Boolean(cargaId)}));
  const relevant=[...new Set<string>(plans.flatMap((plan:any)=>plan.documents.map(({source}:any)=>source.file_id)))];
  const files=new Map<string,any>();
  for(let i=0;i<relevant.length;i+=50){
@@ -66,8 +71,8 @@ export async function autoSupplierDocuments(db:any,empresa:string){
   let count=0;
   const docs=current.documentos??=[];
   const used=new Set(docs.flatMap((doc:any)=>[doc.hash,doc.gmailSourceId].filter(Boolean)));
-  for(const load of (current.cargas||[]).filter(openOS)){
-   const plan=supplierDocumentPlan(current,load,xml,cached);
+  for(const load of (current.cargas||[]).filter(eligible)){
+   const plan=supplierDocumentPlan(current,load,xml,cached,{allowClosed:Boolean(cargaId)});
    for(const {source,categoria} of plan.documents){
     const file=files.get(source.file_id);
     if(!file?.hash||!file.storage_path||used.has(file.hash)||used.has(source.id))continue;
@@ -265,19 +270,23 @@ export async function implantationFiscalCards(db:any,empresa:string){
  return summaries;
 }
 
-export async function autoCustomerDocuments(db:any,empresa:string,mailbox:string,request:(path:string)=>Promise<any>,from:number){
+export async function autoCustomerDocuments(db:any,empresa:string,mailbox:string,request:(path:string)=>Promise<any>,from:number,target?:{cargaId:string,queries:string[]}){
  const state=checked(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
- const sales=customerSales(state);
- if(!sales.length)return {imported:0,incomplete:false};
+ const sales=customerSales(state,{allowClosed:Boolean(target)});
+ if(!sales.some(sale=>!target||sale.cargaId===target.cargaId))return {imported:0,incomplete:false};
  const previous=new Set((state.documentos||[]).filter((d:any)=>d.gmailMailbox===mailbox&&d.gmailMessageId&&d.gmailPartId!=null)
   .map((d:any)=>d.gmailMessageId+':'+d.gmailPartId));
  const deadline=Date.now()+26000;
  const q=new URLSearchParams({q:'after:'+Math.floor(from/1000)+' has:attachment -in:trash -in:spam -in:drafts',maxResults:'30'});
  const candidates:any[]=[];
  let incomplete=false,pageToken='';
- for(let page=0;page<4;page++){
+ const pages=target?await Promise.all(target.queries.map(query=>
+  request('/messages?'+new URLSearchParams({q:query,maxResults:'15'})))):null;
+ const targeted=pages?[...new Map(pages.flatMap(page=>page.messages||[]).map(message=>[message.id,message])).values()]:null;
+ if(targeted)incomplete=targeted.length>35||pages!.some(page=>page.nextPageToken);
+ for(let page=0;page<(targeted?1:4);page++){
   if(pageToken)q.set('pageToken',pageToken);
-  const data=await request('/messages?'+q);
+  const data=targeted?{messages:targeted.slice(0,35)}:await request('/messages?'+q);
   pageToken=data.nextPageToken||'';
   for(const message of data.messages||[]){
    if(Date.now()>deadline){incomplete=true;break;}
@@ -296,7 +305,8 @@ export async function autoCustomerDocuments(db:any,empresa:string,mailbox:string
      let raw='';
      try{if(pdf.numPages<=25)raw=(await extractText(pdf,{mergePages:true})).text;}finally{await pdf.loadingTask.destroy();}
      const reference=subject+' '+part.filename;
-     if(!raw||!matchCustomerAttachment(sales,raw,reference,received))continue;
+     const matched=raw&&matchCustomerAttachment(sales,raw,reference,received,{includePayments:Boolean(target)});
+     if(!matched||target&&matched.sale.cargaId!==target.cargaId)continue;
      const hash=await hashOf(bytes);
      if((state.documentos||[]).some((doc:any)=>doc.hash===hash))continue;
      const path=empresa+'/gmail-clientes/'+hash+'.pdf';
@@ -308,12 +318,12 @@ export async function autoCustomerDocuments(db:any,empresa:string,mailbox:string
   if(!pageToken||Date.now()>deadline)break;
  }
  const imported=await updateOS(db,empresa,current=>{
-  const sales=customerSales(current),docs=current.documentos??=[];
+  const sales=customerSales(current,{allowClosed:Boolean(target)}),docs=current.documentos??=[];
   let count=0;
   for(const candidate of candidates){
    if(docs.some((doc:any)=>doc.hash===candidate.hash))continue;
-   const match=matchCustomerAttachment(sales,candidate.raw,candidate.reference,candidate.received);
-   if(!match||docs.some((doc:any)=>doc.identidadeGmail===match.doc.identity))continue;
+   const match=matchCustomerAttachment(sales,candidate.raw,candidate.reference,candidate.received,{includePayments:Boolean(target)});
+   if(!match||target&&match.sale.cargaId!==target.cargaId||docs.some((doc:any)=>doc.identidadeGmail===match.doc.identity))continue;
    const load=current.cargas.find((row:any)=>row.id===match.sale.cargaId);
    docs.push(documentRow(load,match.doc.categoria,{vendaId:match.sale.vendaId,clienteId:match.sale.clienteId,filename:candidate.filename,
     storageBucket:'forte-vendas-dossies',storagePath:candidate.path,hash:candidate.hash,gmailMailbox:mailbox,gmailMessageId:candidate.messageId,
