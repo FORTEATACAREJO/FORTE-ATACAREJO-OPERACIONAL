@@ -1,3 +1,4 @@
+import {customerSales} from './automatic-os-documents.mjs';
 import {signCiplanPortalOrder} from './ciplan-portal-evidence.mjs';
 import { supplierNumberInReturn } from '../orders-workflow/communications.mjs';
 import {classifyPalletDocument} from './pallets.mjs';
@@ -134,7 +135,7 @@ async function supplierIntakeFromThread(t:string,full:any,contacts:any[],mailbox
   return readBuyerTransport(entries,thread.messages||[],mailbox);
  }catch{return entries;}
 }
-async function scanCustomerMailbox(c:any){
+async function scanCustomerMailbox(c:any,target?:{cargaId:string,queries:string[],from:number}){
  if(!c.supplier_refresh_secret_id)return {imported:0,status:'AUTORIZACAO_PENDENTE',incomplete:false};
  const refresh=await db.rpc('gmail_hub_supplier_refresh',{p_empresa:c.empresa_id});
  if(refresh.error||!refresh.data)throw Error('Autorize o Gmail Entradas Forte Atacarejo.');
@@ -147,13 +148,13 @@ async function scanCustomerMailbox(c:any){
  const token=credentials.access_token,profile=await api(token,'/profile');
  if(String(profile.emailAddress).toLowerCase()!==CUSTOMER_MAILBOX)throw Error('Conecte a conta '+CUSTOMER_MAILBOX+'.');
  const started=Date.now();
- const after=(Date.parse(c.supplier_last_sync)||started-7*86400000)-600000;
- const result=await autoCustomerDocuments(db,c.empresa_id,CUSTOMER_MAILBOX,path=>api(token,path),after);
- if(!result.incomplete)await db.from('gmail_hub_config').update({supplier_last_sync:new Date(started).toISOString()})
+ const after=target?.from??((Date.parse(c.supplier_last_sync)||started-7*86400000)-600000);
+ const result=await autoCustomerDocuments(db,c.empresa_id,CUSTOMER_MAILBOX,path=>api(token,path),after,target);
+ if(!target&&!result.incomplete)await db.from('gmail_hub_config').update({supplier_last_sync:new Date(started).toISOString()})
   .eq('id',true).eq('empresa_id',c.empresa_id).or('supplier_last_sync.is.null,supplier_last_sync.lt.'+new Date(started).toISOString());
  return {...result,status:'CONECTADO'};
 }
-async function worker(target?:{empresa:string,queries:string[]}){const owner=crypto.randomUUID();if(!ok(await db.rpc('gmail_hub_claim',{p_owner:owner})))return {busy:true};const workerPatch=async(p:any)=>ok(await db.from('gmail_hub_config').update({...p,updated_at:new Date().toISOString()}).eq('id',true).eq('lease_owner',owner));try{
+async function worker(target?:{empresa:string,queries:string[],cargaId?:string}){const owner=crypto.randomUUID();if(!ok(await db.rpc('gmail_hub_claim',{p_owner:owner})))return {busy:true};const workerPatch=async(p:any)=>ok(await db.from('gmail_hub_config').update({...p,updated_at:new Date().toISOString()}).eq('id',true).eq('lease_owner',owner));try{
  const deadline=Date.now()+65000;
  const c=await config();
  if(!target&&c?.empresa_id){
@@ -193,7 +194,7 @@ async function worker(target?:{empresa:string,queries:string[]}){const owner=cry
   const intake=await supplierIntakeFromThread(t,full,intakeContacts);
   if(intake.length)await stageSupplierIntake(c.empresa_id,intake);
  }
- await linkPalletEmail(c.empresa_id,full);
+ if(!target?.cargaId)await linkPalletEmail(c.empresa_id,full);
  const parts=partsOf(full.payload).sort((a:any,b:any)=>Number(/\.xml$/i.test(b.filename))-Number(/\.xml$/i.test(a.filename)));const failures=[];
  for(const p of parts){if(Date.now()>deadline){failures.push('PROCESSAMENTO_CONTINUARA');break;}try{
  const part=p.partId||p.body?.attachmentId||p.filename;
@@ -540,6 +541,65 @@ Deno.serve(async req=>{
    }
   }
   return reply({matches,incomplete});
+ }
+ if(body.action==='SEARCH_OS_DOCUMENTS'){
+  if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Consulta de documentos restrita à administração de Vendas.'},403);
+  const scoped=createClient(url,env('SUPABASE_ANON_KEY'),{global:{headers:{Authorization:auth}}});
+  const permission=await scoped.rpc('fc_operacao_autorizada');if(permission.error||permission.data!==true)return reply({error:'Acesso operacional não autorizado.'},403);
+  const state=ok(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
+  const load=(state.cargas||[]).find((x:any)=>x.id===body.cargaId&&x.numeroOS&&x.status!=='CANCELADA');
+  if(!load)throw Error('OS não localizada.');
+  const order=(state.comprasFornecedor||[]).find((o:any)=>o.id===load.compraFornecedorId||o.cargaId===load.id);
+  const supplier=(state.fornecedores||[]).find((f:any)=>f.id===(order?.fornecedorId||load.fornecedorId));
+  const issuer=String(order?.fornecedorSnapshot?.cnpj||load.fornecedorSnapshot?.cnpj||supplier?.cnpj||'').replace(/\D/g,'');
+  const ownDocuments=(current:any)=>(current.documentos||[]).filter((d:any)=>d.cargaId===load.id&&
+   ['XML NF','PDF NF','NF FORNECEDOR','NF PALLETS','BOLETO FORNECEDOR','BOLETO CLIENTE','NF VENDA PDF','COMPROVANTE PAGAMENTO CLIENTE','RECIBO A RECEBER','COMPROVANTE FRETE','COMPROVANTE ENTREGA'].includes(d.categoria)&&d.validationStatus!=='REJEITADO');
+  const before=new Set(ownDocuments(state).map((d:any)=>d.id));
+  const refs=[load.numeroOS,order?.numero,order?.numeroPedidoFornecedor,load.numeroPedidoFornecedor,load.numeroNotaFiscal,
+   load.nfPreenchimento?.numero,order?.nfPreenchimento?.numero,...ownDocuments(state).flatMap((d:any)=>[d.numeroNotaFiscal,d.chaveNfe])];
+  const osDigits=String(load.numeroOS).match(/^OS-0*(\d+)$/i)?.[1];
+  if(osDigits)refs.push('OS '+osDigits,'OS '+String(load.numeroOS).slice(3),'OS-'+osDigits);
+  const references=[...new Set<string>(refs.filter((value:any)=>typeof value==='string'||typeof value==='number')
+   .map((value:any)=>String(value).trim()).filter((value:string)=>/^[A-Za-z0-9][A-Za-z0-9 /.-]{1,49}$/.test(value)))].slice(0,24);
+  const sales=customerSales(state,{allowClosed:true}).filter(sale=>sale.cargaId===load.id);
+  const created=Date.parse(order?.criadaEm||load.criadaEm||load.criadoEm);
+  if(!Number.isFinite(created)||!references.length)throw Error('Confira a data e o número desta OS.');
+  const base='after:'+Math.floor(created/1000)+' has:attachment -in:spam -in:trash -in:drafts';
+  const referenceQuery=base+' {'+references.map(value=>'"'+value+'"').join(' ')+'}';
+  const customerQueries=[...new Set([referenceQuery,...sales.flatMap(sale=>customerDocumentQueries(sale.scope))])].slice(0,10);
+  const warnings:string[]=[];
+  let incomplete=false;
+  const rules=ok(await db.from('gmail_hub_supplier_rules').select('senders,domains').eq('empresa_id',empresa).eq('cnpj',issuer).eq('active',true));
+  const allowedSenders=rules.flatMap((r:any)=>r.senders||[]),allowedDomains=rules.flatMap((r:any)=>r.domains||[]);
+  const supplierQueries=(allowedSenders.length||allowedDomains.length)?
+   orderDocumentQueries({references,senders:allowedSenders,domains:allowedDomains,createdAt:new Date(created).toISOString()}):[];
+  try{
+   const found=await worker({empresa,queries:[referenceQuery,...supplierQueries],cargaId:load.id});
+   if(found.busy||found.pending){incomplete=true;warnings.push(found.busy?'Central Gmail ocupada. Repita a consulta.':'Autorize o Gmail Fiscal.');}
+   if(found.incomplete)incomplete=true;
+   await autoSupplierDocuments(db,empresa,load.id);
+  }catch{incomplete=true;warnings.push('Busca dos documentos do fornecedor parcialmente indisponível.');}
+  if(sales.length){
+   const results=await Promise.allSettled([
+    (async()=>{
+     const t=await token(c),profile=await api(t,'/profile');
+     if(String(profile.emailAddress).toLowerCase()!==CENTRAL_EMAIL)throw Error('Conta fiscal divergente.');
+     return autoCustomerDocuments(db,empresa,CENTRAL_EMAIL,path=>api(t,path),created,{cargaId:load.id,queries:customerQueries});
+    })(),
+    scanCustomerMailbox(c,{cargaId:load.id,queries:customerQueries,from:created})
+   ]);
+   for(const result of results){
+    if(result.status==='rejected'){incomplete=true;warnings.push('Uma caixa de documentos de clientes está indisponível.');}
+    else{
+     if(result.value.incomplete)incomplete=true;
+     if('status' in result.value&&result.value.status==='AUTORIZACAO_PENDENTE'){incomplete=true;warnings.push('Gmail Entradas aguarda autorização.');}
+    }
+   }
+  }
+  const current=ok(await db.from('fc_app_state').select('estado').eq('empresa_id',empresa).single()).estado;
+  const documents=ownDocuments(current).map((d:any)=>({id:d.id,categoria:d.categoria,filename:d.filename||d.nomeArquivo,
+   numero:d.numeroNotaFiscal,novo:!before.has(d.id)}));
+  return reply({documents,imported:documents.filter((d:any)=>d.novo).length,incomplete,warnings});
  }
  if(body.action==='IMPORT_ORDER_DOCUMENTS'){
   if(source.app!=='vendas'||!actorProfile||!['MASTER','ADMINISTRADOR'].includes(actorProfile.perfil))return reply({error:'Importação restrita à administração de Vendas.'},403);

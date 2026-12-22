@@ -1,3 +1,4 @@
+import OSGmailDocuments from './OSGmailDocuments.jsx';
 import {BILLING_WHATSAPP,INTERNAL_OS_CANCELLED} from '../../../supabase/functions/orders-workflow/internal-os-cancellation.mjs';
 import {canEditPurchase} from '../../../supabase/functions/orders-workflow/complements.mjs';
 import {ordersForUnit} from './orders-unit-scope.mjs';
@@ -396,7 +397,7 @@ function LoadDestination({load,buyerName,clients,disabled,onSave,onAddCustomer})
  </div>;
 }
 
-export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onStartEmailPurchase,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onSearchClientDocs,onLinkClientDoc,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onValidateDocument,onReleasePallets,onFinalize,onNotifySupplierCancellation,onRetryCancellationNotices,onPurchaseToolbar,onBillingActions,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation}) {
+export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onStartEmailPurchase,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onSearchClientDocs,onLinkClientDoc,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onValidateDocument,onReleasePallets,onFinalize,onNotifySupplierCancellation,onRetryCancellationNotices,onPurchaseToolbar,onBillingActions,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation,onRefreshDocuments}) {
  const cargas=useMemo(()=>ordersForUnit(data.cargas,unitFilter).filter(x=>x?.id).reverse(),[data.cargas,unitFilter]);
  const [selection,setSelection]=useState(initialCargaId);
  const [actionPanel,setActionPanel]=useState(null);
@@ -513,6 +514,7 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
    {c.cancelamento&&(data.comunicacoes||[]).some(j=>j.kind===INTERNAL_OS_CANCELLED&&j.cargaId===c.id&&j.cancellationId===c.cancelamento.id)&&
     <CancellationNotices key={c.cancelamento.id} load={c} busy={busy} onRetry={onRetryCancellationNotices}
      jobs={(data.comunicacoes||[]).filter(j=>j.kind===INTERNAL_OS_CANCELLED&&j.cargaId===c.id&&j.cancellationId===c.cancelamento.id)}/>}
+   <OSGmailDocuments key={c.id} load={c} currentUser={currentUser} onRefresh={onRefreshDocuments} busy={busy}/>
    {order&&onPurchaseToolbar?.(order,c)}
    {order&&<details><summary>{(c.numeroPedidoFornecedor||order.numeroPedidoFornecedor)?'Pedido confirmado · '+(c.numeroPedidoFornecedor||order.numeroPedidoFornecedor):'Consultar confirmação do fornecedor'}</summary>
    <SupplierOrderNumber key={c.id} supplier={supplier} order={order} onRefreshConfirmation={onRefreshConfirmation} value={c.numeroPedidoFornecedor||order?.numeroPedidoFornecedor} canConfirm={!!order?.id&&!!onConfirmSupplierOrder&&!c.finalizadaEm&&c.status!=='CANCELADA'&&order.status!=='CANCELADO'} busy={busy} onConfirm={(numero,evidencia)=>onConfirmSupplierOrder(order.id,numero,evidencia)} onSearch={onSearchSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchSupplierOrder(order.id):undefined} onSearchWhatsapp={order?.id&&onSearchWhatsappSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')?()=>onSearchWhatsappSupplierOrder(order.id):undefined} onLink={onLinkSupplierOrder?messageId=>onLinkSupplierOrder(order.id,messageId):undefined} onUnlink={onUnlinkSupplierOrder&&(validMaster(currentUser)||String(currentUser?.perfil||'').toUpperCase()==='ADMINISTRADOR')&&!c.finalizadaEm&&!c.fretePublicadaId&&!c.ordemEnviadaEm?(numero,motivo)=>onUnlinkSupplierOrder(order?.id,c.id,numero,motivo):undefined}/>

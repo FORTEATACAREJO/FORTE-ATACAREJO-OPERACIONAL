@@ -1,5 +1,5 @@
 import {matchingSupplierInvoices,matchingPalletInvoices} from '../orders-workflow/domain.mjs';
-import {customerDocumentScope,classifyCustomerPdf} from './customer-documents.mjs';
+import {customerDocumentScope,classifyCustomerPdf,classifyCustomerPayment} from './customer-documents.mjs';
 import {paymentBaseDate,paymentLabel} from '../orders-workflow/supplier-payment-terms.mjs';
 
 const list=(state,key)=>state[key]||[];
@@ -32,9 +32,11 @@ export function reservationInvoiceFields(invoices){
   ...(Number.isSafeInteger(totalFiscalCentavos)?{totalFiscalCentavos}:{})};
 }
 
-export function supplierDocumentPlan(state,load,xml,attachments){
- if(!openOS(load))return {documents:[],transport:null};
- const invoices=matchingSupplierInvoices(state,load.id,xml);
+export function supplierDocumentPlan(state,load,xml,attachments,{allowClosed=false}={}){
+ if(!openOS(load)&&(!allowClosed||load.status==='CANCELADA'))return {documents:[],transport:null};
+ const scope=allowClosed&&load.finalizadaEm?{...state,cargas:list(state,'cargas').map(c=>
+  c.id===load.id?{...c,finalizadaEm:null}:c)}:state;
+ const invoices=matchingSupplierInvoices(scope,load.id,xml);
  const pallets=matchingPalletInvoices(state,load.id,xml);
  const matches=new Map([...pallets,...invoices].map(source=>[source.dossier_id,source]));
  const documents=attachments.flatMap(source=>{
@@ -49,7 +51,7 @@ export function supplierDocumentPlan(state,load,xml,attachments){
   return categoria?[{source,categoria}]:[];
  });
  const plates=[...new Set(invoices.map(source=>plate(source.metadata.vehicle_plate)).filter(value=>/^[A-Z]{3}\d[A-Z\d]\d{2}$/.test(value)))];
- return {documents,transport:plates.length===1?{placa:plates[0],sourceId:invoices.find(source=>plate(source.metadata.vehicle_plate)===plates[0]).id}:null};
+ return {documents,transport:!allowClosed&&plates.length===1?{placa:plates[0],sourceId:invoices.find(source=>plate(source.metadata.vehicle_plate)===plates[0]).id}:null};
 }
 
 function fiscalDriverMatch(state,observedPlate,fleet){
@@ -92,9 +94,9 @@ export function attachFiscalTransport(state,load,transport,fleet,at){
  return true;
 }
 
-export function customerSales(state){
+export function customerSales(state,{allowClosed=false}={}){
  const sales=[];
- for(const load of list(state,'cargas').filter(openOS)){
+ for(const load of list(state,'cargas').filter(c=>allowClosed?c.numeroOS&&c.status!=='CANCELADA':openOS(c))){
   const groups=new Map();
   for(const sale of list(state,'vendas').filter(v=>v.cargaId?v.cargaId===load.id:(load.vendaIds||[]).includes(v.id))){
    const id=sale.grupoPedidoId||sale.id;
@@ -102,7 +104,7 @@ export function customerSales(state){
   }
   for(const [vendaId,rows] of groups){
    try{
-    const scope=customerDocumentScope(state,load.id,vendaId);
+    const scope=customerDocumentScope(state,load.id,vendaId,{allowFinalized:allowClosed});
     const total=rows.reduce((sum,row)=>sum+Math.round(Number(row.totalGeral??row.totalVenda)*100),0);
     const saleIds=new Set([vendaId,...rows.map(row=>row.id)]);
     const bills=list(state,'boletosClientes').filter(bill=>bill.clienteId===rows[0].clienteId&&
@@ -115,12 +117,12 @@ export function customerSales(state){
  return sales;
 }
 
-export function matchCustomerAttachment(sales,raw,message,at){
+export function matchCustomerAttachment(sales,raw,message,at,{includePayments=false}={}){
  const evidence=(raw+' '+message).toUpperCase();
  const refs=new Set(evidence.match(/\bVEN-\d{4}-\d+\b/g)||[]);
  const matches=sales.flatMap(sale=>{
   if(at<sale.scope.created||refs.size&&!refs.has(String(sale.numero||'').toUpperCase()))return [];
-  const doc=classifyCustomerPdf(raw,sale.scope);
+  const doc=classifyCustomerPdf(raw,sale.scope)||(includePayments?classifyCustomerPayment(raw,message,sale.scope):null);
   if(!doc)return [];
   if(doc.referenciaOS&&doc.valorCentavos!==sale.total&&!(sale.bills||[]).some(bill=>
    Math.round(Number(bill.valor)*100)===doc.valorCentavos&&bill.vencimento===doc.vencimento))return [];

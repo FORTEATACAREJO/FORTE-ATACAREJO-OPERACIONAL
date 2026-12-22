@@ -9,11 +9,11 @@ function documentOSReferences(text){
  return [...new Set([...text.matchAll(/\bOS\s*(?:[-–—:]\s*)?(\d{1,12})\b/g)].map(match=>osKey(match[1])))];
 }
 
-export function customerDocumentScope(state,cargaId,vendaId){
- const load=(state.cargas||[]).find(c=>c.id===cargaId&&!c.finalizadaEm&&c.status!=='CANCELADA');
+export function customerDocumentScope(state,cargaId,vendaId,{allowFinalized=false}={}){
+ const load=(state.cargas||[]).find(c=>c.id===cargaId&&(allowFinalized||!c.finalizadaEm)&&c.status!=='CANCELADA');
  const rows=(state.vendas||[]).filter(v=>(v.grupoPedidoId||v.id)===vendaId);
  const sale=rows[0];
- if(!load||!sale?.clienteId||rows.some(v=>terminalSale(v)||v.clienteId!==sale.clienteId||
+ if(!load||!sale?.clienteId||rows.some(v=>(allowFinalized?Boolean(v.excluidaEm)||/^(CANCELAD[AO]|REPROVAD[AO])$/.test(normal(v.status)):terminalSale(v))||v.clienteId!==sale.clienteId||
    (v.cargaId?v.cargaId!==load.id:!(load.vendaIds||[]).includes(v.id))))throw Error('Selecione uma venda ativa desta OS.');
  const customer=(state.clientes||[]).find(c=>c.id===sale.clienteId);
  const payer=[customer?.documento,customer?.cnpj,customer?.cpf].map(taxId).find(Boolean);
@@ -59,4 +59,19 @@ export function classifyCustomerPdf(raw,scope){
    ...(references.length?{referenciaOS:references[0]}:{})};
  }
  return null;
+}
+
+export function classifyCustomerPayment(raw,message,scope){
+ const text=normal(raw);
+ if(!/\bCOMPROVANTE\b/.test(text)||!/\b(?:PIX|TED|TRANSFERENCIA|PAGAMENTO|DEPOSITO)\b/.test(text)||
+  /\b(?:AGENDAD[OA]|AGENDAMENTO|PENDENTE|CANCELAD[OA]|ESTORNAD[OA])\b/.test(text))return null;
+ const references=documentOSReferences(text+' '+normal(message));
+ if(references.length!==1||references[0]!==scope.os)return null;
+ const payer=text.match(/\b(?:PAGADOR|ORIGEM|REMETENTE)\b([\s\S]{0,450}?)(?=\b(?:RECEBEDOR|DESTINATARIO|BENEFICIARIO|DESTINO)\b)/)?.[1];
+ const receiver=text.match(/\b(?:RECEBEDOR|DESTINATARIO|BENEFICIARIO|DESTINO)\b([\s\S]{0,450})/)?.[1];
+ if(!taxIds(payer||'').has(scope.payer)||!taxIds(receiver||'').has(scope.issuer))return null;
+ const reference=text.match(/\b(E\d{8}\d{8}[A-Z0-9]{9,25})\b/)?.[1];
+ const authentication=text.match(/\bAUTENTICACAO(?: BANCARIA| ELETRONICA)?\s*[:\-]?\s*([A-Z0-9.\-]{12,60})\b/)?.[1];
+ if(!reference&&!authentication)return null;
+ return {categoria:'COMPROVANTE PAGAMENTO CLIENTE',identity:reference?'PIX:'+reference:'BANCO:'+authentication};
 }

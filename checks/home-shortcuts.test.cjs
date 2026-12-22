@@ -47,7 +47,7 @@ const harness=build({
   builder.onResolve({filter:/OrdersWorkspace\.jsx$/},()=>({path:'workspace',namespace:'fixture'}));
   builder.onResolve({filter:/^\.\/supabase$/},()=>({path:'supabase',namespace:'fixture'}));
   builder.onLoad({filter:/^workspace$/,namespace:'fixture'},()=>({resolveDir:process.cwd(),contents:"export {PrintOSDocuments} from './apps/web/src/OrdersWorkspace';export default function Workspace({editOSCorrections,focusCargaId,operationStage}){return editOSCorrections?focusCargaId+':'+operationStage:null;}"}));
-  builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:"export const supabase=window.role==='gmail'?{functions:{invoke:async(name,{body})=>{window.events.push(body.action);return {data:{warnings:[]}};}}}:null;export const getAuthContext=()=>null;"}));
+  builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:"export const supabase=window.role==='gmail'?{functions:{invoke:async(name,{body})=>{window.events.push(body.action);if(body.action==='SEARCH_OS_DOCUMENTS'){window.searchedLoad=body.cargaId;return {data:{imported:1,documents:[{id:'d1',categoria:'NF PALLETS',numero:'459138',novo:true}]}};}return {data:{warnings:[]}};}}}:null;export const getAuthContext=()=>null;"}));
  }}]
 });
 
@@ -325,4 +325,30 @@ test('protocolo destaca OS pendente, abre correção e libera seleção com a no
   await until(()=>checkbox()&&!checkbox().disabled);
   assert(!checkbox().closest('tr').classList.contains('home-protocol-pending'));
  }finally{dom.window.close();}
+});
+
+test('busca dentro da OS envia apenas a carga aberta e lista a categoria anexada',async()=>{
+ const dom=await fixture('gmail');const w=dom.window,d=w.document;
+ try{
+  const panel=d.querySelector('.home-stage-panel');
+  [...panel.querySelectorAll('button')].find(button=>button.textContent.includes('OS-000007')).click();
+  for(let i=0;i<100&&!panel.querySelector('[aria-label="Busca de documentos da OS-000007"]');i++)await new Promise(r=>setTimeout(r,5));
+  const search=panel.querySelector('[aria-label="Busca de documentos da OS-000007"]');
+  assert(search);
+  search.querySelector('button').click();
+  for(let i=0;i<100&&!search.querySelector('details');i++)await new Promise(r=>setTimeout(r,5));
+  assert.equal(w.searchedLoad,'c1');
+  assert.match(search.textContent,/NF-e de paletes.*459138/);
+ }finally{w.close();}
+});
+
+test('comprovante localizado exige a mesma OS, pagador, beneficiário e autenticação',async()=>{
+ const {classifyCustomerPayment}=await import('../supabase/functions/gmail-central/customer-documents.mjs');
+ const scope={payer:'28346277000190',issuer:'49832961000232',os:'15'};
+ const pdf='COMPROVANTE DE PAGAMENTO PIX\nPAGADOR CNPJ 28.346.277/0001-90\nRECEBEDOR CNPJ 49.832.961/0002-32\nAUTENTICAÇÃO: ABCDEFGH1234567890';
+ assert.equal(classifyCustomerPayment(pdf,'OS 000015',scope)?.categoria,'COMPROVANTE PAGAMENTO CLIENTE');
+ assert.equal(classifyCustomerPayment(pdf,'OS 000016',scope),null);
+ assert.equal(classifyCustomerPayment(pdf,'OS 000015 e OS 000016',scope),null);
+ assert.equal(classifyCustomerPayment(pdf+'\nPAGAMENTO AGENDADO','OS 000015',scope),null);
+ assert.equal(classifyCustomerPayment(pdf,'OS 000015',{...scope,payer:'12345678000190'}),null);
 });
