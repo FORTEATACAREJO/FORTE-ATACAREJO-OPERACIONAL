@@ -1,4 +1,4 @@
-import OSGmailDocuments from './OSGmailDocuments.jsx';
+import OSGmailDocuments,{PalletGmailSearch} from './OSGmailDocuments.jsx';
 import {useEffect,useRef,useState} from 'react';
 import {
  MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary,protocolStagePending
@@ -276,7 +276,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      <button type="button" className="secondary" onClick={()=>{setEditingOS(null);setMessage('');setError('');}}>Voltar à etapa atual</button>
      <strong>Editar OS · {editLoad.numeroOS}</strong>
     </div>
-    <OSGmailDocuments key={editLoad.id} load={editLoad} currentUser={currentUser} onRefresh={onRefresh} busy={busy}/>
+    <OSGmailDocuments key={editLoad.id} load={editLoad} currentUser={currentUser} onRefresh={onRefresh} busy={busy} canEdit={canEdit}/>
     <nav className="home-stage-actions" aria-label="Seções da edição da OS">
      {editSections.map(item=><button type="button" key={item.id} aria-pressed={item.id===editSection.id}
       onClick={()=>setEditingOS(current=>({...current,section:item.id}))}>{item.name}</button>)}
@@ -354,8 +354,11 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {draft.existing?.length?<p>Confira o pedido na OS já aberta. {draft.existing.map(order=><button type="button" key={order.id}
      disabled={!order.cargaId||!rows.some(load=>load.id===order.cargaId)} onClick={()=>setLoadId(order.cargaId)}>{order.numero}</button>)}</p>:
      canEdit&&<>
+      <PalletGmailSearch key={draft.id} reservationId={draft.id} fiscal={fiscalCards[draft.id]||draft.fiscalGmail}
+       currentUser={currentUser} canEdit={canEdit} busy={busy} onRefresh={onRefresh}
+       onFiscal={fiscal=>setFiscalCards(cards=>({...cards,[draft.id]:fiscal}))}/>
       <OrdersWorkspace key={draft.id} standalone data={data} currentUser={currentUser}
-       initialTab="fornecedor" initialSupplierIntakeId={draft.id} initialIntakeFiscal={draft.fiscalGmail||fiscalCards[draft.id]}
+       initialTab="fornecedor" initialSupplierIntakeId={draft.id} initialIntakeFiscal={fiscalCards[draft.id]||draft.fiscalGmail}
        onCommit={onCommit} onImplantationPurchaseSaved={purchaseSavedForImplantation} onRefresh={onRefresh} onSaveRegistry={onSaveRegistry}/>
       <button type="button" className="home-stage-complete" data-stage-action="blocked" disabled>Implantado</button>
      </>}
@@ -366,7 +369,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    :selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
     {editOSButton(selected)}
-    <OSGmailDocuments key={selected.id} load={selected} currentUser={currentUser} onRefresh={onRefresh} busy={busy}/>
+    <OSGmailDocuments key={selected.id} load={selected} currentUser={currentUser} onRefresh={onRefresh} busy={busy} canEdit={canEdit}/>
     {saleGroups.length>0&&<section aria-label="Vendas vinculadas à OS" className="ow-record">
      <h4>Vendas vinculadas</h4>
      <ul>{saleGroups.map(sale=>{
