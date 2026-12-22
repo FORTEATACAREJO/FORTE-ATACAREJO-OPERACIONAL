@@ -20,7 +20,7 @@ import {supplierBuyerCode} from '../../../supabase/functions/orders-workflow/sup
 import {useForteViewState,useForteTabs,useForteLayer} from './use-forte-navigation.js';
 import {getFile,openFile} from './fileStore';
 import {purchaseSeed} from './operation-sheet-model.mjs';
-import {terminalSale} from '../../../supabase/functions/orders-workflow/operation-sheet.mjs';
+import {SALE_PAYMENT_METHODS,terminalSale} from '../../../supabase/functions/orders-workflow/operation-sheet.mjs';
 import {supplierPalletRule} from './supplier-pallet-preferences.mjs';
 import {supplierFreightMode} from '../../../supabase/functions/orders-workflow/supplier-freight-mode.mjs';
 import {commercialDraft} from '../../../supabase/functions/orders-workflow/commercial-draft.mjs';
@@ -99,32 +99,94 @@ function PurchaseTablePriceInput({index,item,product,canEdit,onChange}){
  </div>;
 }
 
-function PlannedCustomerDistribution({form,set,customers,ids,catalog}){
+function implantationSaleDraft(data,form,clienteId){
+ const customer=(data.clientes||[]).find(row=>row.id===clienteId);
+ const load=(data.cargas||[]).find(row=>row.id===form.cargaId);
+ const sales=load?(data.vendas||[]).filter(row=>belongsToLoad(row,load)&&countsForDistribution(row)):[];
+ const recorded=sales.filter(row=>row.clienteId===clienteId);
+ const seller=recorded[0]?.vendedorId||customer?.vendedorResponsavelId||form.vendedorId||'';
+ const draft=form.fichasVenda?.[clienteId];
+ const lines=(form.distribuicaoPlanejada||[]).filter(row=>row.clienteId===clienteId&&form.itens.some(item=>item.produtoId===row.produtoId));
+ return {
+  clienteId,customer,recorded,lines,
+  vendedorId:draft?.vendedorId??seller,
+  destino:draft?.destino??(customer?.endereco||[customer?.logradouro,customer?.numero,customer?.bairro,customer?.cidade,customer?.uf].filter(Boolean).join(', ')),
+  formaPagamento:draft?.formaPagamento??(SALE_PAYMENT_METHODS.includes(customer?.formaPagamentoPadrao)?customer.formaPagamentoPadrao:''),
+  condicaoPagamento:draft?.condicaoPagamento??(customer?.condicaoPagamento||''),
+ };
+}
+
+function PlannedCustomerDistribution({form,set,data,ids,canEditPrice}){
+ const catalog=data.produtos||[];
  const products=[...new Map(form.itens.filter(item=>item.produtoId).map(item=>{
   const product=catalog.find(row=>row.id===item.produtoId);
-  return [item.produtoId,{...item,produto:product?.nome||item.produto||'Produto a identificar',tablePrice:purchaseTablePrice(item,product)}];
+  return [item.produtoId,{...item,produto:product?.nome||item.produto||'Produto a identificar'}];
  })).values()];
- const plan=(form.distribuicaoPlanejada||[]).filter(row=>ids.includes(row.clienteId)&&products.some(product=>product.produtoId===row.produtoId));
- if(!ids.length||!products.length)return null;
- return <section className="ow-record" aria-label="Distribuição por cliente">
-  <h4>Distribuição por cliente</h4>
-  <p>Informe os sacos por cliente. A quantidade da compra fica na seção Produtos.</p>
-  {ids.map(id=><fieldset key={id} className="ow-grid">
-   <legend>{customerDisplayName(customers.find(customer=>customer.id===id))||'Cliente do pedido'}</legend>
-   {products.map(product=>{
-    const selected=plan.find(row=>row.clienteId===id&&row.produtoId===product.produtoId);
-    return <div className="ow-distribution-item" key={product.produtoId}>
-     <Input type="number" min="0" step="1" label={product.produto} value={selected?.qtd??''} onChange={qtd=>set({...form,
-      distribuicaoPlanejada:[...plan.filter(row=>row!==selected),...(qtd!==''&&Number(qtd)!==0?
-       [{clienteId:id,produtoId:product.produtoId,qtd}]:[])]})}/>
-     <small><TablePriceStatus price={product.tablePrice}/></small>
-    </div>;
-   })}
-  </fieldset>)}
+ if(!ids.length)return null;
+ function changeCustomer(id,fields){
+  set({...form,fichasVenda:{...form.fichasVenda,[id]:{...form.fichasVenda?.[id],...fields}}});
+ }
+ function changeLine(id,produtoId,fields){
+  const plan=form.distribuicaoPlanejada||[];
+  const current=plan.find(row=>row.clienteId===id&&row.produtoId===produtoId);
+  const next={clienteId:id,produtoId,qtd:'',...current,...fields};
+  set({...form,distribuicaoPlanejada:[...plan.filter(row=>row!==current),next]});
+ }
+ return <section className="ow-record" aria-label="Vendas por cliente">
+  <h4>Vendas por cliente</h4>
+  <p>Preencha as fichas e inclua quantos clientes precisar. O botão Gravar da OS salva as vendas juntas.</p>
+  {ids.map(id=>{
+   const draft=implantationSaleDraft(data,form,id);
+   const {customer,recorded,lines}=draft;
+   const available=products.filter(product=>!lines.some(row=>row.produtoId===product.produtoId));
+   const methods=customer?.formasPagamentoNegociadas?.filter(method=>SALE_PAYMENT_METHODS.includes(method));
+   const terms=customerRegisteredTerms(customer||{});
+   return <fieldset key={id} className="ow-record">
+    <legend>{customerDisplayName(customer)||'Cliente vinculado'}</legend>
+    {recorded.length?<ul>{recorded.map(row=><li key={row.id}>{row.produto} · {row.qtd} sacos · {money(row.precoUnitario)} por saco · {row.formaPagamento} · {row.condicaoPagamento}</li>)}</ul>:<>
+     <div className="ow-grid">
+      <label>Forma de pagamento<select value={draft.formaPagamento} onChange={e=>changeCustomer(id,{formaPagamento:e.target.value})}>
+       <option value="">Selecione...</option>{(methods?.length?methods:SALE_PAYMENT_METHODS).map(method=><option key={method}>{method}</option>)}
+      </select></label>
+      {terms.length?<SearchSelect label="Prazo do cliente" searchable={false} value={draft.condicaoPagamento} options={[...new Set([...terms,draft.condicaoPagamento].filter(Boolean))].map(value=>({value,label:value}))}
+       onChange={condicaoPagamento=>changeCustomer(id,{condicaoPagamento})}/>:<Input label="Prazo do cliente" value={draft.condicaoPagamento}
+       onChange={condicaoPagamento=>changeCustomer(id,{condicaoPagamento})}/>}
+      <Input label="Endereço / obra do cliente" value={draft.destino} onChange={destino=>changeCustomer(id,{destino})}/>
+      {(data.usuarios||[]).some(user=>user.id===draft.vendedorId&&user.ativo!==false)?
+       <p>Vendedor: {(data.usuarios||[]).find(user=>user.id===draft.vendedorId)?.nome}</p>:
+       <SearchSelect label="Vendedor da venda" value="" options={(data.usuarios||[]).filter(user=>user.ativo!==false).map(user=>({value:user.id,label:user.nome}))}
+        onChange={vendedorId=>changeCustomer(id,{vendedorId})}/>}
+     </div>
+     {products.filter(product=>lines.some(row=>row.produtoId===product.produtoId)).map(product=>{
+      const line=lines.find(row=>row.produtoId===product.produtoId);
+      const price=salePrice(data,id,product.produtoId,form.cargaId,form.itens);
+      return <div key={product.produtoId} className="ow-record">
+       <b>{product.produto}</b>
+       <div className="ow-grid">
+        <Input label={'Sacos de '+product.produto} type="number" min="1" step="1" value={line.qtd} onChange={qtd=>changeLine(id,product.produtoId,{qtd})}/>
+        <Input label={'Preço por saco de '+product.produto} type="number" min="0.01" step="0.01" readOnly={!canEditPrice}
+         value={(canEditPrice?line.precoUnitario:undefined)??(price>0?price:'')}
+         onChange={precoUnitario=>changeLine(id,product.produtoId,{precoUnitario})}/>
+       </div>
+       {!(price>0)&&<small className="ow-blocking-note">Preço de venda sem valor no cadastro.</small>}
+       <button type="button" className="secondary" onClick={()=>set({...form,distribuicaoPlanejada:(form.distribuicaoPlanejada||[]).filter(row=>row!==line)})}>Remover {product.produto}</button>
+      </div>;
+     })}
+     {available.length>0&&<label>Adicionar produto<select value="" onChange={e=>{if(e.target.value)changeLine(id,e.target.value,{});}}>
+      <option value="">Selecione um produto da OS</option>{available.map(product=><option key={product.produtoId} value={product.produtoId}>{product.produto}</option>)}
+     </select></label>}
+     {!products.length&&<p>Inclua os produtos da compra na seção Produtos para distribuir a carga.</p>}
+    </>}
+   </fieldset>;
+  })}
   <ul>{products.map(product=>{
    const total=form.itens.filter(item=>item.produtoId===product.produtoId).reduce((sum,item)=>sum+Number(item.qtd||0),0);
-   const allocated=plan.filter(row=>row.produtoId===product.produtoId).reduce((sum,row)=>sum+Number(row.qtd||0),0);
-   return <li key={product.produtoId}>{product.produto||product.produtoId} · {allocated} de {total} sacos · {allocated>total?'Excesso: '+(allocated-total):'Saldo: '+(total-allocated)}</li>;
+   const allocated=ids.reduce((sum,id)=>{
+    const draft=implantationSaleDraft(data,form,id);
+    const rows=draft.recorded.length?draft.recorded:draft.lines;
+    return sum+rows.filter(row=>row.produtoId===product.produtoId).reduce((qty,row)=>qty+Number(row.qtd||0),0);
+   },0);
+   return <li key={product.produtoId} className={allocated>total?'ow-blocking-note':undefined}>{product.produto} · {allocated} de {total} sacos · {allocated>total?'Excesso: '+(allocated-total):'Saldo: '+(total-allocated)}</li>;
   })}</ul>
  </section>;
 }
@@ -141,7 +203,7 @@ function plannedSaleItems(state,load,clienteId){
  });
 }
 
-function PurchaseDestination({form,set,units=[],routes=[],customers=[],catalog=[],empresaId,explicit=false,blocked=false,implantation=false,onUseCentralCustomer,onCreateCustomer}){
+function PurchaseDestination({form,set,units=[],routes=[],customers=[],data,canEditPrice,empresaId,explicit=false,blocked=false,implantation=false,onUseCentralCustomer,onCreateCustomer}){
  const [addingCustomer,setAddingCustomer]=useState(false);
  const warehouses=[...new Set(units.filter(u=>u.ativo!==false&&u.nome).map(u=>u.nome))];
  const buyer=units.find(u=>u.id===form.unidadeId);
@@ -184,12 +246,12 @@ function PurchaseDestination({form,set,units=[],routes=[],customers=[],catalog=[
      onClick={()=>set({...form,clientesDestinoIds:ids.filter(value=>value!==id),distribuicaoPlanejada:(form.distribuicaoPlanejada||[]).filter(row=>row.clienteId!==id)})}>Remover</button>
    </div>;
   })}
+  {implantation&&<PlannedCustomerDistribution form={form} set={set} data={data} ids={ids} canEditPrice={canEditPrice}/>}
   {addingCustomer&&<SaleCustomerSearch label="Outro cliente do pedido"
    customers={customers} excludedIds={ids} empresaId={empresaId} value="" onSelect={addCustomer}
    onSelectCentral={onUseCentralCustomer?async row=>{await onUseCentralCustomer(row,true);setAddingCustomer(false);}:undefined}/>}
   {ids.length>0&&!addingCustomer&&<button type="button" className="secondary" onClick={()=>setAddingCustomer(true)}>Incluir outro cliente</button>}
   {onCreateCustomer&&<button className="secondary" type="button" onClick={()=>onCreateCustomer(ids.length>0)}>Cadastrar cliente no pedido</button>}
-  {implantation&&<PlannedCustomerDistribution form={form} set={set} customers={destinationCustomers} ids={ids} catalog={catalog}/>}
  </>}
  {(choice==='direct'||choice==='custom')&&<Input label="Destino / endereço" aria-invalid={blocked||undefined} value={form.destino}
   list={choice==='custom'?'ow-purchase-destination':undefined} onChange={destino=>set({...form,destino})}/>}
@@ -384,10 +446,11 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
 
  const draftOwner=auth?.user_id||currentUser?.authUserId||currentUser?.user_id||currentUser?.id;
  const draftScope=draftOwner?JSON.stringify([auth?.empresa_id||currentUser?.empresaId||'',draftOwner]):'';
- const newPurchaseKey=JSON.stringify([...saleIds].sort());
+ const newPurchaseKey=initialSupplierIntakeId||JSON.stringify([...saleIds].sort());
+ const purchaseDraftId=form=>form.id||form.intakeId||(form.ciplanPortalNumber?'ciplan:'+form.ciplanPortalNumber:'');
  const draftKey=(orderId)=>draftScope?'forte:pedido-rascunho:'+draftScope+':'+(orderId||newPurchaseKey):'';
  function recoverPurchase(base){
-  const key=draftKey(base.id||base.intakeId);
+  const key=draftKey(purchaseDraftId(base));
   if(!key)return base;
   try{
    const saved=JSON.parse(localStorage.getItem(key)||'null');
@@ -430,10 +493,10 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const [operationFilter,setOperationFilter]=useState('Pendentes');
  const editorBaseline=useRef(standalone&&initialTab==='fornecedor'?{tab:initialTab,value:JSON.stringify(supplier)}:null);
  useEffect(()=>{
-  if(tab!=='fornecedor'||(!supplier.id&&(purchaseContext||generatedPurchase)))return;
-  const key=draftKey(supplier.id||supplier.intakeId);
+  if(tab!=='fornecedor'||(initialSupplierIntakeId&&!purchaseDraftId(supplier))||(!supplier.id&&(purchaseContext||generatedPurchase)))return;
+  const key=draftKey(purchaseDraftId(supplier));
   if(!key)return;
-  const fields=Object.fromEntries([...Object.keys(blank()),'destinoEstoqueUnidadeId','destinoOutro','clienteDestino','clienteDestinoId','clientesDestinoIds','distribuicaoPlanejada','veiculoId','placaVeiculo','freteMotoristaId','gmailInvoiceSourceId','origemPreenchimento','codigoClienteFornecedor','numeroPedidoFornecedor'].filter(field=>field in supplier).map(field=>[field,supplier[field]]));
+  const fields=Object.fromEntries([...Object.keys(blank()),'destinoEstoqueUnidadeId','destinoOutro','clienteDestino','clienteDestinoId','clientesDestinoIds','distribuicaoPlanejada','fichasVenda','veiculoId','placaVeiculo','freteMotoristaId','gmailInvoiceSourceId','origemPreenchimento','codigoClienteFornecedor','numeroPedidoFornecedor'].filter(field=>field in supplier).map(field=>[field,supplier[field]]));
   try {
    const prior=localStorage.getItem(key);
    const unchanged=editorBaseline.current?.value===JSON.stringify(supplier);
@@ -484,6 +547,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const creditPromptRef=useRef(null);
  useEffect(()=>{if(visibleCreditPrompt)creditPromptRef.current?.scrollIntoView?.({block:'center'});},[visibleCreditPrompt]);
  const isCreditMaster=String(currentUser?.perfil||'').toUpperCase()==='MASTER';
+ const canEditImplantationSalePrice=['MASTER','ADMINISTRADOR'].includes(norm(currentUser?.perfil??auth?.perfil))||currentUser?.permissoes?.editarPreco===true;
  const implantationPricing=Boolean(onImplantationPurchaseSaved)||operationStage==='implantacao';
  const ciplanPending=(data.ciplanPortalOrders||[]).filter(row=>!officialNumberConflict(data,row.numero));
  const activeCiplan=ciplanPending.find(row=>row.numero===supplier.ciplanPortalNumber);
@@ -615,7 +679,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   lock.current=true;
   setBusy(true);setError('');setMessage('');
   const signature=JSON.stringify(body);
-  const key=body.action==='SUPPLIER_CREATE'&&draftKey();
+  const key=body.action==='SUPPLIER_CREATE'&&draftKey(purchaseDraftId(body));
   const requestKey=key?key+':request':'';
   let requestId=pending.current.get(signature);
   if(!requestId&&requestKey)try{
@@ -744,7 +808,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    if(pagamento===null)return;
    if(!paymentDays(pagamento).length){setError('Informe um prazo válido, como 14 dias ou 7/14/21.');return;}
    setError('');set({...form,pagamento:pagamento.trim()});
-  }}>Informar prazo deste pedido</button>}<SearchSelect label="Motorista, CPF ou placa" invalid={blocks.capacity} value={form.motoristaId} options={driverOptions} onChange={motoristaId=>selectDriver(form,set,motoristaId)}/>{quickButtons('motoristas',form.motoristaId)}{linkedVehicleNotice(form)}{vehicleCapacityEditor(form)}{driverWarning(form.motoristaId)}<div className="ow-grid"><SearchSelect label="Expedição / origem" invalid={blocks.origin} searchable={!identityAlreadyShown} value={form.origem} options={supplierExpeditions(data,form.fornecedorId).filter(l=>{const products=supplierProducts(data,form.fornecedorId);return !form.fornecedorId||!form.unidadeId||!products.length||products.some(p=>!supplierLocationPrices(data,form.fornecedorId,p.id).length||supplierCost(data,form.fornecedorId,p.id,form.modalidadeCompra,l.nome,form.unidadeId)!=null);}).map(l=>({value:l.nome,label:l.nome}))} onChange={origem=>set({...form,origem,itens:form.itens.map(i=>({...i,custoUnitario:supplierCost(data,form.fornecedorId,i.produtoId,form.modalidadeCompra,origem,form.unidadeId)??''}))})}/><PurchaseDestination catalog={data.produtos||[]} form={form} set={set} blocked={blocks.destination} explicit={standalone&&tab==='fornecedor'} units={data.unidades||[]} routes={data.rotas||[]} customers={data.clientes||[]} implantation={implantationPricing} onUseCentralCustomer={onSaveRegistry&&tab==='fornecedor'?(row,append)=>selectCentralSaleCustomer(row,'fornecedor',append):undefined} onCreateCustomer={onSaveRegistry&&tab==='fornecedor'?appendCustomer=>setQuickRegistry({kind:'clientes',mode:'new',forForm:'fornecedor',appendCustomer}):undefined} empresaId={auth?.empresa_id||currentUser?.empresa_id||currentUser?.empresaId}/></div><div className="ow-grid"><label>Frete conforme cadastro do fornecedor<input aria-label="Frete conforme fornecedor" aria-invalid={blocks.freight||undefined} readOnly value={form.modalidadeFrete||"NÃO CONFIGURADO — EDITAR FORNECEDOR"}/></label>{lockPalletRule?<label>Condição de paletes<input readOnly value={form.id||supplierPalletRule(registered)?form.regraPallets:'NÃO CONFIGURADA NO FORNECEDOR'}/></label>:<label>Regra de pallets<select value={form.regraPallets} onChange={e=>set({...form,regraPallets:e.target.value,palletQuantidadeAjustada:'',justificativaPallets:'',palletQuantidade:e.target.value===PALLETS[1]?0:sum(form).suggestion})}>{PALLETS.map(x=><option key={x} value={x}>{x===PALLETS[3]?'Solicitar pallets com liberação do fornecedor':x}</option>)}</select></label>}<Input label="Quantidade de pallets" aria-invalid={blocks.pallets||undefined} type="number" min="0" step="1" readOnly={lockPalletRule&&form.regraPallets===PALLETS[1]} value={form.palletQuantidadeAjustada===''||form.palletQuantidadeAjustada==null?sum(form).suggestion:form.palletQuantidadeAjustada} onChange={palletQuantidadeAjustada=>set({...form,palletQuantidadeAjustada})}/></div><small>Sugestão do cadastro: {sum(form).suggestion} pallets.</small>{form.palletQuantidadeAjustada!==''&&Number(form.palletQuantidadeAjustada)!==sum(form).suggestion&&<Input label="Justificativa do ajuste de pallets" value={form.justificativaPallets} onChange={justificativaPallets=>set({...form,justificativaPallets})}/>} {sum(form).palletError&&<p role="alert" className="ow-error">{sum(form).palletError}</p>}{capacityNotice(form)}</>;}
+  }}>Informar prazo deste pedido</button>}<SearchSelect label="Motorista, CPF ou placa" invalid={blocks.capacity} value={form.motoristaId} options={driverOptions} onChange={motoristaId=>selectDriver(form,set,motoristaId)}/>{quickButtons('motoristas',form.motoristaId)}{linkedVehicleNotice(form)}{vehicleCapacityEditor(form)}{driverWarning(form.motoristaId)}<div className="ow-grid"><SearchSelect label="Expedição / origem" invalid={blocks.origin} searchable={!identityAlreadyShown} value={form.origem} options={supplierExpeditions(data,form.fornecedorId).filter(l=>{const products=supplierProducts(data,form.fornecedorId);return !form.fornecedorId||!form.unidadeId||!products.length||products.some(p=>!supplierLocationPrices(data,form.fornecedorId,p.id).length||supplierCost(data,form.fornecedorId,p.id,form.modalidadeCompra,l.nome,form.unidadeId)!=null);}).map(l=>({value:l.nome,label:l.nome}))} onChange={origem=>set({...form,origem,itens:form.itens.map(i=>({...i,custoUnitario:supplierCost(data,form.fornecedorId,i.produtoId,form.modalidadeCompra,origem,form.unidadeId)??''}))})}/><PurchaseDestination data={data} canEditPrice={canEditImplantationSalePrice} form={form} set={set} blocked={blocks.destination} explicit={standalone&&tab==='fornecedor'} units={data.unidades||[]} routes={data.rotas||[]} customers={data.clientes||[]} implantation={implantationPricing} onUseCentralCustomer={onSaveRegistry&&tab==='fornecedor'?(row,append)=>selectCentralSaleCustomer(row,'fornecedor',append):undefined} onCreateCustomer={onSaveRegistry&&tab==='fornecedor'?appendCustomer=>setQuickRegistry({kind:'clientes',mode:'new',forForm:'fornecedor',appendCustomer}):undefined} empresaId={auth?.empresa_id||currentUser?.empresa_id||currentUser?.empresaId}/></div><div className="ow-grid"><label>Frete conforme cadastro do fornecedor<input aria-label="Frete conforme fornecedor" aria-invalid={blocks.freight||undefined} readOnly value={form.modalidadeFrete||"NÃO CONFIGURADO — EDITAR FORNECEDOR"}/></label>{lockPalletRule?<label>Condição de paletes<input readOnly value={form.id||supplierPalletRule(registered)?form.regraPallets:'NÃO CONFIGURADA NO FORNECEDOR'}/></label>:<label>Regra de pallets<select value={form.regraPallets} onChange={e=>set({...form,regraPallets:e.target.value,palletQuantidadeAjustada:'',justificativaPallets:'',palletQuantidade:e.target.value===PALLETS[1]?0:sum(form).suggestion})}>{PALLETS.map(x=><option key={x} value={x}>{x===PALLETS[3]?'Solicitar pallets com liberação do fornecedor':x}</option>)}</select></label>}<Input label="Quantidade de pallets" aria-invalid={blocks.pallets||undefined} type="number" min="0" step="1" readOnly={lockPalletRule&&form.regraPallets===PALLETS[1]} value={form.palletQuantidadeAjustada===''||form.palletQuantidadeAjustada==null?sum(form).suggestion:form.palletQuantidadeAjustada} onChange={palletQuantidadeAjustada=>set({...form,palletQuantidadeAjustada})}/></div><small>Sugestão do cadastro: {sum(form).suggestion} pallets.</small>{form.palletQuantidadeAjustada!==''&&Number(form.palletQuantidadeAjustada)!==sum(form).suggestion&&<Input label="Justificativa do ajuste de pallets" value={form.justificativaPallets} onChange={justificativaPallets=>set({...form,justificativaPallets})}/>} {sum(form).palletError&&<p role="alert" className="ow-error">{sum(form).palletError}</p>}{capacityNotice(form)}</>;}
  async function upload(file,body,strict=false){if(!file)return;if(file.size>10*1024*1024){const message='Anexe arquivo de até 10 MB.';setError(message);if(strict)throw Error(message);return;}if(!['application/pdf','application/xml','text/xml','image/png','image/jpeg','image/webp'].includes(file.type)&&!(/\.xml$/i.test(file.name))){const message='Use XML, PDF ou imagem.';setError(message);if(strict)throw Error(message);return;}try{const empresa=getAuthContext()?.profile?.empresa_id;if(!empresa)throw new Error('Entre no sistema.');const hash=await hashBlob(file),path=empresa+'/'+crypto.randomUUID()+'/'+file.name.replace(/[^a-zA-Z0-9._-]/g,'_');const {error}=await supabase.storage.from('forte-vendas-dossies').upload(path,file,{upsert:false});if(error)throw Error('Falha ao enviar arquivo: '+error.message);try{return await run({action:'DOCUMENT_ADD',...body,path,hash,filename:file.name});}catch(e){if(!strict)await supabase.storage.from('forte-vendas-dossies').remove([path]);throw e;}}catch(e){setError(e.message);if(strict)throw e;}}
  function loadDocuments(c){return documentsForLoad(data,c,Boolean(renderLoadAudit));}
  function freightReceiptStatus(c){
@@ -1058,20 +1122,36 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  function backFromEditor(){const form=tab==='fornecedor'?supplier:tab==='ordem'?loading:tab==='venda'?sale:null;const baseline=editorBaseline.current;if(form&&baseline?.tab===tab&&baseline.value!==JSON.stringify(form)&&!confirm('Existem alterações ainda não gravadas. Voltar à OS sem salvar?'))return;returnToDossier();}
  function returnToDossier(field=returnField){setOrderStage(null);editorBaseline.current=null;setQuickRegistry(null);setReturnField(field);setError('');setPreview(null);setGeneratedPurchase(null);setTab('dossie',{replace:true});}
  async function savePurchase(){
-  const {clienteDestino,...purchase}=supplier;
+  const {clienteDestino,fichasVenda,...purchase}=supplier;
   let out;
   try{
    const ids=purchaseCustomerIds(supplier);
    const products=supplier.itens.map(item=>({...item,produto:(data.produtos||[]).find(p=>p.id===item.produtoId)?.nome}));
    const plan=(supplier.distribuicaoPlanejada||[]).filter(row=>ids.includes(row.clienteId)&&products.some(item=>item.produtoId===row.produtoId));
-   const distribuicaoPlanejada=validatePlannedDistribution(supplier.destinoTipo==='VENDA DIRETA'?plan:[],products,ids);
-   out=await run({...purchase,distribuicaoPlanejada,action:supplier.id?'SUPPLIER_EDIT':'SUPPLIER_CREATE',
+   const direct=supplier.destinoTipo==='VENDA DIRETA';
+   const vendasImplantacao=implantationPricing&&direct?ids.flatMap(id=>{
+    const draft=implantationSaleDraft(data,supplier,id);
+    if(draft.recorded.length)return [];
+    const name=customerDisplayName(draft.customer)||'Cliente vinculado';
+    if(!draft.lines.length||!draft.destino.trim()||!draft.vendedorId||!draft.formaPagamento||!draft.condicaoPagamento.trim())
+     throw Error(name+' — confira endereço, vendedor, forma de pagamento, prazo e produtos.');
+    const itens=draft.lines.map(row=>{
+     const price=canEditImplantationSalePrice?row.precoUnitario:undefined;
+     return {produtoId:row.produtoId,qtd:row.qtd,precoUnitario:price??salePrice(data,id,row.produtoId,supplier.cargaId,supplier.itens)};
+    });
+    if(itens.some(row=>!(Number(row.precoUnitario)>0)))throw Error(name+' — informe um preço de venda para cada produto.');
+    return [{clienteId:id,vendedorId:draft.vendedorId,destino:draft.destino,formaPagamento:draft.formaPagamento,condicaoPagamento:draft.condicaoPagamento,itens}];
+   }):[];
+   const distribuicaoPlanejada=validatePlannedDistribution(direct?plan:[],products,ids);
+   out=await run({...purchase,distribuicaoPlanejada,...(vendasImplantacao.length?{vendasImplantacao}:{}),action:supplier.id?'SUPPLIER_EDIT':'SUPPLIER_CREATE',
     fretePorTon:supplier.freteMotoristaId===supplier.motoristaId?supplier.fretePorTon:'',
     ...(standalone?{destinacaoExclusiva:true}:{}),vendaIds:saleIds,palletQuantidade:su.suggestion,
     itens:supplier.itens.map(i=>({...i,custoUnitario:supplier.gmailInvoiceSourceId?i.custoUnitario:
      supplierCost(data,supplier.fornecedorId,i.produtoId,supplier.modalidadeCompra,supplier.origem,supplier.unidadeId)}))});
+   if(vendasImplantacao.length&&out.vendasImplantacao?.length!==vendasImplantacao.length)
+    throw Error('Vendas não confirmadas pelo servidor. Atualize a OS antes de gravar novamente.');
   }catch(error){setError(error.message);return;}
-  clearPurchaseDraft(supplier.id||supplier.intakeId);
+  clearPurchaseDraft(purchaseDraftId(supplier));
   setSupplier(blank());
   setInvoicePreview(null);
   if(out.id){
@@ -1084,7 +1164,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    }
   }
   if(onImplantationPurchaseSaved&&out.cargaId){
-   onImplantationPurchaseSaved(out.cargaId,out.clienteDestinoId??(supplier.clienteDestinoId||clienteDestino?.id||''));
+   onImplantationPurchaseSaved(out.cargaId,out.vendasImplantacao?.length?'':out.clienteDestinoId??(supplier.clienteDestinoId||clienteDestino?.id||''));
   }
   if(standalone||!supplier.gmailInvoiceSourceId||!out.cargaId)return;
   try{
@@ -1187,7 +1267,8 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   setDossierFocus('');setExpanded('');
   const draft=firstCustomer?{...purchaseWithCustomer({...next,destinoTipo:'VENDA DIRETA'},firstCustomer),
    clientesDestinoIds:planCustomers,distribuicaoPlanejada:registeredPlan}:next;
-  setSupplier(draft);editorBaseline.current={tab:'fornecedor',value:JSON.stringify(draft)};
+  const recovered=recoverPurchase(draft);
+  setSupplier(recovered);editorBaseline.current={tab:'fornecedor',value:JSON.stringify(recovered)};
   setTab('fornecedor');window.scrollTo({top:0,behavior:'instant'});
  }
  function openSupplierIntake(row){
