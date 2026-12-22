@@ -157,7 +157,9 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  };
  function openExisting(){
   setQuery(existingSearch);
-  const match=rows.find(({vehicle})=>vehicleMatchesPlate(vehicle,existingSearch));
+  const match=rows.find(({driver,orderDriver,vehicle})=>digits(existingSearch).length===11?
+   [driver.cpf,orderDriver?.cpf].some(cpf=>digits(cpf)===digits(existingSearch)):
+   [vehicle?.placa,...(vehicle?.placas_carretas||[])].some(plate=>plateKey(plate)===plateKey(existingSearch)));
   if(match)openDriver(match.driver.id);
   setEditor(false);
   setExistingSearch('');
@@ -216,7 +218,6 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   setExistingSearch('');
   if(!isAdmin)return setMessage('Somente Master ou Administrador pode cadastrar motorista.');
   if(!fleetReady)return setMessage('Aguarde a consulta das fichas internas antes de cadastrar.');
-  if(form.cpf.trim()&&!cpfValido(form.cpf))return setMessage('CPF informado inválido. Corrija ou deixe pendente.');
   if(digits(form.whatsapp).length<10||digits(form.whatsapp).length>13)return setMessage('WhatsApp informado deve conter DDD.');
   if(form.cnh.trim()&&digits(form.cnh).length!==11)return setMessage('CNH informada deve ter 11 dígitos.');
   if(!form.nome.trim())return setMessage('Informe o nome do motorista.');
@@ -230,7 +231,8 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    setExistingSearch(existingPlate);
    return setMessage('A placa '+existingPlate+' já está cadastrada na Frota. Abra a ficha existente para usar o motorista no pedido.');
   }
-  if(form.cpf&&[...existing,...operational].some(m=>digits(m.cpf)===digits(form.cpf))){
+  if(!cpfValido(form.cpf))return setMessage('Informe um CPF válido para cadastrar a ficha única do motorista.');
+  if([...existing,...operational].some(m=>digits(m.cpf)===digits(form.cpf))){
    setExistingSearch(digits(form.cpf));
    return setMessage('Este CPF já tem cadastro. Abra a ficha existente para continuar.');
   }
@@ -278,7 +280,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   }finally{setBusy(false)}
  }
  const fields=[
-  ['nome','Nome completo',true],['whatsapp','WhatsApp com DDD',true,'tel'],['cpf','CPF',false],
+  ['nome','Nome completo',true],['whatsapp','WhatsApp com DDD',true,'tel'],['cpf','CPF',true],
   ['cnh','Número da CNH',false],['categoria_cnh','Categoria da CNH',false],
   ['endereco','Endereço (opcional)',false],
   ['placa','Placa do cavalo',true],['carreta1','Placa da carreta 1 (opcional)',false],
@@ -286,8 +288,8 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   ['capacidade_operacional_kg','Capacidade máxima do conjunto (kg, opcional)',false,'number'],['proprietario_nome','Nome completo do proprietário',true],['pixFrete','Chave Pix do frete',true]
  ];
  return <div className="modalBackdrop ft-driver-backdrop"><section ref={dialogRef} className="modal wide ft-driver-dialog" role="dialog" aria-modal="true" aria-label="Motoristas FORTE-OP">
- <div className="modalHead ft-driver-head"><h2>{correcting?'Pendências do motorista':'MOTORISTAS E VEÍCULOS — PEDIDOS FT'}</h2><button type="button" onClick={!correcting&&openedDriverId?backToList:onClose}>{!correcting&&openedDriverId?"← VOLTAR À LISTA":forForm?"← VOLTAR AO PEDIDO":"← FECHAR"}</button></div>
- {showList&&<><p>Busque pelo nome, CPF ou placa e abra a ficha para editar.</p>
+ <div className="modalHead ft-driver-head"><h2>{correcting?'Pendências do motorista':'MOTORISTAS E CAMINHÕES — FICHA ÚNICA'}</h2><button type="button" onClick={!correcting&&openedDriverId?backToList:onClose}>{!correcting&&openedDriverId?"← VOLTAR À LISTA":forForm?"← VOLTAR AO PEDIDO":"← FECHAR"}</button></div>
+ {showList&&<><p>Busque por nome, CPF ou placa. Cada ficha reúne um motorista e seu caminhão.</p>
  <div className="rowActions">
  <button type="button" disabled={busy} onClick={refresh}>ATUALIZAR DADOS</button>
  {isAdmin&&<button type="button" disabled={busy} onClick={()=>begin()}>+ CADASTRAR MOTORISTA E VEÍCULO</button>}
@@ -306,6 +308,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    <div className="ft-driver-summary-meta">
     {dispatchRestricted&&<strong className="ft-driver-restriction">Restrição para expedição</strong>}
     {nickname&&<span>Apelido: {nickname}</span>}
+    {!vehicle&&fleetReady&&<span>Vínculo do caminhão pendente</span>}
     <span>{plates.length?(vehicle?'Placas: ':'Placas em pedidos: ')+plates.join(' · '):'Sem placa cadastrada'}</span>
    </div>
   </li>;
