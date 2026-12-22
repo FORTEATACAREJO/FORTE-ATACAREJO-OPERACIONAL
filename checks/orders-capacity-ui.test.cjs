@@ -45,3 +45,20 @@ test('custo fiscal é exclusivo do galpão registrado e vem dos valores da NF-e'
   assert.deepEqual(Array.from(costs,([id,cost])=>[id,cost]),[['p40',28],['p50',31.6665]]);
  }finally{window.close();}
 });
+
+test('lê o custo do XML com o código fiscal do fornecedor, mesmo quando a descrição do pedido é diferente',async()=>{
+ const {warehouseInvoiceCosts}=await import('../supabase/functions/orders-workflow/warehouse-invoice-cost.mjs');
+ const supplier={id:'f-ciplan',cnpj:'00057240000122'},buyer={cnpj:'12345678000190'};
+ const products=[{id:'p-ac1',nome:'ARGAMASSA AC1 CIPLAN 20 KG',unidade:'SACO',
+  dadosFiscaisDocumento:{supplier_cnpj:supplier.cnpj,supplier_code:'900000005'}}];
+ const fiscalLine={code:'000000000900000005',description:'ARGAMASSA COLANTE ACI 20 KG',unit:'SC',
+  quantity:200,total_cents:190600,freight_cents:0,insurance_cents:0,other_cents:0,returned_ipi_cents:0,discount_cents:0};
+ const source={kind:'XML_NFE',allowed:true,metadata:{key:'1'.repeat(44),number:'123',
+  issuer_cnpj:supplier.cnpj,recipient_cnpj:buyer.cnpj,protocol:{status:'100'},items:[fiscalLine]}};
+ const context={buyer,supplier,products};
+ assert.deepEqual(warehouseInvoiceCosts([source,source],context),{numero:'123',unmatched:[],
+  itens:[{produtoId:'p-ac1',produto:products[0].nome,qtd:200,totalFiscalCentavos:190600}]});
+ assert.equal(warehouseInvoiceCosts([source],{...context,buyer:{cnpj:'12345678000272'}}),null);
+ assert.equal(warehouseInvoiceCosts([{...source,allowed:false}],context),null);
+ assert.equal(warehouseInvoiceCosts([source],{...context,products:[]}),null);
+});
