@@ -116,12 +116,12 @@ function invoicesForReservation(state:any,entry:any,cached:any[]){
   ?invoices.sort((left,right)=>left.metadata.csn_shipment.localeCompare(right.metadata.csn_shipment)):[];
 }
 
-async function reservationInvoiceSources(db:any,empresa:string,state:any,entry:any){
+export async function reservationInvoiceSources(db:any,empresa:string,state:any,entry:any){
  const cached=await loadSupplierInvoiceSources(db,empresa,entry.numero);
  return invoicesForReservation(state,entry,cached);
 }
 
-function reservationRecords(state:any){
+export function reservationRecords(state:any){
  return [
   ...(state.ciplanPortalOrders||[]).map((record:any)=>({record,entry:{...record,id:'ciplan:'+record.numero,fornecedorId:'f-ciplan',portal:true}})),
   ...(state.supplierIntake||[]).map((record:any)=>({record,entry:record}))
