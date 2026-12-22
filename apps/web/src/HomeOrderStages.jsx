@@ -1,6 +1,6 @@
 import {useEffect,useRef,useState} from 'react';
 import {
- MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary
+ MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary,protocolStagePending
 } from '../../../supabase/functions/orders-workflow/os-stages.mjs';
 import {loadSaleProducts} from '../../../supabase/functions/orders-workflow/load-sale-products.mjs';
 import {paymentInputs} from '../../../supabase/functions/orders-workflow/payment-conference.mjs';
@@ -102,9 +102,11 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const checks=selected&&stage.id==='carregamento'?loadingStagePending(data,selected):
   selected&&stage.id==='faturamento'?billingStagePending(data,selected):
   paymentRequired?paymentCurrent?review.pendencias:['Faça a conferência dos pagamentos da OS.']:[];
- const protocolRows=stage?.id==='protocolo'?rows.map(load=>protocolLoadSummary(data,load)):[];
+ const protocolRows=stage?.id==='protocolo'?rows.map(load=>({...protocolLoadSummary(data,load),pending:protocolStagePending(data,load)})):[];
  const protocolsById=new Map((data.protocolosOS||[]).map(protocol=>[protocol.id,protocol]));
- const selectedIds=protocolRows.filter(row=>picked.includes(row.cargaId)).map(row=>row.cargaId);
+ const selectedRows=protocolRows.filter(row=>picked.includes(row.cargaId));
+ const selectedIds=selectedRows.map(row=>row.cargaId);
+ const selectedPending=selectedRows.some(row=>row.pending.length);
  const nextStage=stages[stages.indexOf(stage)+1];
  const handoffReady=handoff&&queues[handoff.next.id].some(load=>load.id===handoff.cargaId);
 
@@ -230,17 +232,17 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   return true;
  }
 
- function editOSButton(load){
+ function editOSButton(load,pendingSection){
   if(!canEdit||!load)return null;
   return <button type="button" className="secondary" disabled={busy}
    aria-label={'Editar '+load.numeroOS} onClick={()=>{
-    const section=editSections.some(item=>item.id===stage.id)?stage.id:'faturamento';
+    const section=pendingSection||(editSections.some(item=>item.id===stage.id)?stage.id:'faturamento');
     setEditingOS({cargaId:load.id,section});
-   }}>Editar OS</button>;
+   }}>{pendingSection?'Corrigir pendência':'Editar OS'}</button>;
  }
 
  function generateProtocol(){
-  if(!selectedIds.length)return;
+  if(!selectedIds.length||selectedPending)return;
   save({action:'OS_PROTOCOL_CREATE',cargaIds:selectedIds,observacao:note.trim()},({protocolo})=>{
    setPicked([]);
    setNote('');
@@ -269,7 +271,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    {message&&<p role="status">{message}</p>}
    {canEdit&&editLoad&&editSection?<section aria-label={'Editar '+editLoad.numeroOS}>
     <div className="home-stage-actions">
-     <button type="button" className="secondary" onClick={()=>setEditingOS(null)}>Voltar à etapa atual</button>
+     <button type="button" className="secondary" onClick={()=>{setEditingOS(null);setMessage('');setError('');}}>Voltar à etapa atual</button>
      <strong>Editar OS · {editLoad.numeroOS}</strong>
     </div>
     <nav className="home-stage-actions" aria-label="Seções da edição da OS">
@@ -280,6 +282,11 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      data={data} currentUser={currentUser} focusCargaId={editLoad.id} operationStage={editSection.id}
      initialTab={editSection.tab} onCommit={onCommit} onRefresh={onRefresh}
      onSaveRegistry={editSection.id==='implantacao'?onSaveRegistry:undefined}/>
+    {stage.id==='protocolo'&&editSection.id==='conferencia'&&canSync&&<section aria-label="Conferência dos pagamentos">
+     <button type="button" disabled={busy} onClick={()=>save({action:'PAYMENT_CONFERENCE_ANALYZE',cargaId:editLoad.id},
+      ()=>setMessage('Conferência atualizada. Confira as pendências antes de gerar o protocolo.'))}>Conferir pagamentos com IA</button>
+     {editLoad.conferenciaPagamento&&<PaymentReview review={editLoad.conferenciaPagamento}/>}
+    </section>}
    </section>:handoff?<div className="home-stage-actions">
     <button type="button" disabled data-stage-action="done">{stage.action}</button>
     <button type="button" data-stage-action={handoffReady?'ready':'blocked'} disabled={!handoffReady} onClick={openNextStage}>
@@ -289,15 +296,17 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     <button type="button" className="secondary" onClick={()=>{setHandoff(null);setMessage('');}}>Voltar às OS</button>
    </div>:stage.id==='protocolo'?<>
     {protocolRows.length>0?<div className="home-protocol-table" tabIndex={0} role="region" aria-label="OS conferidas para gerar protocolo">
-     <table><thead><tr><th scope="col">Selecionar</th><th scope="col">OS</th><th scope="col">Motorista</th><th scope="col">Cliente / destino</th><th scope="col">Data</th>{(canPrint||canEdit)&&<th scope="col">Ações</th>}</tr></thead>
+     <table><thead><tr><th scope="col">Selecionar</th><th scope="col">OS</th><th scope="col">Motorista</th><th scope="col">Cliente / destino</th><th scope="col">Data</th><th scope="col">Pendências</th>{(canPrint||canEdit)&&<th scope="col">Ações</th>}</tr></thead>
       <tbody>{protocolRows.map(row=>{
        const checked=selectedIds.includes(row.cargaId);
        const load=rows.find(item=>item.id===row.cargaId);
-       return <tr key={row.cargaId} aria-current={row.cargaId===loadId?true:undefined}>
-        <td><input type="checkbox" aria-label={'Selecionar '+row.os} checked={checked} disabled={!canEdit||busy||!checked&&selectedIds.length>=MAX_PROTOCOL_LOADS}
+       const blocked=row.pending.length>0;
+       return <tr key={row.cargaId} className={blocked?'home-protocol-pending':undefined} aria-current={row.cargaId===loadId?true:undefined}>
+        <td><input type="checkbox" aria-label={'Selecionar '+row.os} checked={checked} disabled={!canEdit||busy||(!checked&&(blocked||selectedIds.length>=MAX_PROTOCOL_LOADS))}
          onChange={e=>setPicked(ids=>e.target.checked?[...ids,row.cargaId]:ids.filter(id=>id!==row.cargaId))}/></td>
         <th scope="row">{row.os}</th><td>{row.motorista||'—'}</td><td>{row.clientes.join(' / ')||row.destino||'—'}</td><td>{protocolLoadDate(row)}</td>
-        {load&&(canPrint||canEdit)&&<td>{editOSButton(load)}{canPrint&&<PrintOSDocuments data={data} load={load}/>}</td>}
+        <td>{blocked?<ul>{row.pending.map((issue,index)=><li key={index}>{issue.label}</li>)}</ul>:'Liberada'}</td>
+        {load&&(canPrint||canEdit)&&<td>{editOSButton(load,row.pending[0]?.section)}{canPrint&&!blocked&&<PrintOSDocuments data={data} load={load}/>}</td>}
        </tr>;
       })}</tbody>
      </table>
@@ -305,8 +314,10 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {canEdit&&protocolRows.length>0&&<div className="home-protocol-form">
      <label>Observação do protocolo<textarea rows={2} maxLength={MAX_PROTOCOL_NOTE} value={note} disabled={busy} onChange={e=>setNote(e.target.value)}/></label>
      <small>{selectedIds.length} de até {MAX_PROTOCOL_LOADS} OS por folha A4</small>
-     <button type="button" className="home-stage-complete" disabled={busy||!selectedIds.length}
-      data-stage-action={selectedIds.length?'ready':'blocked'} onClick={generateProtocol}>{busy?'Gerando…':'Gerar protocolo'}</button>
+     <p>Regularize as OS em vermelho antes de imprimir o protocolo. As OS incluídas no protocolo seguem para Entregue/Elaine.</p>
+     {selectedPending&&<p role="alert">A seleção tem OS com pendências. Regularize essas OS ou desmarque-as para continuar.</p>}
+     <button type="button" className="home-stage-complete" disabled={busy||!selectedIds.length||selectedPending}
+      data-stage-action={selectedIds.length&&!selectedPending?'ready':'blocked'} onClick={generateProtocol}>{busy?'Gerando…':'Gerar protocolo'}</button>
     </div>}
     {(data.protocolosOS||[]).length>0&&<details>
      <summary>Protocolos gerados</summary>
