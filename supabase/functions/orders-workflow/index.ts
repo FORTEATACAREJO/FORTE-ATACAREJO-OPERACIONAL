@@ -1,4 +1,4 @@
-import {attachReservedFiscalDocuments} from '../gmail-central/automatic-os-sync.ts';
+import {attachReservedFiscalDocuments,reservationInvoiceSources,reservationRecords} from '../gmail-central/automatic-os-sync.ts';
 import {verifyCiplanPortalOrder} from '../gmail-central/ciplan-portal-evidence.mjs';
 import { supplierWhatsappCandidates } from './communications.mjs';
 import {registryPreview,nextDocument,cachedLookup,fetchRegistryDocument,applyRegistryBatch,reverseRegistryBatch} from './registry-cleanup.mjs';
@@ -11,6 +11,7 @@ import {previewSupplierInvoice,loadSupplierInvoiceSources,supplierInvoiceValueDi
 import { palletReleaseNeeded,mayReadDriverPayment } from './complements.mjs';
 import {paymentInputs} from './payment-conference.mjs';
 import {readPaymentDocuments} from './payment-reading.ts';
+import {isOwnWarehouseDestination,warehouseInvoiceCosts} from './warehouse-invoice-cost.mjs';
 import {pendingOSStage} from './os-stages.mjs';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type','Content-Type':'application/json'};
 Deno.serve(async(req)=>{
@@ -51,6 +52,43 @@ Deno.serve(async(req)=>{
   const permission=await client.rpc('fc_operacao_autorizada');if(permission.error||permission.data!==true)return Response.json({error:'Aplicativo sem aprovação operacional.'},{status:403,headers:cors});
   const stateClient=createClient(Deno.env.get('SUPABASE_URL')!,Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!);
   const {data:row,error:loadError}=await stateClient.from('fc_app_state').select('estado,versao').eq('empresa_id',p.empresa_id).single();if(loadError||!row)throw new Error('Base não encontrada. Atualize os dados.');
+   if(b.action==='OS_WAREHOUSE_INVOICE_COST'){
+    if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))return Response.json({error:'Consulta fiscal restrita à administração.'},{status:403,headers:cors});
+    const state=row.estado;
+    const load=(state.cargas||[]).find((c:any)=>c.id===b.cargaId&&c.status!=='CANCELADA');
+    const registered=(state.comprasFornecedor||[]).find((o:any)=>load&&(o.id===load.compraFornecedorId||o.cargaId===load.id));
+    const reservation=b.cargaId?null:reservationRecords(state).find(({entry})=>entry.id===b.reservationId)?.entry;
+    const unit=(state.unidades||[]).find((u:any)=>u.id===b.destinoUnidadeId&&u.ativo!==false);
+    const destination=load||(reservation&&unit&&{destinoTipo:'GALPÃO',destino:unit.nome,destinoEstoqueUnidadeId:unit.id});
+    if(!isOwnWarehouseDestination(destination,state.unidades||[]))return Response.json({invoice:null},{headers:cors});
+    const supplierId=load?.fornecedorId||registered?.fornecedorId||reservation?.fornecedorId;
+    const buyerId=load?.unidadeId||registered?.unidadeId||b.unidadeId;
+    const buyer=(state.unidades||[]).find((u:any)=>u.id===buyerId);
+    const supplier=(state.fornecedores||[]).find((f:any)=>f.id===supplierId);
+    let sources:any[]=[];
+    if(load){
+     const docs=(state.documentos||[]).filter((doc:any)=>doc.cargaId===load.id&&!doc.vendaId&&doc.categoria==='XML NF'&&
+      ['RECEBIDO','VALIDADO'].includes(doc.validationStatus)&&doc.gmailSourceId&&doc.hash&&doc.storagePath);
+     if(docs.length){
+      const ids=[...new Set<string>(docs.map((doc:any)=>doc.gmailSourceId))];
+      const lookup=await stateClient.from('gmail_hub_sources').select('id,kind,allowed,metadata,file_id')
+       .eq('empresa_id',p.empresa_id).eq('kind','XML_NFE').eq('allowed',true).in('id',ids);
+      if(lookup.error)throw lookup.error;
+      if(lookup.data.length){
+       const files=await stateClient.from('gmail_hub_files').select('id,hash,storage_path')
+        .eq('empresa_id',p.empresa_id).in('id',lookup.data.map(source=>source.file_id));
+       if(files.error)throw files.error;
+       sources=lookup.data.filter(source=>docs.some((doc:any)=>doc.gmailSourceId===source.id&&files.data.some(file=>
+        file.id===source.file_id&&file.hash===doc.hash&&file.storage_path===doc.storagePath)));
+      }
+     }
+    }else if(reservation){
+     sources=await reservationInvoiceSources(stateClient,p.empresa_id,state,reservation);
+    }
+    const scope=load?new Set((registered?.itens||load.itens||[]).map((item:any)=>item.produtoId)):null;
+    const products=scope?(state.produtos||[]).filter((product:any)=>scope.has(product.id)):supplierProducts(state,supplierId);
+    return Response.json({invoice:warehouseInvoiceCosts(sources,{buyer,supplier,products})},{headers:cors});
+   }
    if(b.action==='OS_PRINT_DETAILS'){
     if(p.perfil!=='MASTER')return Response.json({error:'Documentação completa restrita ao Master.'},{status:403,headers:cors});
     const state=row.estado;
