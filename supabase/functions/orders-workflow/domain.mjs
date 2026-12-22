@@ -2,7 +2,7 @@ import {ciplanPortalBuyer,ciplanPortalFreight,ciplanPortalItems,existingCiplanOr
 import {queueInternalCancellation} from './internal-os-cancellation.mjs';
 import {saveOperationalRules} from './operational-rules.mjs';
 import {confirmPaymentSummary,paymentSummary,registerCashReceipt} from './payment-conference.mjs';
-import {OS_STAGES,MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary} from './os-stages.mjs';
+import {OS_STAGES,MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary,protocolStagePending} from './os-stages.mjs';
 import {assertSupplierTransport} from './capacity.mjs';
 import {purgeTestOrder} from './purge-test-order.mjs';
 import {checkLoadSaleProducts} from './load-sale-products.mjs';
@@ -173,7 +173,7 @@ export function applyWorkflow(original,b,p,{id,at}){
  if(b.action==='PAYMENT_CONFERENCE_ANALYZE'){
   if(!privileged(p)||!b.internalPaymentReadings)fail('Leitura de pagamentos indisponível.');
   const c=load();
-  if(pendingOSStage(c)!=='conferencia')fail('Abra uma OS que esteja na Conferência.');
+  if(!['conferencia','protocolo'].includes(pendingOSStage(c)))fail('Abra uma OS que esteja na Conferência ou no Protocolo.');
   c.conferenciaPagamento={...paymentSummary(s,c,b.internalPaymentReadings),analisadoEm:at};
   result={cargaId:c.id,pendencias:c.conferenciaPagamento.pendencias.length};
   return record();
@@ -210,6 +210,9 @@ export function applyWorkflow(original,b,p,{id,at}){
   if(loads.some(c=>!c?.numeroOS||c.status==='CANCELADA'||pendingOSStage(c)!=='protocolo'||c.protocoloOSId)){
    fail('Uma das OS selecionadas saiu da fila de protocolo. Atualize a lista e confira a seleção.');
   }
+  const blocked=loads.map(load=>({os:load.numeroOS,issues:protocolStagePending(s,load)})).filter(row=>row.issues.length);
+  if(blocked.length)fail('Protocolo bloqueado. '+blocked.map(row=>row.os+' — '+row.issues.map(issue=>issue.label).join(' ')).join(' | '));
+  for(const load of loads)if(!load.conferenciaPagamento?.confirmadoEm)confirmPaymentSummary(s,load,at,p.user_id);
   const history=arr(s,'protocolosOS');
   const sequencia=history.reduce((max,entry)=>Math.max(max,Number(entry.sequencia)||0),0)+1;
   const numero='PROT-'+String(sequencia).padStart(6,'0');
@@ -702,11 +705,11 @@ export function applyWorkflow(original,b,p,{id,at}){
  }else if(b.action==='SALE_UNLINK'){
   result=unlinkSale(s,load(),b.vendaId,p,{id,at,motivo:b.motivo});
  }else if(b.action==='DOCUMENT_ADD'){
-  const c=b.cargaId?load():null,o=b.compraFornecedorId?arr(s,'comprasFornecedor').find(x=>x.id===b.compraFornecedorId):null;const sales=b.vendaId?arr(s,'vendas').filter(v=>v.id===b.vendaId||v.grupoPedidoId===b.vendaId):[];if(!c&&!o&&!sales.length)fail('Selecione a venda, pedido ou carga.');if(CLIENT_BILLING_DOCUMENTS.includes(b.categoria)){if(!c||(c.finalizadaEm&&(b.complementoOS!==true||b.recebimentoDinheiro))||/CANCELAD/i.test(c.status||'')||!sales.length||sales.some(v=>/CANCELAD/i.test(v.status||'')||!(v.cargaId===c.id||!v.cargaId&&(c.vendaIds||[]).includes(v.id))||!v.clienteId||v.clienteId!==sales[0].clienteId))fail('Documento de faturamento deve pertencer a uma venda ativa do mesmo cliente e da mesma carga.');if(!privileged(p)&&p.permissoes?.faturamento!==true)fail('Sem autorização para anexar documentos de faturamento.');}if(b.categoria==='COMPROVANTE FRETE'&&(!c?.motoristaId||c.modalidadeFrete==='CIF'||c.finalizadaEm||c.status==='CANCELADA'))fail('Selecione uma carga FOB em andamento com motorista antes de anexar o comprovante.');if(!DOCUMENTS.includes(b.categoria))fail('Categoria inválida.');const path=text(b.path,'arquivo'),hash=text(b.hash,'hash do arquivo');if(!path.startsWith(p.empresa_id+'/')||!/^[a-f0-9]{64}$/.test(hash))fail('Arquivo inválido ou de outra empresa.');const existing=arr(s,'documentos').find(d=>d.cargaId===(c?.id||'')&&d.compraFornecedorId===(o?.id||'')&&d.vendaId===(b.vendaId||'')&&d.categoria===b.categoria&&d.hash===hash);if(existing?.ordemAnterior)fail('Este comprovante pertence a uma revisão anterior da ordem. Anexe o comprovante do novo envio.');
+  const c=b.cargaId?load():null,o=b.compraFornecedorId?arr(s,'comprasFornecedor').find(x=>x.id===b.compraFornecedorId):null;const sales=b.vendaId?arr(s,'vendas').filter(v=>v.id===b.vendaId||v.grupoPedidoId===b.vendaId):[];if(!c&&!o&&!sales.length)fail('Selecione a venda, pedido ou carga.');if(CLIENT_BILLING_DOCUMENTS.includes(b.categoria)){if(!c||(c.finalizadaEm&&(b.complementoOS!==true||b.recebimentoDinheiro))||/CANCELAD/i.test(c.status||'')||!sales.length||sales.some(v=>/CANCELAD/i.test(v.status||'')||!(v.cargaId===c.id||!v.cargaId&&(c.vendaIds||[]).includes(v.id))||!v.clienteId||v.clienteId!==sales[0].clienteId))fail('Documento de faturamento deve pertencer a uma venda ativa do mesmo cliente e da mesma carga.');if(!privileged(p)&&p.permissoes?.faturamento!==true)fail('Sem autorização para anexar documentos de faturamento.');}if(b.categoria==='COMPROVANTE FRETE'&&(!c?.motoristaId||c.modalidadeFrete==='CIF'||(c.finalizadaEm&&b.complementoOS!==true)||c.status==='CANCELADA'))fail('Selecione uma carga FOB em andamento com motorista antes de anexar o comprovante.');if(!DOCUMENTS.includes(b.categoria))fail('Categoria inválida.');const path=text(b.path,'arquivo'),hash=text(b.hash,'hash do arquivo');if(!path.startsWith(p.empresa_id+'/')||!/^[a-f0-9]{64}$/.test(hash))fail('Arquivo inválido ou de outra empresa.');const existing=arr(s,'documentos').find(d=>d.cargaId===(c?.id||'')&&d.compraFornecedorId===(o?.id||'')&&d.vendaId===(b.vendaId||'')&&d.categoria===b.categoria&&d.hash===hash);if(existing?.ordemAnterior)fail('Este comprovante pertence a uma revisão anterior da ordem. Anexe o comprovante do novo envio.');
   let recebimentoDinheiro;
   if(b.recebimentoDinheiro){
    if(b.categoria!=='COMPROVANTE PAGAMENTO CLIENTE')fail('Tipo de comprovante inválido para recebimento em dinheiro.');
-   recebimentoDinheiro=registerCashReceipt(s,c,sales,b.recebimentoDinheiro,hash,{id,at,actor:p,vendaId:b.vendaId});
+   recebimentoDinheiro=registerCashReceipt(s,c,sales,b.recebimentoDinheiro,hash,{id,at,actor:p,vendaId:b.vendaId,allowProtocolCorrection:b.complementoOS===true&&pendingOSStage(c)==='protocolo'});
    if(existing?.recebimentoDinheiro){
     if(existing.recebimentoDinheiro.valorCentavos!==recebimentoDinheiro.valorCentavos||
        existing.recebimentoDinheiro.data!==recebimentoDinheiro.data)fail('O comprovante já possui um registro em dinheiro nesta OS.');

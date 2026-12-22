@@ -8,7 +8,7 @@ const harness=build({
  import {createRoot} from 'react-dom/client';
  import Home from './apps/web/src/HomeCompactV47.jsx';
  import Stages from './apps/web/src/HomeOrderStages.jsx';
- const canView=window.role!=='none',canEdit=['full','loading','gmail','protocol','sold'].includes(window.role);
+ const canView=window.role!=='none',canEdit=['full','loading','gmail','protocol','protocol-pending','sold'].includes(window.role);
  const carga={id:'c1',numeroOS:'OS-000007',fornecedor:'CIPLAN'};
  if(window.role==='loading')Object.assign(carga,{motoristaId:'m1',numeroPedidoFornecedor:'1234',etapasConcluidas:{implantacao:{em:'2026-12-17'}}});
  const completed={implantacao:true,carregamento:true,faturamento:true,conferencia:true};
@@ -20,8 +20,8 @@ const harness=build({
    {id:'v2',grupoPedidoId:'g1',cargaId:'c1',numeroVenda:'VEN-001',cliente:'Cliente A',vendedorNome:'Vendedor original'},
    {id:'v3',cargaId:'outra',numeroVenda:'VEN-002',cliente:'Cliente de outra carga',vendedorNome:'Outro vendedor'}
   ]:[];
-  const [data,setData]=useState({cargas:window.role==='protocol'?protocolLoads:[carga],vendas,documentos:[{cargaId:'c1',categoria:'XML NF',validationStatus:'RECEBIDO'}]});
-  useEffect(()=>{window.confirmOrder=()=>setData({...data,cargas:[{...data.cargas[0],ordemRevisadaEm:'2026-12-18'}]});},[data]);
+  const [data,setData]=useState({cargas:window.role.startsWith('protocol')?protocolLoads:[carga],vendas,documentos:(window.role==='protocol'?['c1','c2','c3']:['c1']).map(cargaId=>({cargaId,categoria:'XML NF',validationStatus:'RECEBIDO'}))});
+  useEffect(()=>{window.addInvoice=cargaId=>setData(previous=>({...previous,documentos:[...previous.documentos,{cargaId,categoria:'PDF NF',validationStatus:'RECEBIDO'}]}));window.confirmOrder=()=>setData({...data,cargas:[{...data.cargas[0],ordemRevisadaEm:'2026-12-18'}]});},[data]);
   async function commit({action,stage,cargaId,cargaIds}){
    if(action==='OS_PROTOCOL_CREATE'){
     window.events.push(...cargaIds);
@@ -304,5 +304,25 @@ test('protocolo e Entregue/Elaine abrem a edição e os boletos da mesma OS',asy
   panel=await until(()=>d.querySelector('section[aria-label="Editar OS-000007"]'));
   assert.match(panel.textContent,/c1:faturamento/);
   assert.equal(stage('Entregue/Elaine').getAttribute('aria-expanded'),'true');
+ }finally{dom.window.close();}
+});
+
+test('protocolo destaca OS pendente, abre correção e libera seleção com a nota anexada',async()=>{
+ const dom=await fixture('protocol-pending');const w=dom.window,d=w.document;
+ const until=async find=>{for(let i=0;i<100;i++){const v=find();if(v)return v;await new Promise(r=>setTimeout(r,5));}assert.fail('Controle não encontrado');};
+ try{
+  [...d.querySelectorAll('.home-order-stages button')].find(b=>b.textContent.startsWith('Protocolo')).click();
+  const checkbox=()=>d.querySelector('input[aria-label="Selecionar OS-000008"]');
+  const row=await until(()=>checkbox()?.closest('tr'));
+  assert(row.classList.contains('home-protocol-pending'));
+  assert.match(row.textContent,/Anexe a nota fiscal do fornecedor/);
+  assert(checkbox().disabled);
+  row.querySelector('button[aria-label="Editar OS-000008"]').click();
+  const edit=await until(()=>d.querySelector('section[aria-label="Editar OS-000008"]'));
+  assert.match(edit.textContent,/c2:carregamento/);
+  w.addInvoice('c2');
+  [...edit.querySelectorAll('button')].find(b=>b.textContent==='Voltar à etapa atual').click();
+  await until(()=>checkbox()&&!checkbox().disabled);
+  assert(!checkbox().closest('tr').classList.contains('home-protocol-pending'));
  }finally{dom.window.close();}
 });

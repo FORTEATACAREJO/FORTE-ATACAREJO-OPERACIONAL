@@ -28,7 +28,7 @@ import {useRef,useState,useEffect} from 'react';
 import {supabase,getAuthContext} from './supabase';
 import {hashBlob,importSupplierDocuments,readCustomerBillingDocument,searchCustomerBillingDocuments} from './gmail';
 import {requiresCashReceipt,paymentInputs} from '../../../supabase/functions/orders-workflow/payment-conference.mjs';
-import {SUPPLIER_INVOICE_TYPES,loadingStagePending} from '../../../supabase/functions/orders-workflow/os-stages.mjs';
+import {SUPPLIER_INVOICE_TYPES,loadingStagePending,pendingOSStage} from '../../../supabase/functions/orders-workflow/os-stages.mjs';
 import {resolveSupplierIntake} from '../../../supabase/functions/gmail-central/supplier-intake.mjs';
 import {DEFAULT_SUPPLIER_PURCHASE_TERM,paymentDays} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
 import {PALLETS,norm,isResaleProduct,supplierProducts,supplierTerms,supplierCost,supplierLocationPrices,supplierExpeditions,palletQuantity,salePrice} from '../../../supabase/functions/orders-workflow/domain.mjs';
@@ -642,7 +642,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     if(supplierInvoice&&!/\.(xml|pdf)$/i.test(file.name))throw Error('Selecione a nota fiscal em PDF ou XML.');
     const categoria=supplierInvoice?(/\.xml$/i.test(file.name)?'XML NF':'PDF NF'):body.categoria;
     const prepared=billingFile?await prepareBillingFile(file):file;
-    const complementoOS=editOSCorrections&&billingFile;
+    const complementoOS=editOSCorrections;
     await upload(prepared,{...body,categoria,...(complementoOS?{complementoOS:true}:{})});
    }catch(error){setError(error.message);}
   }}/></label>;
@@ -1203,20 +1203,21 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     }catch(error){setError(error.message);}
     finally{setBusy(false);}
    }}>Buscar nota fiscal no Gmail</button>}
-   {invoiceOnly&&fileInput('Anexar nota fiscal do fornecedor (PDF ou XML)',{cargaId:load.id,categoria:'NF FORNECEDOR'},busy||!!load.finalizadaEm)}
+   {invoiceOnly&&fileInput('Anexar nota fiscal do fornecedor (PDF ou XML)',{cargaId:load.id,categoria:'NF FORNECEDOR'},busy||Boolean(load.finalizadaEm&&!editOSCorrections))}
   </section>;
  }
  if(stageLoad&&['faturamento','conferencia'].includes(operationStage)){
   const billing=operationStage==='faturamento';
   const dossier=buildPedidosFTDossier(data,stageLoad.id);
   const canEditPayment=['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
-  const canChangeDocs=!busy&&!stageLoad.finalizadaEm;
+  const canChangeDocs=!busy&&(!stageLoad.finalizadaEm||editOSCorrections);
   const canAttachBilling=!busy&&(editOSCorrections?(canEditPayment||currentUser?.permissoes?.faturamento===true):!stageLoad.finalizadaEm);
   const cashInputs=paymentInputs(data,stageLoad);
+  const canRegisterCash=!stageLoad.finalizadaEm&&(!editOSCorrections||!stageLoad.etapasConcluidas?.conferencia||pendingOSStage(stageLoad)==='protocolo');
   const cashForm=(venda,documents)=><CashReceiptForm key={venda.id} numeroOS={stageLoad.numeroOS} venda={venda}
    documents={documents} disabled={!canChangeDocs}
    onSave={(file,recebimentoDinheiro)=>upload(file,{cargaId:stageLoad.id,vendaId:venda.id,
-    categoria:'COMPROVANTE PAGAMENTO CLIENTE',recebimentoDinheiro},true)}/>;
+    categoria:'COMPROVANTE PAGAMENTO CLIENTE',recebimentoDinheiro,...(editOSCorrections?{complementoOS:true}:{})},true)}/>;
   const openStageFile=doc=>doc.storagePath||doc.gmailSourceId?openDoc(doc):openFile(doc.fileId).catch(e=>setError(e.message));
   return <section className="ow" aria-label={billing?'Faturamento da OS':'Conferência da OS'}>
    {error&&<p role="alert" className="ow-error">{error}</p>}
@@ -1246,10 +1247,10 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
      <BillingSaleDocuments sale={{...group,formaPagamento:sale.formaPagamento}} load={stageLoad}
       documents={documents} disabled={!canAttachBilling} renderInput={fileInput} onOpenDocument={openStageFile}
       excludePaymentProof={requiresCashReceipt(sale)} showAttachments={editOSCorrections}/>
-     {(!editOSCorrections||!stageLoad.etapasConcluidas?.conferencia)&&cashInputs.groups.get(group.id)?.dinheiro&&cashForm(cashInputs.groups.get(group.id),documents)}
+     {canRegisterCash&&cashInputs.groups.get(group.id)?.dinheiro&&cashForm(cashInputs.groups.get(group.id),documents)}
     </section>;
    })):stageDocuments(stageLoad,{validate:true})}
-   {!billing&&(!editOSCorrections||!stageLoad.etapasConcluidas?.conferencia)&&[...cashInputs.groups.values()].filter(venda=>venda.dinheiro).map(venda=>cashForm(venda,
+   {!billing&&canRegisterCash&&[...cashInputs.groups.values()].filter(venda=>venda.dinheiro).map(venda=>cashForm(venda,
     cashInputs.docs.filter(entry=>entry.vendaId===venda.id).map(entry=>entry.doc)))}
    {billing&&<details className="ft-subsection"><summary>Outros documentos da carga</summary>
     {stageDocuments(stageLoad,{withoutSales:true})}
