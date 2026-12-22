@@ -1,3 +1,4 @@
+import {isCsnPalletInvoice} from '../orders-workflow/domain.mjs';
 import {getDocumentProxy,extractText} from 'npm:unpdf@1.8.1';
 import {decodeBytes,partsOf} from './domain.mjs';
 import {attachFiscalTransport,customerSales,matchCustomerAttachment,openOS,reservationFiscalDriver,reservationInvoiceFields,supplierDocumentPlan} from './automatic-os-documents.mjs';
@@ -72,8 +73,9 @@ export async function autoSupplierDocuments(db:any,empresa:string){
     if(!file?.hash||!file.storage_path||used.has(file.hash)||used.has(source.id))continue;
     docs.push(documentRow(load,categoria,{filename:source.filename,hash:file.hash,storageBucket:'forte-gmail-central',storagePath:file.storage_path,
      gmailSourceId:source.id,receivedAt:source.gmail_date||new Date().toISOString(),
-     ...(categoria==='XML NF'?{emitidaEm:source.metadata?.issued_at,numeroNotaFiscal:source.metadata?.number}:{}),
+     ...(['XML NF','NF PALLETS'].includes(categoria)?{emitidaEm:source.metadata?.issued_at,numeroNotaFiscal:source.metadata?.number,chaveNfe:source.metadata?.key}:{}),
      ...(categoria==='BOLETO FORNECEDOR'?{vencimento:source.metadata?.due}:{} )}));
+    if(categoria==='NF PALLETS')load.nfPalletsAplica=true;
     used.add(file.hash);used.add(source.id);count++;
    }
    if(plan.transport&&docs.some((doc:any)=>doc.cargaId===load.id&&doc.gmailSourceId===plan.transport.sourceId)&&
@@ -154,7 +156,8 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
  const load=(after.cargas||[]).find((row:any)=>row.id===loadId);
  if(!match||!load||!openOS(load))return;
  const {entry}=match;
- if(!entry.fiscalGmail?.numbers?.length){
+ const expectedNumbers=[...(entry.fiscalGmail?.numbers||[]),...(entry.fiscalGmail?.palletNumbers||[])];
+ if(!expectedNumbers.length){
   await attachReservedFreightReceipt(db,empresa,after,load,entry.freightReceiptGmail);
   return;
  }
@@ -162,7 +165,7 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
  const order=(after.comprasFornecedor||[]).find((row:any)=>row.id===load.compraFornecedorId);
  const buyer=digits(order?.cnpjComprador||load.cnpjComprador);
  const scoped=invoices.filter(source=>digits(source.metadata.recipient_cnpj)===buyer);
- if((entry.fiscalGmail?.numbers||[]).some((number:string)=>!scoped.some(source=>source.metadata.number===number)))
+ if(expectedNumbers.some((number:string)=>!scoped.some(source=>source.metadata.number===number)))
   throw Error('Confira a unidade compradora e as notas fiscais vinculadas antes de gravar a OS.');
  const docs=after.documentos??=[];
  const used=new Set(docs.flatMap((doc:any)=>[doc.hash,doc.gmailSourceId].filter(Boolean)));
@@ -174,7 +177,8 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
    if(used.has(source.id))continue;
    const file=checked(await db.from('gmail_hub_files').select('hash,storage_path').eq('empresa_id',empresa).eq('id',source.file_id).single());
    if(!file?.hash||!file.storage_path||used.has(file.hash))continue;
-   const categoria=source.kind==='XML_NFE'?'XML NF':'PDF NF';
+   const categoria=isCsnPalletInvoice(invoice.metadata)?'NF PALLETS':source.kind==='XML_NFE'?'XML NF':'PDF NF';
+   if(categoria==='NF PALLETS'){load.nfPalletsAplica=true;if(order)order.nfPalletsAplica=true;}
    docs.push(documentRow(load,categoria,{filename:source.filename,hash:file.hash,storageBucket:'forte-gmail-central',
     storagePath:file.storage_path,gmailSourceId:source.id,receivedAt:source.gmail_date||new Date().toISOString(),
     emitidaEm:invoice.metadata.issued_at,numeroNotaFiscal:invoice.metadata.number,chaveNfe:invoice.metadata.key}));
@@ -184,7 +188,7 @@ export async function attachReservedFiscalDocuments(db:any,empresa:string,before
   if(!docs.some((doc:any)=>doc.cargaId===load.id&&doc.categoria==='XML NF'&&doc.gmailSourceId===invoice.id))
    throw Error('O XML da NF-e '+invoice.metadata.number+' ainda não pode ser anexado a esta OS. Confira o documento.');
  }
- const {payment,totalFiscalCentavos}=reservationInvoiceFields(scoped);
+ const {payment,totalFiscalCentavos}=reservationInvoiceFields(scoped.filter(source=>!isCsnPalletInvoice(source.metadata)));
  if(order&&payment&&JSON.stringify(paymentDays(order.pagamento))===JSON.stringify(paymentDays(payment.term))){
   const {dataBasePagamento,vencimentosPagamento}=payment;
   Object.assign(order,{dataBasePagamento,vencimentosPagamento});
@@ -234,8 +238,13 @@ export async function implantationFiscalCards(db:any,empresa:string){
  const byReservation=new Map(details.map(detail=>[detail.entry.id,detail]));
  const summaries=Object.fromEntries(details.map(({entry,fiscalDocuments,plate})=>{
   const driver=reservationFiscalDriver(state,entry,plate,fleet);
-  return [entry.id,{...reservationInvoiceFields(fiscalDocuments.map(({invoice}:any)=>invoice)),numbers:fiscalDocuments.map(({invoice}:any)=>invoice.metadata.number),
-   documents:fiscalDocuments.map(({invoice,danfe}:any)=>({number:invoice.metadata.number,id:danfe?.id||invoice.id,kind:danfe?'DANFE':'XML'})),plate,
+  const invoices=fiscalDocuments.map(({invoice}:any)=>invoice);
+  const purchases=invoices.filter(source=>!isCsnPalletInvoice(source.metadata));
+  const pallets=invoices.filter(source=>isCsnPalletInvoice(source.metadata));
+  return [entry.id,{...reservationInvoiceFields(purchases),numbers:purchases.map(invoice=>invoice.metadata.number),
+   ...(pallets.length?{palletNumbers:pallets.map(invoice=>invoice.metadata.number)}:{}),
+   documents:fiscalDocuments.map(({invoice,danfe}:any)=>({number:invoice.metadata.number,id:danfe?.id||invoice.id,
+    kind:danfe?'DANFE':'XML',...(isCsnPalletInvoice(invoice.metadata)?{category:'NF PALLETS'}:{})})),plate,
    ...(driver?{driver}:{})}];
  }));
  await updateOS(db,empresa,current=>{
