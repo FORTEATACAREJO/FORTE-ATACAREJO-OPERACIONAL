@@ -15,3 +15,33 @@ test('capacity dialog: No never sends; Yes sends the exact acknowledgement; full
   await wait(()=>!w.document.querySelector('[role=alertdialog]'));w.makeFull();await new Promise(r=>setTimeout(r,20));await wait(()=>button('Conferi — enviar PDF pelo e-mail corporativo')&&!button('Conferi — enviar PDF pelo e-mail corporativo').disabled);button('Conferi — enviar PDF pelo e-mail corporativo').click();await wait(()=>w.calls.filter(b=>b.action==='SUPPLIER_SEND').length===2);assert.equal(w.document.querySelector('[role=alertdialog]'),null);assert.equal(w.calls.filter(b=>b.action==='SUPPLIER_SEND')[1].capacityConfirmation,undefined);
  }finally{w.close();}
 });
+
+test('custo fiscal é exclusivo do galpão registrado e vem dos valores da NF-e',async()=>{
+ const source=`import {isOwnWarehouseDestination,fiscalUnitCosts} from './apps/web/src/OrdersWorkspace.jsx';
+ Object.assign(window,{isOwnWarehouseDestination,fiscalUnitCosts});`;
+ const code=await build({stdin:{contents:source,resolveDir:process.cwd(),loader:'js'},bundle:true,write:false,format:'iife',jsx:'automatic',outfile:'harness.js',
+  plugins:[{name:'fixture',setup(b){
+   b.onResolve({filter:/^\.\/supabase(?:\.js)?$/},()=>({path:'mock',namespace:'fixture'}));
+   b.onLoad({filter:/.*/,namespace:'fixture'},()=>({contents:'export const supabase=null;export const getAuthContext=()=>null;'}));
+  }}]});
+ const {window}=new JSDOM('',{runScripts:'outside-only'});
+ try{
+  window.TextEncoder=TextEncoder;window.TextDecoder=TextDecoder;window.eval(code.outputFiles.find(f=>f.path.endsWith('.js')).text);
+  const units=[{id:'go',nome:'Galpão Caldas Novas'},{id:'mg',nome:'Matriz Monte Carmelo'}];
+  const warehouse={destinoTipo:'GALPÃO',destino:'Galpão Caldas Novas',destinoEstoqueUnidadeId:'go'};
+  assert.equal(window.isOwnWarehouseDestination(warehouse,units),true);
+  assert.equal(window.isOwnWarehouseDestination({...warehouse,destino:'Matriz Monte Carmelo',destinoEstoqueUnidadeId:''},units),true);
+  assert.equal(window.isOwnWarehouseDestination({...warehouse,destinoTipo:'VENDA DIRETA'},units),false);
+  assert.equal(window.isOwnWarehouseDestination({...warehouse,destinoOutro:true},units),false);
+  assert.equal(window.isOwnWarehouseDestination({...warehouse,destino:'Outra cidade'},units),false);
+  assert.equal(window.isOwnWarehouseDestination({...warehouse,destinoEstoqueUnidadeId:'mg'},units),false);
+  assert.equal(window.fiscalUnitCosts(undefined).size,0);
+  const costs=window.fiscalUnitCosts({itens:[
+   {produtoId:'p40',qtd:10,totalFiscalCentavos:25000,custoUnitario:99,precoTabela:45},
+   {produtoId:'p40',qtd:15,totalFiscalCentavos:45000},
+   {produtoId:'p50',qtd:20,totalFiscalCentavos:63333},
+   {produtoId:'sem-nf',qtd:4,custoUnitario:99}
+  ]});
+  assert.deepEqual(Array.from(costs,([id,cost])=>[id,cost]),[['p40',28],['p50',31.6665]]);
+ }finally{window.close();}
+});

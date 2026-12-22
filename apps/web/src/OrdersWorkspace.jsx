@@ -66,6 +66,21 @@ function purchaseWithCustomer(form,customer,append=false){
   const address=[street,[customer.cidade,customer.uf].filter(Boolean).join('/')].filter(Boolean).join(' — ');
   return {...form,clienteDestino:{id:customer.id,nome},clienteDestinoId:customer.id,clientesDestinoIds:[customer.id,...ids.slice(1).filter(id=>id!==customer.id)],destino:[nome,address].filter(Boolean).join(' — ')};
  }
+export function isOwnWarehouseDestination(form,units){
+ return form?.destinoTipo==='GALPÃO'&&!form.destinoOutro&&Boolean(form.destino)&&units.some(unit=>
+  unit.ativo!==false&&unit.nome===form.destino&&(!form.destinoEstoqueUnidadeId||unit.id===form.destinoEstoqueUnidadeId));
+}
+
+export function fiscalUnitCosts(fiscal){
+ const totals=new Map();
+ for(const {produtoId,qtd,totalFiscalCentavos} of fiscal?.itens||[]){
+  if(!produtoId||!Number.isFinite(qtd)||qtd<=0||!Number.isSafeInteger(totalFiscalCentavos)||totalFiscalCentavos<0)continue;
+  const previous=totals.get(produtoId)||{quantity:0,cents:0};
+  totals.set(produtoId,{quantity:previous.quantity+qtd,cents:previous.cents+totalFiscalCentavos});
+ }
+ return new Map([...totals].map(([id,{quantity,cents}])=>[id,Number((cents/100/quantity).toFixed(6))]));
+}
+
 function PurchaseDestination({form,set,units=[],routes=[],customers=[],empresaId,explicit=false,blocked=false,implantation=false,onUseCentralCustomer,onCreateCustomer}){
  const [addingCustomer,setAddingCustomer]=useState(false);
  const warehouses=[...new Set(units.filter(u=>u.ativo!==false&&u.nome).map(u=>u.nome))];
@@ -410,6 +425,34 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const implantationPricing=Boolean(onImplantationPurchaseSaved)||operationStage==='implantacao';
  const ciplanPending=(data.ciplanPortalOrders||[]).filter(row=>!officialNumberConflict(data,row.numero));
  const activeCiplan=ciplanPending.find(row=>row.numero===supplier.ciplanPortalNumber);
+ const conferenceLoad=operationStage==='conferencia'?(data.cargas||[]).find(load=>load.id===focusCargaId):null;
+ const warehouseTarget=conferenceLoad||(implantationPricing&&tab==='fornecedor'?supplier:null);
+ const showWarehouseCost=isOwnWarehouseDestination(warehouseTarget,data.unidades||[]);
+ const warehouseLoad=(data.cargas||[]).find(load=>conferenceLoad?load.id===conferenceLoad.id:
+  Boolean(supplier.id)&&load.compraFornecedorId===supplier.id);
+ const warehouseOrder=(data.comprasFornecedor||[]).find(order=>warehouseLoad?
+  order.id===warehouseLoad.compraFornecedorId||order.cargaId===warehouseLoad.id:order.id===supplier.id);
+ const officialNumber=String((conferenceLoad?conferenceLoad.numeroPedidoFornecedor||warehouseOrder?.numeroPedidoFornecedor:supplier.numeroPedidoFornecedor)||'').trim();
+ const invoiceSupplier=warehouseTarget?.fornecedorId||warehouseOrder?.fornecedorId||'';
+ const invoiceBuyer=warehouseTarget?.unidadeId||warehouseOrder?.unidadeId||'';
+ const matchesSavedWarehouse=conferenceLoad||warehouseOrder?.fornecedorId===invoiceSupplier&&warehouseOrder?.unidadeId===invoiceBuyer&&
+  String(warehouseOrder?.numeroPedidoFornecedor||'').trim()===officialNumber;
+ const savedWarehouseInvoice=matchesSavedWarehouse?(warehouseLoad?.nfPreenchimento||warehouseOrder?.nfPreenchimento):null;
+ const [warehouseLookup,setWarehouseLookup]=useState(null);
+ const canLookUpWarehouseCost=Boolean(supabase)&&['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
+ const requestWarehouseCost=showWarehouseCost&&!savedWarehouseInvoice?.itens?.length&&canLookUpWarehouseCost&&
+  Boolean(officialNumber&&invoiceSupplier&&invoiceBuyer);
+ const warehouseLookupKey=JSON.stringify([warehouseLoad?.id||supplier.id||initialSupplierIntakeId,officialNumber,invoiceSupplier,invoiceBuyer]);
+ useEffect(()=>{
+  if(!requestWarehouseCost)return;
+  let active=true;
+  supabase.functions.invoke('gmail-central',{body:{action:'PREVIEW_SUPPLIER_INVOICE',numeroPedidoFornecedor:officialNumber,
+   fornecedorId:invoiceSupplier,unidadeId:invoiceBuyer}}).then(({data:result,error})=>{
+   if(active)setWarehouseLookup({key:warehouseLookupKey,invoice:!error&&result?.status==='FOUND'&&!result.incomplete?
+    {itens:result.items,numero:result.invoiceNumber}:null});
+  }).catch(()=>{if(active)setWarehouseLookup({key:warehouseLookupKey,invoice:null});});
+  return ()=>{active=false;};
+ },[requestWarehouseCost,warehouseLookupKey,officialNumber,invoiceSupplier,invoiceBuyer]);
  const centralCustomerLock=useRef(false);
  function selectSaleCustomer(customer,registry=data){
   const clienteId=customer?.id||'';
@@ -584,10 +627,12 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    modalidadeFrete:supplierFreightMode(f),itens:saleIds.length?purchaseSeed(data,saleIds).itens:[blankItem()],cargaId:''});
  };
  const changeItem=(form,set,index,patch)=>set({...form,palletQuantidadeAjustada:'',justificativaPallets:'',itens:form.itens.map((i,n)=>n===index?{...i,...patch}:i)});
- function items(form,set,commercial=false){const blocks=commercial?null:purchaseBlocks(form);const scoped=!!(commercial&&form.osVendaId);let osProducts=[];if(scoped){try{osProducts=loadSaleProducts(data,form.osVendaId);}catch{}}const products=commercial?(scoped?osProducts:(data.produtos||[])).filter(isResaleProduct):supplierProducts(data,form.fornecedorId).filter(p=>!supplierLocationPrices(data,form.fornecedorId,p.id).length||supplierCost(data,form.fornecedorId,p.id,form.modalidadeCompra,form.origem,form.unidadeId)!=null||form.itens.some(i=>i.produtoId===p.id));return <><h3>Produtos</h3>{form.itens.map((i,index)=><div className="ow-item" key={index}>{commercial&&!scoped&&<SearchSelect label={'Marca '+(index+1)} value={i.marca} options={brands.map(x=>({value:x,label:x}))} onChange={marca=>changeItem(form,set,index,{marca,produtoId:'',precoUnitario:''})}/>}<SearchSelect label={'Produto '+(index+1)} invalid={blocks?.product(i)} value={i.produtoId} options={products.filter(p=>!commercial||scoped||p.marca===i.marca).map(p=>({value:p.id,label:scoped?p.nome+" — saldo "+p.saldoNaCarga:p.nome}))} onChange={produtoId=>changeItem(form,set,index,{produtoId,...(!commercial&&produtoId!==i.produtoId?{precoTabelaOS:undefined}:{}),...(scoped?{marca:products.find(p=>p.id===produtoId)?.marca||''}:{}),[commercial?'precoUnitario':'custoUnitario']:commercial?salePrice(data,form.clienteId,produtoId,form.osVendaId):supplierCost(data,form.fornecedorId,produtoId,form.modalidadeCompra,form.origem,form.unidadeId)??''})}/><div className="ow-grid"><Input label={'Quantidade '+(index+1)} aria-invalid={blocks?.quantity(i)||undefined} type="number" min="1" step="1" value={i.qtd} onChange={qtd=>changeItem(form,set,index,{qtd})}/>{implantationPricing&&!commercial?<Input label={'Preço de tabela '+(index+1)} type="number" min="0.01" step="0.01"
+ function items(form,set,commercial=false){
+ const warehousePricing=!commercial&&form===supplier&&showWarehouseCost;const blocks=commercial?null:purchaseBlocks(form);const scoped=!!(commercial&&form.osVendaId);let osProducts=[];if(scoped){try{osProducts=loadSaleProducts(data,form.osVendaId);}catch{}}const products=commercial?(scoped?osProducts:(data.produtos||[])).filter(isResaleProduct):supplierProducts(data,form.fornecedorId).filter(p=>!supplierLocationPrices(data,form.fornecedorId,p.id).length||supplierCost(data,form.fornecedorId,p.id,form.modalidadeCompra,form.origem,form.unidadeId)!=null||form.itens.some(i=>i.produtoId===p.id));return <><h3>Produtos</h3>{form.itens.map((i,index)=><div className="ow-item" key={index}>{commercial&&!scoped&&<SearchSelect label={'Marca '+(index+1)} value={i.marca} options={brands.map(x=>({value:x,label:x}))} onChange={marca=>changeItem(form,set,index,{marca,produtoId:'',precoUnitario:''})}/>}<SearchSelect label={'Produto '+(index+1)} invalid={blocks?.product(i)} value={i.produtoId} options={products.filter(p=>!commercial||scoped||p.marca===i.marca).map(p=>({value:p.id,label:scoped?p.nome+" — saldo "+p.saldoNaCarga:p.nome}))} onChange={produtoId=>changeItem(form,set,index,{produtoId,...(!commercial&&produtoId!==i.produtoId?{precoTabelaOS:undefined}:{}),...(scoped?{marca:products.find(p=>p.id===produtoId)?.marca||''}:{}),[commercial?'precoUnitario':'custoUnitario']:commercial?salePrice(data,form.clienteId,produtoId,form.osVendaId):supplierCost(data,form.fornecedorId,produtoId,form.modalidadeCompra,form.origem,form.unidadeId)??''})}/><div className="ow-grid"><Input label={'Quantidade '+(index+1)} aria-invalid={blocks?.quantity(i)||undefined} type="number" min="1" step="1" value={i.qtd} onChange={qtd=>changeItem(form,set,index,{qtd})}/>{warehousePricing?<Input label={'Custo unitário da NF-e '+(index+1)} type="number" readOnly step="any"
+   value={warehouseUnitCosts.get(i.produtoId)??''}/>:implantationPricing&&!commercial?<Input label={'Preço de tabela '+(index+1)} type="number" min="0.01" step="0.01"
   readOnly={!isCreditMaster||!i.produtoId}
   value={i.precoTabelaOS??(data.produtos||[]).find(product=>product.id===i.produtoId)?.precoTabela??''}
-  onChange={isCreditMaster&&i.produtoId?precoTabelaOS=>changeItem(form,set,index,{precoTabelaOS}):undefined}/>:<Input label={(commercial?'Preço unitário ':'Custo unitário ')+(index+1)} aria-invalid={blocks?.cost(i)||undefined} type="number" min="0.01" step={commercial?'0.01':'0.0001'} readOnly={!commercial} value={commercial?i.precoUnitario:form.gmailInvoiceSourceId?i.custoUnitario:supplierCost(data,form.fornecedorId,i.produtoId,form.modalidadeCompra,form.origem,form.unidadeId)??''} onChange={value=>changeItem(form,set,index,{[commercial?'precoUnitario':'custoUnitario']:value})}/>}</div>{commercial&&form.ordemCompraCliente?.trim()&&<Input label={'Item da ordem de compra '+(index+1)+' (opcional)'} inputMode="numeric" value={i.itemOrdemCompraCliente} onChange={itemOrdemCompraCliente=>changeItem(form,set,index,{itemOrdemCompraCliente})}/>}<small>{commercial?'Preço de venda: alterações são conferidas conforme a permissão do seu perfil.':implantationPricing?'Somente o perfil Master pode ajustar o preço de tabela neste pedido.':'Custo automático: preço negociado para o fornecedor e a expedição; sem preço específico, confira o cadastro.'}</small><button type="button" className="secondary" onClick={()=>set({...form,itens:form.itens.filter((_,n)=>n!==index)})}>Remover produto</button></div>)}<button type="button" className={blocks&&!form.itens.length?'secondary ow-blocking-note':'secondary'} onClick={()=>set({...form,itens:[...form.itens,blankItem()]})}>+ Adicionar produto</button></>;}
+  onChange={isCreditMaster&&i.produtoId?precoTabelaOS=>changeItem(form,set,index,{precoTabelaOS}):undefined}/>:<Input label={(commercial?'Preço unitário ':'Custo unitário ')+(index+1)} aria-invalid={blocks?.cost(i)||undefined} type="number" min="0.01" step={commercial?'0.01':'0.0001'} readOnly={!commercial} value={commercial?i.precoUnitario:form.gmailInvoiceSourceId?i.custoUnitario:supplierCost(data,form.fornecedorId,i.produtoId,form.modalidadeCompra,form.origem,form.unidadeId)??''} onChange={value=>changeItem(form,set,index,{[commercial?'precoUnitario':'custoUnitario']:value})}/>}</div>{commercial&&form.ordemCompraCliente?.trim()&&<Input label={'Item da ordem de compra '+(index+1)+' (opcional)'} inputMode="numeric" value={i.itemOrdemCompraCliente} onChange={itemOrdemCompraCliente=>changeItem(form,set,index,{itemOrdemCompraCliente})}/>}<small>{commercial?'Preço de venda: alterações são conferidas conforme a permissão do seu perfil.':warehousePricing?(warehouseUnitCosts.has(i.produtoId)?warehouseInvoiceLabel:warehouseMissingCost):implantationPricing?'Somente o perfil Master pode ajustar o preço de tabela neste pedido.':'Custo automático: preço negociado para o fornecedor e a expedição; sem preço específico, confira o cadastro.'}</small><button type="button" className="secondary" onClick={()=>set({...form,itens:form.itens.filter((_,n)=>n!==index)})}>Remover produto</button></div>)}<button type="button" className={blocks&&!form.itens.length?'secondary ow-blocking-note':'secondary'} onClick={()=>set({...form,itens:[...form.itens,blankItem()]})}>+ Adicionar produto</button></>;}
  function sum(form,commercial=false){let weight=0,total=0,suggestion=0,palletError='';form.itens.forEach(i=>{const p=(data.produtos||[]).find(p=>p.id===i.produtoId),q=Number(i.qtd||0);weight+=q*Number(p?.pesoKg||0);total+=q*Number(commercial?i.precoUnitario:supplierCost(data,form.fornecedorId,i.produtoId,form.modalidadeCompra,form.origem,form.unidadeId)||0);});try{suggestion=palletQuantity(data,form.itens,form.regraPallets);}catch(e){palletError=e.message;}return {weight,total,suggestion,palletError};}
  function capacity(form,weight=sum(form).weight,request=tab==='fornecedor'){const m=(data.motoristas||[]).find(m=>m.id===form.motoristaId),linked=activeVehicleFor(form.motoristaId),max=Number(linked?linked.vehicle.capacidade_kg||0:m?.capacidadeMaximaKg||m?.capacidadeAlvoKg||m?.capacidade_operacional_kg||0);return {m,max,blocked:!!m&&!(request&&isDriverDraftSelectable(m)&&!isDriverSelectable(m))&&(!max||weight>max&&!request),above:weight>max,request,weight};}
  function capacityNotice(form,weight){const c=capacity(form,weight);return c.m&&<p className={c.blocked?'ow-error':'ow-hint'} role={c.blocked?'alert':undefined}>Carga: {c.weight.toLocaleString('pt-BR')} kg • capacidade máxima: {c.max>0?c.max.toLocaleString('pt-BR')+' kg':'Não informada'} • {!c.max?'Cadastre a capacidade do conjunto.':c.blocked?'Não é permitido expedir: reduza a quantidade ou selecione outro motorista.':c.above?'Pedido acima da capacidade: será exigida confirmação. A expedição deverá ser reduzida.':'disponível: '+(c.max-c.weight).toLocaleString('pt-BR')+' kg'}</p>;}
@@ -696,6 +741,14 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  }
  async function searchInvoice(form=supplier){const number=String(form.numeroPedidoFornecedor||'').trim();if(!number||invoiceLock.current)return;invoiceLock.current=true;setInvoiceBusy(true);setInvoicePreview(null);setError('');setMessage('');try{const criteria={numeroPedidoFornecedor:number,fornecedorId:form.fornecedorId,unidadeId:form.unidadeId};const {data:r,error}=await supabase.functions.invoke('gmail-central',{body:{action:'PREVIEW_SUPPLIER_INVOICE',...criteria}});if(error||r?.error){let detail=r?.error;try{if(!detail&&error?.context?.json)detail=(await error.context.json()).error;}catch{}throw Error(detail||error?.message||'Consulta indisponível.');}const current=invoiceForm.current;if(String(current.numeroPedidoFornecedor||'').trim()!==number||current.fornecedorId!==criteria.fornecedorId||current.unidadeId!==criteria.unidadeId)return;setInvoicePreview({...r,criteria});if(r.status==='FOUND'&&!r.incomplete){setSupplier(old=>invoiceFields(old,r));setMessage('NF localizada. Produtos, quantidades e custos foram atualizados pela nota. Confira os demais campos.');}else if(r.status==='NOT_FOUND'){const c=r.orderConfirmation;if(c&&!current.id&&!current.gmailInvoiceSourceId&&!current.itens.some(i=>i.produtoId||Number(i.qtd)>0)&&commercialFields(current,c).allItemsMatched)setSupplier(old=>applyCommercial(old,c));setMessage(c?('Pedido '+c.number+' localizado no Gmail — '+[c.buyer,...(c.items||[]).map(i=>i.quantity+' • '+i.description),c.payment&&'Pagamento: '+c.payment,c.freight&&'Frete: '+c.freight,c.origin&&'Expedição: '+c.origin,c.loading&&'Previsão: '+c.loading].filter(Boolean).join(' | ')+'. NF/XML ainda não localizado. Confira a marca e a unidade compradora; dados comerciais não substituem a NF.'+(r.confirmationWarning?' '+r.confirmationWarning:'')+(r.incomplete?' Pesquisa fiscal parcial.':'') ):(r.incomplete?'O XML correspondente ao pedido não foi encontrado nos e-mails consultados. A busca atingiu o limite de mensagens. Você pode preencher os campos manualmente.':'NF ainda não localizada. Continue manualmente e atualize após a emissão.')+(r.confirmationWarning?' '+r.confirmationWarning:''));}}catch(e){setError(e.message);}finally{invoiceLock.current=false;setInvoiceBusy(false);}}
  const invoiceMatches=invoicePreview&&invoicePreview.criteria.numeroPedidoFornecedor===String(supplier.numeroPedidoFornecedor||'').trim()&&(!invoicePreview.criteria.fornecedorId||invoicePreview.criteria.fornecedorId===supplier.fornecedorId)&&(!invoicePreview.criteria.unidadeId||invoicePreview.criteria.unidadeId===supplier.unidadeId)&&(!invoicePreview.fornecedorId||!supplier.fornecedorId||invoicePreview.fornecedorId===supplier.fornecedorId)&&(!invoicePreview.unidadeId||!supplier.unidadeId||invoicePreview.unidadeId===supplier.unidadeId);
+ const matchedWarehousePreview=!conferenceLoad&&invoiceMatches&&invoicePreview.status==='FOUND'&&!invoicePreview.incomplete?
+  {itens:invoicePreview.items,numero:invoicePreview.invoiceNumber}:null;
+ const warehouseInvoice=savedWarehouseInvoice?.itens?.length?savedWarehouseInvoice:
+  matchedWarehousePreview||(warehouseLookup?.key===warehouseLookupKey?warehouseLookup.invoice:null);
+ const warehouseUnitCosts=fiscalUnitCosts(warehouseInvoice);
+ const warehouseInvoiceLabel=warehouseInvoice?.numero?'NF-e '+warehouseInvoice.numero+' do fornecedor.':'NF-e do fornecedor.';
+ const warehouseMissingCost=requestWarehouseCost&&warehouseLookup?.key!==warehouseLookupKey?
+  'Buscando o custo da NF-e…':'Custo fiscal indisponível. Confira o XML da NF-e do fornecedor.';
  const aiButton=target=>{
   const upload=aiUploads[target];
   return <div><label className="ow-upload">Preencher com IA — selecionar PDF ou prints
@@ -1222,6 +1275,14 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   return <section className="ow" aria-label={billing?'Faturamento da OS':'Conferência da OS'}>
    {error&&<p role="alert" className="ow-error">{error}</p>}
    {message&&<p role="status" className="ow-success">{message}</p>}
+   {!billing&&showWarehouseCost&&<section aria-label="Custo da carga interna">
+    <h4>Custo unitário da NF-e</h4>
+    {warehouseUnitCosts.size>0?<><p>{warehouseInvoiceLabel}</p>
+     {(warehouseInvoice.itens||[]).filter((item,index,rows)=>rows.findIndex(row=>row.produtoId===item.produtoId)===index&&
+      warehouseUnitCosts.has(item.produtoId)).map(item=><p key={item.produtoId}>
+      {item.produto||data.produtos?.find(product=>product.id===item.produtoId)?.nome} · {warehouseUnitCosts.get(item.produtoId).toLocaleString('pt-BR',{style:'currency',currency:'BRL',minimumFractionDigits:2,maximumFractionDigits:6})}
+     </p>)}</>:<p>{warehouseMissingCost}</p>}
+   </section>}
    {billing&&editOSCorrections&&!dossier?.sales?.length&&<p>Nenhuma venda vinculada nesta OS para anexar boleto do cliente.</p>}
    {billing?dossier?.clients?.flatMap(client=>client.salesGroups.map(group=>{
     const items=dossier.sales.filter(sale=>String(sale.clienteId||sale.cliente||sale.id)===client.id&&
