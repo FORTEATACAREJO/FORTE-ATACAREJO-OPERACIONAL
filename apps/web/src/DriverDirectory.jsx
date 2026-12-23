@@ -127,7 +127,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  }
  async function removeDriver(id,name,historical=false){
   if(!isAdmin||busy)return;
-  if(!window.confirm('Excluir '+name+' do cadastro ativo? O histórico das OSs e dos documentos será preservado.'))return;
+  if(!window.confirm('Excluir '+name+' do cadastro ativo? O histórico das OSs e dos documentos será preservado. Se houver um caminhão vinculado, ele ficará disponível para outro motorista.'))return;
   setBusy(true);
   setMessage('');
   try{
@@ -415,7 +415,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    setBusy(true);try{await prepareDriver(m.id,forForm==='fornecedor');setMessage('Motorista disponível para preparar pedidos.');}
    catch(e){setMessage(e.message);}finally{setBusy(false);}
   }}>Usar no pedido</button>}
-  {isAdmin&&!correcting&&<button type="button" className="ft-driver-delete" disabled={busy} onClick={()=>removeDriver(m.id,m.nome||'este motorista')}>{vehicle?'Registrar saída e liberar caminhão':'Excluir motorista'}</button>}
+  {isAdmin&&!correcting&&<button type="button" className="ft-driver-delete" disabled={busy} onClick={()=>removeDriver(m.id,m.nome||'este motorista')}>Excluir motorista</button>}
   {!correcting&&onPick&&(eligible
     ?<button type="button" disabled={busy} onClick={()=>onPick(orderDriver.id,selectableVehicle||null)}>SELECIONAR PARA O PEDIDO</button>
     :<small>Cadastro disponível para conferência. Não habilitado para emissão de ordem.</small>)}
