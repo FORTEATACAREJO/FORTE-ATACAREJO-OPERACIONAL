@@ -3,7 +3,7 @@ import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabase.js';
 import ForteOpMigrationAudit from './ForteOpMigrationAudit.jsx';
 import {isDriverSelectable,isDriverDraftSelectable,driverRegistrationWarnings} from './pedidos-ft-drivers.mjs';
-import {activeVehicleForDriver,linkedVehicleForRegistration,plateKey,validPlate,vehicleMatchesPlate} from './frota-vinculos.mjs';
+import {activeVehicleForDriver,linkedVehicleForRegistration,parseFleetCapacity,plateKey,validPlate,vehicleMatchesPlate} from './frota-vinculos.mjs';
 import {searchKey} from '../../../supabase/functions/orders-workflow/complements.mjs';
 import {driverIdentityKeys,reconcileFleetDrivers} from './frota-identidade.mjs';
 import FleetLinkManager from './FleetLinkManager.jsx';
@@ -18,7 +18,7 @@ const legacyForm=source=>({
  email:source.email||'',cnh:digits(source.cnh_registro||source.cnh||''),categoria_cnh:source.categoria_cnh||'',
  validade_cnh:source.validade_cnh||'',rntrc:source.rntrc||'',proprietario_nome:source.proprietario_nome||'',
  chave_pix:source.chave_pix||'',
- favorecido_pix:source.favorecido_pix||source.titular_pix||'',capacidade_operacional_kg:source.capacidade_operacional_kg??''
+ favorecido_pix:source.favorecido_pix||source.titular_pix||'',capacidade_operacional_kg:source.capacidade_operacional_kg==null?'':String(Number(source.capacidade_operacional_kg))
 });
 const cpfValido=value=>{
  const d=digits(value);
@@ -259,9 +259,9 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    return setMessage('Este CPF já tem cadastro. Abra a ficha existente para continuar.');
   }
   if(!truckId&&(!form.proprietario_nome.trim()||!form.pixFrete.trim()))return setMessage('Informe o nome do proprietário e a chave Pix.');
-  const capacity=form.capacidade_operacional_kg===''?null:Number(form.capacidade_operacional_kg);
-  if(!truckId&&capacity!==null&&(!Number.isInteger(capacity)||capacity<=0||capacity>2147483647))
-   return setMessage('Informe a capacidade em kg inteiros positivos ou deixe o campo em branco.');
+  const capacity=parseFleetCapacity(form.capacidade_operacional_kg);
+  if(!truckId&&Number.isNaN(capacity))
+   return setMessage('Informe a capacidade em kg inteiros, como 40000 ou 40.000, ou deixe em branco.');
   if(truckId&&!assignedTruck)return setMessage('Selecione um caminhão cadastrado.');
   if(departing&&!window.confirm('Registrar a saída de '+departing.nome+' e manter o caminhão '+assignedTruck.placa+' na ficha do próximo motorista? As OS anteriores mantêm o histórico.'))return;
   setBusy(true);setMessage('');
@@ -314,7 +314,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   ['endereco','Endereço (opcional)',false],
   ['placa','Placa do cavalo',true],['carreta1','Placa da carreta 1 (opcional)',false],
   ['carreta2','Placa da carreta 2 (opcional)',false],['carreta3','Placa da carreta 3 (opcional)',false],
-  ['capacidade_operacional_kg','Capacidade máxima do conjunto (kg, opcional)',false,'number'],['proprietario_nome','Nome completo do proprietário',true],['pixFrete','Chave Pix do frete',true]
+  ['capacidade_operacional_kg','Capacidade máxima do conjunto (kg, opcional)',false],['proprietario_nome','Nome completo do proprietário',true],['pixFrete','Chave Pix do frete',true]
  ];
  return <div className="modalBackdrop ft-driver-backdrop"><section ref={dialogRef} className="modal wide ft-driver-dialog" role="dialog" aria-modal="true" aria-label="Motoristas FORTE-OP">
  <div className="modalHead ft-driver-head"><h2>{correcting?'Pendências do motorista':'MOTORISTAS E CAMINHÕES — FICHA ÚNICA'}</h2><button type="button" onClick={!correcting&&openedDriverId?backToList:onClose}>{!correcting&&openedDriverId?"← VOLTAR À LISTA":forForm?"← VOLTAR AO PEDIDO":"← FECHAR"}</button></div>
@@ -451,7 +451,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  </select></label>}
  <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:10}}>
  {fields.filter(([field],index)=>index<6?!savedDriverId:!truckId).map(([field,label,required,type])=><label key={field} style={{display:'grid',gap:4}}>{label}
- <input type={type||'text'} required={required} min={type==='number'?1:undefined} step={type==='number'?1:undefined} value={form[field]||''} onChange={e=>patch(field,e.target.value)}/></label>)}
+ <input type={type||'text'} required={required} inputMode={field==='capacidade_operacional_kg'?'numeric':undefined} value={form[field]||''} onChange={e=>patch(field,e.target.value)}/></label>)}
  </div>{!savedDriverId&&<p>O novo motorista fica pendente de conferência documental antes da expedição.</p>}
  {message&&<p className="ft-driver-form-feedback" role="alert">{message}</p>}
  {existingSearch&&<button type="button" onClick={openExisting}>Abrir ficha existente</button>}
