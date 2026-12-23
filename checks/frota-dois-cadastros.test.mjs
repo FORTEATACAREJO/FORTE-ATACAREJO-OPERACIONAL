@@ -9,11 +9,9 @@ test('ficha do motorista abre os veículos vinculados na mesma tela',()=>{
  assert.match(directory,/className="ft-driver-names"/);
  assert.doesNotMatch(directory,/\['cadastros','Veículos e transportadoras'\]/);
  assert.doesNotMatch(directory,/\['vinculos','Vincular \/ desvincular'\]/);
- assert.match(directory,/const editingVehicle=vehicleEditorId===m\.id\|\|Boolean\(vehicleEditorId&&vehicleEditorId===orderDriver\?\.id\)/);
- assert.match(directory,/!linkNeedsReview&&showVehicle&&<FleetLinkManager[^>]*initialDriverId=\{m\.id\} compact/);
  assert.match(directory,/\['edit','link-vehicle'\]\.includes\(initialMode\)\)initialCardRef\.current\?\.scrollIntoView/);
  assert.match(directory,/visibleRows=openedDriver\?\[openedDriver\]/);
- assert.match(directory,/compact focused=\{correcting\}/);
+ assert.doesNotMatch(directory,/FleetLinkManager|Gerenciar vínculo do veículo/);
 });
 test('transportadora fica na mesma ficha do veículo e pode ser editada',()=>{
  assert.match(fleet,/Cadastro do veículo com transportadora/);
@@ -126,10 +124,7 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   await find(()=>sheet.querySelector('[aria-label="Operação do motorista"]'));
   assert.equal(sheet.querySelector('form.ft-driver-simple-sheet'),null);
   assert.doesNotMatch(sheet.textContent,/Frete da OS/);
-  [...sheet.querySelectorAll('button')].find(button=>button.textContent==='Gerenciar vínculo do veículo').click();
-  const linker=await find(()=>sheet.querySelector('[aria-label="Veículos e vínculo de motoristas"]'));
-  assert.equal(linker.querySelector('[aria-label="Cadastro do veículo com transportadora"]'),null);
-  assert.doesNotMatch(linker.textContent,/Salvar somente a capacidade|Editar dados do conjunto/i);
+  assert.doesNotMatch(sheet.textContent,/Gerenciar vínculo do veículo|Vincular veículo/i);
   sheet.querySelector('.ft-driver-operation-link').click();
   await find(()=>sheet.querySelector('form.ft-driver-simple-sheet'));
   const quick=sheet.querySelector('form.ft-driver-simple-sheet');
