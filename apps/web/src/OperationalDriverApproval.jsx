@@ -8,7 +8,7 @@ const initial=driver=>({
  cnhValidade:String(driver.cnhValidade||driver.validade_cnh||'').slice(0,10),
  telefone:digits(driver.telefone||driver.whatsapp)
 });
-export default function OperationalDriverApproval({driver,onCancel,onSaved}){
+export default function OperationalDriverApproval({driver,vehicleReady=true,onCancel,onSaved}){
  const [form,setForm]=useState(()=>initial(driver));
  const [reference,setReference]=useState('');
  const [checked,setChecked]=useState(false),[responsible,setResponsible]=useState(false);
@@ -21,6 +21,7 @@ export default function OperationalDriverApproval({driver,onCancel,onSaved}){
    if(!form.cpf||!form.cnhNumero||!form.cnhCategoria ) {
     if(approve)throw Error('Complete CPF, CNH e categoria para aprovar.');
    }
+   if(approve&&!vehicleReady)throw Error('Complete a placa e a capacidade do caminhão na mesma ficha antes de aprovar.');
    if(approve&&(!checked||!responsible))
     throw Error('Confirme a conferência dos documentos e sua responsabilidade antes de habilitar.');
    const {data,error}=await supabase.functions.invoke('orders-workflow',{
@@ -31,7 +32,7 @@ export default function OperationalDriverApproval({driver,onCancel,onSaved}){
     }
    });
    if(error||data?.error)throw Error(data?.error||error.message);
-   setFeedback(data?.warning||'Alteração confirmada.');
+   setFeedback(approve?'Motorista e caminhão aprovados.':data?.warning||'Alteração confirmada.');
    await onSaved?.(data);
   }catch(e){setFeedback(e.message||'Não foi possível salvar a conferência.');}
   finally{setBusy(false);}
@@ -42,9 +43,9 @@ export default function OperationalDriverApproval({driver,onCancel,onSaved}){
   ['cnhValidade','Validade da CNH (opcional no cadastro)','date',''],['telefone','Telefone com DDD','tel','']
  ];
  return <section className="ft-driver-review" aria-label={'Conferir e habilitar '+driver.nome}>
-  <h3>Conferir e habilitar motorista</h3>
+  <h3>Aprovar motorista e caminhão</h3>
   <p><strong>{driver.nome}</strong> · {driver.documentosConferidos?'Habilitado':driver.cadastroAdministrativoLiberado?'Cadastro ativo — documentos a conferir':'Pendente de aprovação'}</p>
-  <p>Confira os dados da pessoa antes de habilitar. O veículo e a transportadora são vinculados separadamente na aba Veículos.</p>
+  <p>A aprovação libera o motorista e o caminhão desta ficha.</p>
   <div className="ft-driver-review-grid">
    {fields.map(([name,label,type,placeholder])=><label key={name}>{label}
     <input aria-label={label} type={type} placeholder={placeholder} value={form[name]||''}
@@ -58,11 +59,11 @@ export default function OperationalDriverApproval({driver,onCancel,onSaved}){
    onChange={e=>setChecked(e.target.checked)}/> Conferi a CNH original e confirmei que está vigente e que a categoria é compatível com o veículo. A data pode ficar em branco.</label>
   <label className="ft-driver-review-check"><input type="checkbox" checked={responsible} disabled={busy}
    onChange={e=>setResponsible(e.target.checked)}/> Confirmo como responsável que os documentos foram efetivamente verificados.</label>
-  <p>O cadastro pode ser ativo sem data de validade informada. A habilitação para transporte exige conferência real por Master/Administrador. Sem vínculo de veículo, não será possível emitir ordem de carregamento.</p>
+  {!vehicleReady&&<p role="status">Complete a placa e a capacidade do caminhão em Editar ficha para aprovar.</p>}
   {feedback&&<p role="alert" className="ft-driver-review-feedback">{feedback}</p>}
   <div className="ft-driver-review-actions">
    <button type="button" disabled={busy} onClick={()=>submit(false)}>SALVAR DADOS CADASTRAIS</button>
-   <button type="button" disabled={busy||!checked||!responsible} onClick={()=>submit(true)}>CONFIRMAR E HABILITAR MOTORISTA</button>
+   <button type="button" disabled={busy||!vehicleReady||!checked||!responsible} onClick={()=>submit(true)}>APROVAR MOTORISTA E CAMINHÃO</button>
    <button type="button" disabled={busy} onClick={onCancel}>VOLTAR AOS MOTORISTAS</button>
   </div>
  </section>;
