@@ -68,7 +68,7 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
     import {createRoot} from 'react-dom/client';
     import Directory from './apps/web/src/DriverDirectory.jsx';
     createRoot(document.getElementById('root')).render(
-      <Directory data={{motoristas:[{id:'liberado',nome:'Motorista liberado',ativo:true,documentosConferidos:true}]}} isAdmin initialMode="new" forForm="fornecedor"/>
+      <Directory data={{motoristas:[{id:'liberado',nome:'Motorista liberado',ativo:true,documentosConferidos:true},{id:'pending-truck',nome:'Z Motorista com caminhão pendente',ativo:true,statusCadastro:'APROVADO',cadastroAdministrativoLiberado:true,documentosConferidos:true}]}} isAdmin initialMode="new" forForm="fornecedor"/>
     );
    `,
    resolveDir:process.cwd(),loader:'jsx',
@@ -78,9 +78,9 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
    build.onResolve({filter:/^\.\/supabase(?:\.js)?$/},()=>({path:'supabase',namespace:'fixture'}));
    build.onLoad({filter:/supabase/,namespace:'fixture'},()=>({contents:`
      const data={
-      fc_motoristas:[{id:'driver',nome:'Motorista de teste',apelido:'Piloto',ativo:true},{id:'liberado',nome:'Motorista liberado',ativo:true}],
-      fc_veiculos:[{id:'vehicle',placa:'XYZ9A87',ativo:true,placas_carretas:['BRA2E19']},{id:'veiculo-liberado',placa:'ABC1D23',ativo:true,capacidade_kg:32000,placas_carretas:[]}],
-      fc_frota_vinculos:[{id:'link',veiculo_id:'vehicle',motorista_operacional_id:'driver',fim_em:null},{id:'vinculo-liberado',veiculo_id:'veiculo-liberado',motorista_operacional_id:'liberado',fim_em:null}]
+      fc_motoristas:[{id:'driver',nome:'Motorista de teste',apelido:'Piloto',ativo:true},{id:'liberado',nome:'Motorista liberado',ativo:true},{id:'pending-truck',nome:'Z Motorista com caminhão pendente',ativo:true}],
+      fc_veiculos:[{id:'vehicle',placa:'XYZ9A87',ativo:true,placas_carretas:['BRA2E19']},{id:'veiculo-liberado',placa:'ABC1D23',ativo:true,capacidade_kg:32000,placas_carretas:[]},{id:'pending-veiculo',placa:'ABC2E34',ativo:false,capacidade_kg:40000,placas_carretas:[]}],
+      fc_frota_vinculos:[{id:'link',veiculo_id:'vehicle',motorista_operacional_id:'driver',fim_em:null},{id:'vinculo-liberado',veiculo_id:'veiculo-liberado',motorista_operacional_id:'liberado',fim_em:null},{id:'pending-link',veiculo_id:'pending-veiculo',motorista_operacional_id:'pending-truck',fim_em:null}]
      };
      export const getAuthContext=()=>null;
      export const supabase={
@@ -105,14 +105,15 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   window.HTMLElement.prototype.scrollIntoView=()=>{};
   window.writes=0;
   window.eval(bundle.outputFiles.find(f=>f.path.endsWith('.js')).text);
-  await find(()=>window.document.querySelectorAll('.ft-driver-summary').length===2);
+  await find(()=>window.document.querySelectorAll('.ft-driver-summary').length===3);
   const names=window.document.querySelector('.ft-driver-names');
   const summary=names.querySelector('.ft-driver-summary');
   assert.equal(summary.querySelector('button').textContent,'Motorista de teste');
   assert.match(summary.textContent,/Apelido: Piloto/);
   assert.equal(summary.classList.contains('ft-driver-summary-restricted'),true);
-  assert.match(summary.textContent,/Restrição para expedição/);
+  assert.match(summary.textContent,/Documentos do motorista a conferir/);
   assert.equal(names.querySelectorAll('.ft-driver-summary')[1].classList.contains('ft-driver-summary-restricted'),false);
+  assert.match(names.querySelectorAll('.ft-driver-summary')[2].textContent,/Caminhão pendente de liberação/);
   assert.match(summary.textContent,/Placas: XYZ9A87 · BRA2E19/);
   assert.equal(window.document.querySelector('.ft-driver-card'),null);
   names.querySelector('button').click();
