@@ -10,7 +10,7 @@ const details = [
 const driverFields=details[0].fields.map(([key])=>key);
 const vehicleFields=details.slice(1).flatMap(group=>group.fields.map(([key])=>key));
 
-export default function DriverQuickSheet({driver,operationalId,driverId,vehicle,canEdit,isAdmin,onSaved,onDelete,children}){
+export default function DriverQuickSheet({driver,operationalId,driverId,vehicle,canAddVehicle,canEdit,isAdmin,onSaved,onDelete,children}){
  const [form,setForm]=useState(null),[baseline,setBaseline]=useState(null),[busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [carreta1='',carreta2='',carreta3='']=vehicle?.placas_carretas||[];
  const saved={
@@ -39,7 +39,7 @@ export default function DriverQuickSheet({driver,operationalId,driverId,vehicle,
   try{
    const driverPatch=Object.fromEntries(driverFields.filter(key=>form[key]!==baseline[key]).map(key=>[key,form[key]]));
    let vehiclePatch=null;
-   if(vehicle&&vehicleFields.some(key=>form[key]!==baseline[key])){
+   if((vehicle||canAddVehicle)&&vehicleFields.some(key=>form[key]!==baseline[key])){
     const placa=plateKey(form.placa),carretas=[form.carreta1,form.carreta2,form.carreta3].map(plateKey).filter(Boolean);
     const capacidade=parseFleetCapacity(form.capacidade);
     if(!validPlate(placa)||carretas.some(plate=>!validPlate(plate))||new Set([placa,...carretas]).size!==carretas.length+1)
@@ -49,11 +49,10 @@ export default function DriverQuickSheet({driver,operationalId,driverId,vehicle,
      responsavel:{documento:form.documento,whatsapp:form.contato}};
    }
    if(Object.keys(driverPatch).length||vehiclePatch){
-    const {error}=await supabase.rpc('fc_salvar_ficha_simples_motorista',{
-     p_motorista:driverId,p_operacional:operationalId||null,p_dados:driverPatch,
-     p_veiculo:vehiclePatch?vehicle.id:null,p_conjunto:vehiclePatch,
-     p_veiculo_atualizado:vehiclePatch?vehicle.updated_at:null,
-    });
+    const payload={p_motorista:driverId,p_operacional:operationalId||null,p_dados:driverPatch,p_conjunto:vehiclePatch};
+    const {error}=vehiclePatch&&!vehicle?await supabase.rpc('fc_completar_ficha_caminhao',payload):
+     await supabase.rpc('fc_salvar_ficha_simples_motorista',{...payload,p_veiculo:vehiclePatch?vehicle.id:null,
+      p_veiculo_atualizado:vehiclePatch?vehicle.updated_at:null});
     if(error)throw Error(error.message);
    }
    setForm(null);setBaseline(null);setMessage('Ficha salva.');
@@ -63,7 +62,7 @@ export default function DriverQuickSheet({driver,operationalId,driverId,vehicle,
  }
  return <form className="ft-driver-simple-sheet" aria-label="Cadastro do motorista e veículo" onSubmit={save}>
   {form?<div className="ft-driver-form-groups">
-   {details.filter((_,index)=>index===0||vehicle).map(({label,fields})=>{
+   {details.filter((_,index)=>index===0||vehicle||canAddVehicle).map(({label,fields})=>{
     const isExtra=([key])=>key==='documento'||key==='contato'||key.startsWith('carreta')&&!baseline[key];
     const extras=fields.filter(isExtra);
     const renderField=([key,caption,mode])=><label key={key}>{caption}
