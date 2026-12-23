@@ -37,7 +37,7 @@ test('vínculo usa o motorista escolhido e transportadora do veículo, sem subst
 });
 
 test('ficha exige CPF do motorista e dispensa documento do proprietário',()=>{
- assert.match(directory,/\['cpf','CPF',true\]/);
+ assert.match(directory,/\['cpf','CPF',true,/);
  assert.match(directory,/cpf:digits\(form\.cpf\)\|\|null/);
  assert.doesNotMatch(directory,/proprietario_documento/);
  assert.doesNotMatch(fleet,/proprietario_documento|CPF\/CNPJ do proprietário/);
@@ -149,6 +149,9 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   [...window.document.querySelectorAll('.ft-driver-head button')].find(button=>button.textContent.includes('VOLTAR À LISTA')).click();
   await find(()=>window.document.querySelector('.ft-driver-names'));
   const form=window.document.querySelector('form.ft-driver-form');
+  assert.deepEqual([...form.querySelectorAll('legend')].map(legend=>legend.textContent),['Motorista','Veículo','Responsável / proprietário']);
+  assert.equal(form.querySelectorAll('input[type=date]').length,0);
+  assert.equal(form.querySelectorAll('input[placeholder="ABC1D23"]').length,4);
   const set=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;
   const fill=(label,value)=>{
    const input=[...form.querySelectorAll('label')].find(el=>el.textContent===label)?.querySelector('input');
