@@ -304,6 +304,14 @@ test('protocolo e Entregue/Elaine abrem a edição e os boletos da mesma OS',asy
   panel=await until(()=>d.querySelector('section[aria-label="Editar OS-000007"]'));
   assert.match(panel.textContent,/c1:faturamento/);
   assert.equal(stage('Entregue/Elaine').getAttribute('aria-expanded'),'true');
+  const tabs=()=>[...d.querySelectorAll('nav[aria-label="Seções desta OS"] button')];
+  assert.deepEqual(tabs().map(button=>button.textContent),['Implantação','Carregamento','Faturamento','Conferência']);
+  for(const [name,section] of [['Carregamento','carregamento'],['Implantação','implantacao'],['Conferência','conferencia']]){
+   tabs().find(button=>button.textContent===name).click();
+   await until(()=>d.querySelector('section[aria-label="Editar OS-000007"]').textContent.includes('c1:'+section));
+   assert.equal(stage('Entregue/Elaine').getAttribute('aria-expanded'),'true');
+  }
+
  }finally{dom.window.close();}
 });
 

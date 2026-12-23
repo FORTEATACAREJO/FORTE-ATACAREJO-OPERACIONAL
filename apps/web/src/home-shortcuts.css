@@ -211,3 +211,10 @@
 .forte-home .home-protocol-table .home-protocol-pending[aria-current="true"]{background:#fff0f0;color:#8d1c26}
 .forte-home .home-protocol-pending th{border-left:3px solid #bb3442}
 .forte-home .home-protocol-pending ul{min-width:180px;margin:0;padding:0;gap:4px}
+
+.forte-home .home-os-sections {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+.forte-home .home-os-sections button {min-height:44px;padding:8px;overflow-wrap:normal}
+.forte-home .home-os-sections button[aria-pressed="true"] {background:#17396a;color:#fff}
+@media (min-width:740px) {
+ .forte-home .home-os-sections {grid-template-columns:repeat(4,minmax(0,1fr))}
+}

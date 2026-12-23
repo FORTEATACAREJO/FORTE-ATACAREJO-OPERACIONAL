@@ -45,9 +45,9 @@ const stages=[
 ];
 
 const editSections=[
- {id:'implantacao',name:'Pedido',tab:'cargas'},
+ {id:'implantacao',name:'Implantação',tab:'cargas'},
  {id:'carregamento',name:'Carregamento',tab:'ordem'},
- {id:'faturamento',name:'Faturamento e boletos',tab:'cargas'},
+ {id:'faturamento',name:'Faturamento',tab:'cargas'},
  {id:'conferencia',name:'Conferência',tab:'cargas'},
 ];
 
@@ -244,6 +244,14 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    }}>{pendingSection?'Corrigir pendência':'Editar OS'}</button>;
  }
 
+ function osSections(load,activeSection){
+  if(!canEdit||!load)return null;
+  return <nav className="home-os-sections" aria-label="Seções desta OS">
+   {editSections.map(item=><button type="button" className="secondary" key={item.id} aria-pressed={item.id===activeSection}
+    disabled={busy} onClick={()=>{setMessage('');setError('');setEditingOS({cargaId:load.id,section:item.id});}}>{item.name}</button>)}
+  </nav>;
+ }
+
  function generateProtocol(){
   if(!selectedIds.length||selectedPending)return;
   save({action:'OS_PROTOCOL_CREATE',cargaIds:selectedIds,observacao:note.trim()},({protocolo})=>{
@@ -277,20 +285,24 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      <button type="button" className="secondary" onClick={()=>{setEditingOS(null);setMessage('');setError('');}}>Voltar à etapa atual</button>
      <strong>Editar OS · {editLoad.numeroOS}</strong>
     </div>
+    {osSections(editLoad,editSection.id)}
     <OSGmailDocuments key={editLoad.id} load={editLoad} currentUser={currentUser} onRefresh={onRefresh} busy={busy} canEdit={canEdit}/>
-    <nav className="home-stage-actions" aria-label="Seções da edição da OS">
-     {editSections.map(item=><button type="button" key={item.id} aria-pressed={item.id===editSection.id}
-      onClick={()=>setEditingOS(current=>({...current,section:item.id}))}>{item.name}</button>)}
-    </nav>
     <OrdersWorkspace key={editLoad.id+':editar:'+editSection.id} embedded editOSCorrections
      data={data} currentUser={currentUser} focusCargaId={editLoad.id} operationStage={editSection.id}
      initialTab={editSection.tab} onCommit={onCommit} onRefresh={onRefresh}
      onSaveRegistry={editSection.id==='implantacao'?onSaveRegistry:undefined}/>
-    {stage.id==='protocolo'&&editSection.id==='conferencia'&&canSync&&<section aria-label="Conferência dos pagamentos">
-     <button type="button" disabled={busy} onClick={()=>save({action:'PAYMENT_CONFERENCE_ANALYZE',cargaId:editLoad.id},
-      ()=>setMessage('Conferência atualizada. Confira as pendências antes de gerar o protocolo.'))}>Conferir pagamentos com IA</button>
-     {editLoad.conferenciaPagamento&&<PaymentReview review={editLoad.conferenciaPagamento}/>}
-    </section>}
+    {editSection.id==='conferencia'&&canSync&&
+     (editLoad.etapasConcluidas?.conferencia||pendingOSStage(editLoad)==='conferencia')&&<section aria-label="Conferência dos pagamentos">
+      <button type="button" disabled={busy} onClick={()=>save({action:'PAYMENT_CONFERENCE_ANALYZE',cargaId:editLoad.id,complementoOS:true},
+       ()=>setMessage('Leitura concluída. Confira os valores e os números dos documentos.'))}>Conferir pagamentos com IA</button>
+      {editLoad.conferenciaPagamento?.signature===paymentInputs(data,editLoad).signature&&<>
+       <PaymentReview review={editLoad.conferenciaPagamento}/>
+       {editLoad.etapasConcluidas?.conferencia&&<button type="button" className="secondary"
+        disabled={busy||Boolean(editLoad.conferenciaPagamento.pendencias.length)}
+        onClick={()=>save({action:'PAYMENT_CONFERENCE_CONFIRM',cargaId:editLoad.id},
+         ()=>setMessage('Revisão da conferência gravada nesta OS.'))}>Gravar revisão da conferência</button>}
+      </>}
+     </section>}
    </section>:handoff?<div className="home-stage-actions">
     <button type="button" disabled data-stage-action="done">{stage.action}</button>
     <button type="button" data-stage-action={handoffReady?'ready':'blocked'} disabled={!handoffReady} onClick={openNextStage}>
@@ -369,7 +381,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     onCloseImplantationSale={notice=>{setImplantationSale(null);if(notice)setMessage(notice);}}/>
    :selected?<>
     <button type="button" className="secondary" disabled={busy} onClick={()=>{setLoadId('');setError('');}}>Voltar às OS</button>
-    {editOSButton(selected)}
+    {osSections(selected)}
     <OSGmailDocuments key={selected.id} load={selected} currentUser={currentUser} onRefresh={onRefresh} busy={busy} canEdit={canEdit}/>
     {saleGroups.length>0&&<section aria-label="Vendas vinculadas à OS" className="ow-record">
      <h4>Vendas vinculadas</h4>

@@ -2,7 +2,7 @@ import {capacityCheck,supplierDispatchCapacity} from '../supabase/functions/orde
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {applyWorkflow,validDriver,matchingSupplierInvoices,matchingPalletInvoices,salePrice,supplierProducts,documentStatus,isResaleProduct,supplierCost,supplierExpeditions} from '../supabase/functions/orders-workflow/domain.mjs';
-import {MAX_PROTOCOL_LOADS,pendingOSStage} from '../supabase/functions/orders-workflow/os-stages.mjs';
+import {MAX_PROTOCOL_LOADS,loadingRevision,pendingOSStage} from '../supabase/functions/orders-workflow/os-stages.mjs';
 import {protocolPDF} from '../apps/web/src/os-protocol-pdf.mjs';
 const p={user_id:'actor',empresa_id:'e',nome:'Admin',perfil:'MASTER',ativo:true,status_aprovacao:'APROVADO'};
 const base=()=>({settings:{},unidades:[{id:'u',nome:'Filial',cnpj:'11111111000191'}],fornecedores:[{id:'f',nome:'CSN',modalidadeFrete:'FOB',codigosPorCnpj:{'11111111000191':'COD-TESTE'},condicaoPagamento:'14 DIAS'},{id:'g',nome:'CIPLAN',modalidadeFrete:'CIF',codigosPorCnpj:{'11111111000191':'COD-TESTE'},condicaoPagamento:'14 DIAS'}],produtos:[{id:'p',nome:'Cimento CSN',marca:'CSN',pesoKg:50,precoNegociado:22,palletQtd:50,precoTabela:34},{id:'q',nome:'Ciplan',marca:'CIPLAN',pesoKg:50,precoNegociado:22,palletQtd:50,precoTabela:34}],locais:[{id:'l',nome:'Arcos',ativo:true}],custosFornecedor:[{fornecedorId:'f',produtoId:'p',condicaoPagamento:'14 DIAS',custoUnitario:22}],motoristas:[{id:'m',nome:'Motorista',cpf:'52998224725',telefone:'34999999999',placa1:'ABC1D23',capacidadeMaximaKg:40000}],usuarios:[{id:'v',nome:'Vendedor'}],clientes:[{id:'c',nome:'Cliente',limiteCredito:100000}],cargas:[],vendas:[],documentos:[]});
@@ -757,4 +757,53 @@ test('grava plano antes de lançar venda e bloqueia excesso no produto',()=>{
  assert.deepEqual(saved.cargas[0].distribuicaoPlanejada,plan);
  assert.equal(saved.vendas.length,0);
  assert.throws(()=>execute(state,{...draft,distribuicaoPlanejada:[...plan.map(row=>row.clienteId==='gaucho'?{...row,qtd:101}:row)]}),/Disponíveis|disponíveis/);
+});
+
+test('corrige motorista e quantidade de OS entregue com histórico, sem regravar compra ou protocolo',()=>{
+ const state=confirmed(),load=state.cargas[0],cargaId=load.id;
+ state.motoristas.push({id:'novo',nome:'Novo motorista',placa1:'DEF2E34',capacidadeMaximaKg:38000});
+ load.etapasConcluidas={implantacao:{},carregamento:{},faturamento:{},conferencia:{},protocolo:{numero:'PROT-000001'}};
+ Object.assign(load,{protocoloOSId:'entrega',finalizadaEm:'2026-10-07',ordemRevisadaEm:'2026-10-06',
+  ordemEnviadaEm:'2026-10-06',ordemMotoristaEnviada:true,dataCarregamento:'2026-10-06',fretePorTon:100,freteValor:4000});
+ state.protocolosOS=[{id:'entrega',cargas:[{cargaId,motorista:load.motorista}]}];
+ state.documentos.push({cargaId,categoria:'XML NF',id:'nota',validationStatus:'VALIDADO'},
+  {cargaId,categoria:'COMPROVANTE FRETE',id:'frete',validationStatus:'RECEBIDO'});
+ const command={action:'LOAD_LOGISTICS_CORRECT',cargaId,revisao:loadingRevision(load),motoristaId:'novo',itens:[{produtoId:'p',qtd:760}],motivo:'Corrigir motorista e quantidade da expedição'};
+ const result=execute(state,command).state,updated=result.cargas[0];
+ assert.equal(updated.motoristaId,'novo');
+ assert.deepEqual(updated.placas,['DEF2E34']);
+ assert.equal(updated.qtd,760);
+ assert.equal(updated.pesoKg,38000);
+ assert.equal(updated.itensPedido[0].qtd,800);
+ assert.deepEqual(updated.etapasConcluidas,load.etapasConcluidas);
+ assert.equal(updated.finalizadaEm,load.finalizadaEm);
+ assert.deepEqual(result.comprasFornecedor,state.comprasFornecedor);
+ assert.deepEqual(result.protocolosOS,state.protocolosOS);
+ assert.deepEqual(result.documentos[0],state.documentos[0]);
+ assert.equal(result.documentos[1].ordemAnterior,true);
+ assert.equal(updated.freteValor,undefined);
+ assert.equal(updated.historicoOperacao.at(-1).motivo,command.motivo);
+ assert.throws(()=>execute(result,command),/O carregamento mudou/);
+ assert.throws(()=>execute(state,{...command,itens:[{produtoId:'p',qtd:801}]}),/supera a do pedido/);
+ state.documentos[1].validationStatus='VALIDADO';
+ assert.throws(()=>execute(state,command),/frete já validado/);
+ state.documentos[1].validationStatus='RECEBIDO';
+ load.estoqueConsolidado=true;
+ assert.throws(()=>execute(state,command),/já entrou no estoque/);
+});
+
+test('refaz e grava conferência da OS entregue sem mudar o histórico de etapas',()=>{
+ const etapasConcluidas={implantacao:{},carregamento:{},faturamento:{},conferencia:{em:'2026-10-08'},protocolo:{numero:'PROT-000001'}};
+ const load={id:'carga',numeroOS:'OS-000004',etapasConcluidas,protocoloOSId:'protocolo'};
+ const state={...base(),cargas:[load],vendas:[{id:'v',cargaId:load.id,clienteId:'c',cliente:'Cliente',qtd:1,
+  numeroVenda:'Venda',formaPagamento:'PIX',condicaoPagamento:'À VISTA',totalGeral:100,status:'APROVADO'}],
+  documentos:[{id:'pix',cargaId:load.id,vendaId:'v',categoria:'COMPROVANTE PAGAMENTO CLIENTE',validationStatus:'RECEBIDO'}]};
+ const analyze={action:'PAYMENT_CONFERENCE_ANALYZE',cargaId:load.id,complementoOS:true,
+  internalPaymentReadings:{pix:{reference:'REF-PIX',valorCentavos:10000,efetivado:true}}};
+ assert.throws(()=>execute(state,{...analyze,complementoOS:false}),/ainda não está disponível/);
+ const reviewed=execute(state,analyze).state;
+ const result=execute(reviewed,{action:'PAYMENT_CONFERENCE_CONFIRM',cargaId:load.id}).state.cargas[0];
+ assert.equal(result.conferenciaPagamento.confirmadoPor,p.user_id);
+ assert.deepEqual(result.etapasConcluidas,etapasConcluidas);
+ assert.equal(result.protocoloOSId,load.protocoloOSId);
 });

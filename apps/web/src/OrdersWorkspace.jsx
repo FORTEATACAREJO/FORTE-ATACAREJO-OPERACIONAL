@@ -30,7 +30,7 @@ import {useId,useRef,useState,useEffect} from 'react';
 import {supabase,getAuthContext} from './supabase';
 import {hashBlob,importSupplierDocuments,readCustomerBillingDocument,searchCustomerBillingDocuments} from './gmail';
 import {requiresCashReceipt,paymentInputs} from '../../../supabase/functions/orders-workflow/payment-conference.mjs';
-import {SUPPLIER_INVOICE_TYPES,loadingStagePending,pendingOSStage} from '../../../supabase/functions/orders-workflow/os-stages.mjs';
+import {SUPPLIER_INVOICE_TYPES,loadingRevision,loadingStagePending,pendingOSStage} from '../../../supabase/functions/orders-workflow/os-stages.mjs';
 import {resolveSupplierIntake} from '../../../supabase/functions/gmail-central/supplier-intake.mjs';
 import {DEFAULT_SUPPLIER_PURCHASE_TERM,paymentDays} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
 import {PALLETS,norm,isResaleProduct,supplierProducts,supplierTerms,supplierCost,supplierLocationPrices,supplierExpeditions,palletQuantity,salePrice} from '../../../supabase/functions/orders-workflow/domain.mjs';
@@ -518,6 +518,8 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     [customer?.logradouro,customer?.numero,customer?.bairro,customer?.cidade,customer?.uf].filter(Boolean).join(', '),
    formaPagamento:payment.formaPagamento,condicaoPagamento:payment.condicaoPagamento,fretePorTon:0,freteIncluso:false,itens:planned.length?planned:[blankItem()]};
  }),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState(''),[preview,setPreview]=useState(null),[expanded,setExpanded]=useState(focusCargaId),[filters,setFilters]=useForteViewState('order-filters',{query:'',status:'',from:'',to:''},currentUser?.authUserId||currentUser?.id||'');const lock=useRef(false),pending=useRef(new Map());
+ const [logisticsReason,setLogisticsReason]=useState('');
+ const logisticsRevision=useRef(loadingRevision((data.cargas||[]).find(load=>load.id===focusCargaId)||{}));
  const [paymentFiles,setPaymentFiles]=useState({});
  const paymentSaveLock=useRef(false);
  const preparedPaymentFiles=useRef(new Map());
@@ -1580,6 +1582,48 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    {invoiceOnly&&fileInput('Anexar nota fiscal do fornecedor (PDF ou XML)',{cargaId:load.id,categoria:'NF FORNECEDOR'},busy||Boolean(load.finalizadaEm&&!editOSCorrections))}
   </section>;
  }
+ if(editOSCorrections&&stageLoad&&operationStage==='carregamento'&&
+    (stageLoad.etapasConcluidas?.carregamento||stageLoad.ordemRevisadaEm||stageLoad.finalizadaEm||stageLoad.modalidadeFrete==='CIF')){
+  const original=(stageLoad.itensPedido||stageLoad.itens||[]);
+  const haveFleet=Boolean(supabase)&&(!fleetLoaded||!!fleetError);
+  return <section className="ow" aria-label="Corrigir carregamento da OS">
+   <h3>Carregamento · {stageLoad.numeroOS}</h3>
+   {error&&<p role="alert" className="ow-error">{error}</p>}
+   {message&&<p role="status" className="ow-success">{message}</p>}
+   <fieldset disabled={busy||savingPaymentFiles||!!capacityPrompt}>
+    <SearchSelect label="Motorista, CPF ou placa" value={loading.motoristaId} options={driverOptions}
+     onChange={motoristaId=>selectDriver(loading,setLoading,motoristaId)}/>
+    {linkedVehicleNotice(loading)}
+    {driverWarning(loading.motoristaId)}
+    <Input label="Data do carregamento" type="date" value={loading.dataCarregamento}
+     onChange={dataCarregamento=>setLoading(old=>({...old,dataCarregamento}))}/>
+    <h4>Quantidade carregada</h4>
+    <div className="ow-grid">{loading.itens.map((item,index)=><div key={item.produtoId}>
+     <Input label={'Quantidade de '+item.produto} type="number" step="1" min="1"
+      max={original.find(line=>line.produtoId===item.produtoId)?.qtd} value={item.qtd} readOnly={Boolean(stageLoad.estoqueConsolidado)}
+      onChange={qtd=>setLoading(old=>({...old,itens:old.itens.map((line,i)=>i===index?{...line,qtd}:line)}))}/>
+     <small>Pedido ao fornecedor {original.find(line=>line.produtoId===item.produtoId)?.qtd||item.qtd} sacos</small>
+    </div>)}</div>
+    {stageLoad.estoqueConsolidado&&<p className="ow-hint">Quantidade registrada no estoque. Regularize a entrada para alterar a quantidade.</p>}
+    <Input label="Motivo da correção" maxLength={500} value={logisticsReason} onChange={setLogisticsReason}/>
+    <button type="button" className="ft-approve-action" disabled={haveFleet||!logisticsReason.trim()||!loading.itens.length}
+     onClick={()=>run({action:'LOAD_LOGISTICS_CORRECT',cargaId:stageLoad.id,revisao:logisticsRevision.current,motoristaId:loading.motoristaId,
+      veiculoId:currentLoadingVehicle?.id||'',dataCarregamento:loading.dataCarregamento,motivo:logisticsReason,
+      itens:loading.itens.map(({produtoId,qtd})=>({produtoId,qtd}))}).then(result=>{
+       logisticsRevision.current=result.revisao;setLogisticsReason('');
+      }).catch(()=>{})}>
+     Gravar correção do carregamento
+    </button>
+   </fieldset>
+   {capacityPrompt&&<div role="alertdialog" aria-label="Confirmar capacidade" className="ow-preview">
+    <p>{capacityMessage(capacityPrompt)}</p>
+    <button type="button" onClick={()=>answerCapacity(true)}>Sim</button>
+    <button type="button" className="secondary" onClick={()=>answerCapacity(false)}>Não</button>
+   </div>}
+   {stageDocuments(stageLoad,{invoiceOnly:true})}
+   {warehouseCostSummary}
+  </section>;
+ }
  if(stageLoad&&['faturamento','conferencia'].includes(operationStage)){
   const billing=operationStage==='faturamento';
   const dossier=buildPedidosFTDossier(data,stageLoad.id);
@@ -1609,7 +1653,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
      ['NF VENDA PDF','BOLETO CLIENTE','COMPROVANTE PAGAMENTO CLIENTE','RECIBO A RECEBER'].includes(doc.categoria)&&
      (doc.storagePath||doc.fileId||doc.gmailSourceId));
     const paymentPending=items.some(item=>!String(item.formaPagamento||'').trim()||!String(item.condicaoPagamento||'').trim());
-    const canChangePayment=canEditPayment&&!stageLoad.finalizadaEm&&(!editOSCorrections||!stageLoad.etapasConcluidas?.conferencia)&&!documents.length&&items.every(item=>!terminalSale(item));
+    const canChangePayment=canEditPayment&&!stageLoad.finalizadaEm&&!documents.length&&items.every(item=>!terminalSale(item));
     return <section className="ow-record" key={group.id} aria-label={'Faturamento de '+client.nome+' · '+group.numero}>
      <h4>{client.nome} · {group.numero}</h4>
      <p>{items.map(item=>item.qtd+' × '+item.produto).join(' · ')}</p>
@@ -1759,6 +1803,10 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   <h3>Fornecedor · {scopedSupplierOrder?.numero||focusCargaId}</h3>
   {operationStage==='implantacao'&&scopedSupplierOrder&&canEditPurchase(data,scopedSupplierOrder)&&
    <button type="button" className="secondary" onClick={()=>openFTSection('fornecedor',focusCargaId,1)}>Editar pedido</button>}
+  {editOSCorrections&&scopedSupplierOrder&&!canEditPurchase(data,scopedSupplierOrder)&&<>
+   <ul>{(scopedSupplierOrder.itens||[]).map(item=><li key={item.produtoId}>{item.produto} · {item.qtd} sacos</li>)}</ul>
+   <p className="ow-hint">Use Carregamento para corrigir a quantidade efetiva ou o motorista da OS. O pedido e a nota fiscal registram a compra original.</p>
+  </>}
   {scopedSupplierOrder&&scopedSupplierOrder.status!=='CANCELADO'?reviewedSupplier(scopedSupplierOrder):
    <p>Esta OS precisa de um pedido de compra vinculado para enviar ao fornecedor.</p>}
  </section>}

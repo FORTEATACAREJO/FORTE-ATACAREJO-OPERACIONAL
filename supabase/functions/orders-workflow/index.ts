@@ -13,7 +13,7 @@ import { palletReleaseNeeded,mayReadDriverPayment } from './complements.mjs';
 import {paymentInputs} from './payment-conference.mjs';
 import {readPaymentDocuments} from './payment-reading.ts';
 import {isOwnWarehouseDestination,warehouseInvoiceCosts} from './warehouse-invoice-cost.mjs';
-import {pendingOSStage} from './os-stages.mjs';
+import {canReviewOSPayment,pendingOSStage} from './os-stages.mjs';
 const cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'authorization, x-client-info, apikey, content-type','Content-Type':'application/json'};
 Deno.serve(async(req)=>{
  if(req.method==='OPTIONS')return new Response('ok',{headers:cors});
@@ -159,7 +159,7 @@ Deno.serve(async(req)=>{
    if(b.action==='PAYMENT_CONFERENCE_ANALYZE'){
     if(!['MASTER','ADMINISTRADOR'].includes(p.perfil))throw Error('Conferência de pagamentos restrita à administração.');
     const load=(row.estado.cargas||[]).find((c:any)=>c.id===b.cargaId&&c.status!=='CANCELADA');
-    if(!load||!['conferencia','protocolo'].includes(pendingOSStage(load)))throw Error('Abra uma OS que esteja na Conferência ou no Protocolo.');
+    if(!load||!canReviewOSPayment(load,b.complementoOS))throw Error('A conferência de pagamentos ainda não está disponível para esta OS.');
     if(!(row.estado.workflowEvents||[]).some((event:any)=>event.requestId===b.requestId)){
      b.internalPaymentReadings=await readPaymentDocuments(stateClient,p.empresa_id,row.estado,load,Deno.env.get('OPENAI_API_KEY')||'');
     }
@@ -356,7 +356,7 @@ Deno.serve(async(req)=>{
   const sendingSupplier=b.action==='SUPPLIER_SEND';
   const supplierOrder=sendingSupplier?(row.estado.comprasFornecedor||[]).find(o=>o.id===b.id):null;
   const driverId=String(sendingSupplier?(supplierOrder?.modalidadeFrete==='CIF'||b.semMotorista===true?'':supplierOrder?.motoristaId||''):b.motoristaId||'').trim();
-  const activeActions=new Set(['SUPPLIER_CREATE','SUPPLIER_EDIT','SUPPLIER_SAVE','LOAD_ASSIGN','LOADING_SAVE','LOAD_SHIPMENT','CIF_DRIVER_UPDATE']);
+  const activeActions=new Set(['SUPPLIER_CREATE','SUPPLIER_EDIT','SUPPLIER_SAVE','LOAD_ASSIGN','LOADING_SAVE','LOAD_SHIPMENT','LOAD_LOGISTICS_CORRECT','CIF_DRIVER_UPDATE']);
   if(driverId&&(sendingSupplier||activeActions.has(b.action))&&!(row.estado.workflowEvents||[]).some((e:any)=>e.requestId===b.requestId)){
    const {data:association,error:linkError}=await stateClient.from('fc_frota_vinculos')
     .select('id,veiculo_id').eq('empresa_id',p.empresa_id)
