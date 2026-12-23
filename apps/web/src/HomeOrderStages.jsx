@@ -51,6 +51,10 @@ const editSections=[
  {id:'conferencia',name:'Conferência',tab:'cargas'},
 ];
 
+const finishOSEditActions=new Set([
+ 'SUPPLIER_EDIT','LOAD_LOGISTICS_CORRECT','LOAD_SHIPMENT','LOADING_SAVE','SALE_PAYMENT_EDIT','FREIGHT_SAVE',
+]);
+
 export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh,onSaveRegistry,renderHeading}){
  const [stage,setStage]=useState(stages[0]),[loadId,setLoadId]=useState('');
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
@@ -235,6 +239,28 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   return true;
  }
 
+ function finishOSEdit(cargaId,confirmation){
+  setEditingOS(null);
+  setLoadId(cargaId);
+  setError('');
+  setMessage(confirmation);
+  stageHeading.current?.focus();
+ }
+
+ async function commitOSEdit(body){
+  const returnsToStage=finishOSEditActions.has(body.action);
+  if(returnsToStage)setBusy(true);
+  try{
+   const result=await onCommit(body);
+   if(returnsToStage&&result?.cargaId===editLoad.id){
+    finishOSEdit(editLoad.id,result.warning||'Alterações gravadas nesta OS.');
+   }
+   return result;
+  }finally{
+   if(returnsToStage)setBusy(false);
+  }
+ }
+
  function editOSButton(load,pendingSection){
   if(!canEdit||!load)return null;
   return <button type="button" className="secondary" disabled={busy}
@@ -282,14 +308,15 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    {message&&<p role="status">{message}</p>}
    {canEdit&&editLoad&&editSection?<section aria-label={'Editar '+editLoad.numeroOS}>
     <div className="home-stage-actions">
-     <button type="button" className="secondary" onClick={()=>{setEditingOS(null);setMessage('');setError('');}}>Voltar à etapa atual</button>
+     <button type="button" className="secondary" disabled={busy} onClick={()=>{setEditingOS(null);setMessage('');setError('');}}>Voltar à etapa atual</button>
      <strong>Editar OS · {editLoad.numeroOS}</strong>
     </div>
     {osSections(editLoad,editSection.id)}
     <OSGmailDocuments key={editLoad.id} load={editLoad} currentUser={currentUser} onRefresh={onRefresh} busy={busy} canEdit={canEdit}/>
     <OrdersWorkspace key={editLoad.id+':editar:'+editSection.id} embedded editOSCorrections
      data={data} currentUser={currentUser} focusCargaId={editLoad.id} operationStage={editSection.id}
-     initialTab={editSection.tab} onCommit={onCommit} onRefresh={onRefresh}
+     initialTab={editSection.tab} onCommit={commitOSEdit} onRefresh={onRefresh}
+     returnStageName={stage.name} onFinishOSEdit={()=>finishOSEdit(editLoad.id,'Documentos gravados nesta OS.')}
      onSaveRegistry={editSection.id==='implantacao'?onSaveRegistry:undefined}/>
     {editSection.id==='conferencia'&&canSync&&
      (editLoad.etapasConcluidas?.conferencia||pendingOSStage(editLoad)==='conferencia')&&<section aria-label="Conferência dos pagamentos">
@@ -300,7 +327,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
        {editLoad.etapasConcluidas?.conferencia&&<button type="button" className="secondary"
         disabled={busy||Boolean(editLoad.conferenciaPagamento.pendencias.length)}
         onClick={()=>save({action:'PAYMENT_CONFERENCE_CONFIRM',cargaId:editLoad.id},
-         ()=>setMessage('Revisão da conferência gravada nesta OS.'))}>Gravar revisão da conferência</button>}
+         ()=>finishOSEdit(editLoad.id,'Revisão da conferência gravada nesta OS.'))}>Gravar revisão da conferência</button>}
       </>}
      </section>}
    </section>:handoff?<div className="home-stage-actions">

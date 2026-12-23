@@ -8,9 +8,10 @@ const harness=build({
  import {createRoot} from 'react-dom/client';
  import Home from './apps/web/src/HomeCompactV47.jsx';
  import Stages from './apps/web/src/HomeOrderStages.jsx';
- const canView=window.role!=='none',canEdit=['full','loading','gmail','pallet','protocol','protocol-pending','sold'].includes(window.role);
+ const canView=window.role!=='none',canEdit=['full','loading','gmail','pallet','protocol','protocol-pending','sold','correction'].includes(window.role);
  const carga={id:'c1',numeroOS:'OS-000007',fornecedor:'CIPLAN'};
  if(window.role==='loading')Object.assign(carga,{motoristaId:'m1',numeroPedidoFornecedor:'1234',etapasConcluidas:{implantacao:{em:'2026-12-17'}}});
+ if(window.role==='correction')carga.etapasConcluidas={implantacao:true,carregamento:true,faturamento:true};
  const completed={implantacao:true,carregamento:true,faturamento:true,conferencia:true};
  const protocolLoads=[carga,{id:'c2',numeroOS:'OS-000008'},{id:'c3',numeroOS:'OS-000009'}]
   .map(load=>({...load,etapasConcluidas:completed}));
@@ -23,6 +24,11 @@ const harness=build({
   const [data,setData]=useState({supplierIntake:window.role==='pallet'?[{id:'reserved-13',os:'OS-000013',numero:'0009230178',fornecedor:'CSN',fornecedorId:'f-csn',channel:'Gmail',fiscalGmail:{numbers:['459137'],palletNumbers:['459138']}}]:[],cargas:window.role.startsWith('protocol')?protocolLoads:[carga],vendas,documentos:(window.role==='protocol'?['c1','c2','c3']:['c1']).map(cargaId=>({cargaId,categoria:'XML NF',validationStatus:'RECEBIDO'}))});
   useEffect(()=>{window.addInvoice=cargaId=>setData(previous=>({...previous,documentos:[...previous.documentos,{cargaId,categoria:'PDF NF',validationStatus:'RECEBIDO'}]}));window.confirmOrder=()=>setData({...data,cargas:[{...data.cargas[0],ordemRevisadaEm:'2026-12-18'}]});},[data]);
   async function commit({action,stage,cargaId,cargaIds}){
+   if(['LOAD_LOGISTICS_CORRECT','DOCUMENT_ADD'].includes(action)){
+    window.events.push({action,cargaId});
+    if(window.rejectCorrection)throw Error('Correção recusada no teste.');
+    return {cargaId,id:'documento'};
+   }
    if(action==='OS_PROTOCOL_CREATE'){
     window.events.push(...cargaIds);
     const protocolo={id:'p1',numero:'PROT-000001',em:'2026-12-18',cargas:data.cargas
@@ -46,7 +52,17 @@ const harness=build({
  plugins:[{name:'home-dependencies',setup(builder){
   builder.onResolve({filter:/OrdersWorkspace\.jsx$/},()=>({path:'workspace',namespace:'fixture'}));
   builder.onResolve({filter:/^\.\/supabase$/},()=>({path:'supabase',namespace:'fixture'}));
-  builder.onLoad({filter:/^workspace$/,namespace:'fixture'},()=>({resolveDir:process.cwd(),contents:"export {PrintOSDocuments} from './apps/web/src/OrdersWorkspace';export default function Workspace({editOSCorrections,focusCargaId,operationStage}){return editOSCorrections?focusCargaId+':'+operationStage:null;}"}));
+  builder.onLoad({filter:/^workspace$/,namespace:'fixture'},()=>({resolveDir:process.cwd(),contents:`import {createElement,useState} from 'react';
+   export {PrintOSDocuments} from './apps/web/src/OrdersWorkspace';
+   export default function Workspace({editOSCorrections,focusCargaId,operationStage,onCommit,onFinishOSEdit,returnStageName}){
+    const [saved,setSaved]=useState(false),[error,setError]=useState('');
+    const save=action=>onCommit({action,cargaId:focusCargaId}).then(()=>setSaved(true)).catch(e=>setError(e.message));
+    if(!editOSCorrections)return null;
+    return createElement('div',null,focusCargaId+':'+operationStage,error,
+     operationStage==='carregamento'&&createElement('button',{onClick:()=>save('LOAD_LOGISTICS_CORRECT')},'Gravar correção'),
+     operationStage==='faturamento'&&createElement('button',{onClick:()=>save('DOCUMENT_ADD')},'Anexar boleto'),
+     saved&&operationStage==='faturamento'&&createElement('button',{onClick:onFinishOSEdit},'Concluir e voltar · '+returnStageName));
+   }`}));
   builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:"export const supabase=['gmail','pallet'].includes(window.role)?{functions:{invoke:async(name,{body})=>{window.events.push(body.action);if(body.action==='SEARCH_PALLET_INVOICE'){window.palletRequest=body;return {data:{numbers:['459138'],waitingForSave:!!body.reservationId}};}if(body.action==='SEARCH_OS_DOCUMENTS'){window.searchedLoad=body.cargaId;return {data:{imported:1,documents:[{id:'d1',categoria:'NF PALLETS',numero:'459138',novo:true}]}};}return {data:{warnings:[]}};}}}:null;export const getAuthContext=()=>null;"}));
  }}]
 });
@@ -375,4 +391,34 @@ test('Implantação abre a busca de paletes pela reserva para um operador e orie
   assert.equal(w.palletRequest.cargaId,undefined);
   assert.match(pallet.querySelector('[role="status"]').textContent,/459138.*Clique em Gravar/);
  }finally{w.close();}
+});
+
+
+test('gravar correção volta à Conferência na mesma OS e falha preserva a edição',async()=>{
+ const dom=await fixture('correction');const w=dom.window,d=w.document;
+ const until=async find=>{for(let i=0;i<100;i++){const value=find();if(value)return value;await new Promise(r=>setTimeout(r,5));}assert.fail('Controle não encontrado');};
+ const heading=()=>d.querySelector('.home-stage-panel h3').textContent;
+ const edit=()=>d.querySelector('section[aria-label="Editar OS-000007"]');
+ const button=(parent,text)=>[...parent.querySelectorAll('button')].find(b=>b.textContent.trim()===text);
+ try{
+  [...d.querySelectorAll('.home-order-stages button')].find(b=>b.textContent.startsWith('Conferência')).click();
+  (await until(()=>[...d.querySelectorAll('.home-stage-queue button')].find(b=>b.textContent.includes('OS-000007')))).click();
+  const open=async section=>(await until(()=>button(d.querySelector('nav[aria-label="Seções desta OS"]')||d,section))).click();
+  await open('Carregamento');
+  w.rejectCorrection=true;
+  (await until(()=>edit()&&button(edit(),'Gravar correção'))).click();
+  await until(()=>edit()?.textContent.includes('Correção recusada'));
+  w.rejectCorrection=false;
+  button(edit(),'Gravar correção').click();
+  await until(()=>!edit()&&heading().includes('Conferência · OS-000007'));
+  await open('Faturamento');
+  (await until(()=>edit()&&button(edit(),'Anexar boleto'))).click();
+  const finish=await until(()=>edit()&&button(edit(),'Concluir e voltar · Conferência'));
+  button(edit(),'Anexar boleto').click();
+  finish.click();
+  await until(()=>!edit()&&heading().includes('Conferência · OS-000007'));
+  assert.deepEqual(Array.from(w.events,event=>[event.action,event.cargaId]),[
+   ['LOAD_LOGISTICS_CORRECT','c1'],['LOAD_LOGISTICS_CORRECT','c1'],['DOCUMENT_ADD','c1'],['DOCUMENT_ADD','c1'],
+  ]);
+ }finally{dom.window.close();}
 });
