@@ -10,7 +10,7 @@ const pretty=v=>v?new Date(v).toLocaleString('pt-BR'):'';
 const vehicleNotices=v=>[!v.proprietario_nome?'Proprietário a conferir':null,!v.crlv_referencia?'CRLV a conferir':null,!v.rntrc?'RNTRC a conferir':null,!(Number(v.capacidade_kg)>0)?'Capacidade a conferir':null,v.ativo===false?'Veículo não liberado para transporte':null].filter(Boolean);
 const carrierLabel=(vehicle,link)=>link?.transportadora_nome_snapshot||vehicle?.transportadora_nome||'Transportadora não informada';
 
-export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged,compact=false,focused=false,initialEditLinked=false}){
+export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged,compact=false,focused=false,initialEditLinked=false,editorOnly=false}){
  const [vehicles,setVehicles]=useState([]),[links,setLinks]=useState([]),[registeredDrivers,setRegisteredDrivers]=useState([]);
  const [vehicle,setVehicle]=useState(emptyVehicle),[editingVehicleId,setEditingVehicleId]=useState('');
  const [choice,setChoice]=useState(()=>({...emptyLink,motorista_operacional_id:initialDriverId}));
@@ -192,6 +192,22 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    <small>O vínculo permanece até ser encerrado manualmente. Vincular não libera o transporte; a ordem precisa ser conferida.</small>
   </form>
  </>;
+ const linksHistory=<>
+  <h3>Vínculos atuais ({current.length})</h3>
+  <div className="ft-fleet-items">{(compact?current.filter(l=>l.motorista_operacional_id===initialDriverId):current).map(l=><article key={l.id}>
+   <b>{driverName(allDrivers,l.motorista_operacional_id)}</b>
+   <span>{vehicleById.get(l.veiculo_id)?.placa||'Veículo não encontrado'} · {carrierLabel(vehicleById.get(l.veiculo_id),l)}</span>
+   <small>Vinculado em {pretty(l.inicio_em)}. Vínculo não autoriza expedição.</small>
+   {isAdmin&&<button type="button" disabled={busy||!loaded} onClick={()=>unlinkDriver(l.id)}>DESVINCULAR E MANTER HISTÓRICO</button>}
+  </article>)}</div>
+  {current.length===0&&<p>Nenhum motorista vinculado. Não haverá associação automática pela placa.</p>}
+  <h3>Histórico de vínculos ({history.length})</h3>
+  <div className="ft-fleet-items">{(compact?history.filter(l=>l.motorista_operacional_id===initialDriverId):history).map(l=><article key={l.id}>
+   <b>{driverName(allDrivers,l.motorista_operacional_id)}</b>
+   <span>{vehicleById.get(l.veiculo_id)?.placa||'Veículo não encontrado'} · {carrierLabel(vehicleById.get(l.veiculo_id),l)}</span>
+   <small>{pretty(l.inicio_em)} até {pretty(l.fim_em)}</small>
+  </article>)}</div>
+ </>;
  return <section className="ft-fleet-manager" aria-label="Veículos e vínculo de motoristas">
   <p role="status" aria-live="polite">{message}</p>
   {loading&&<p>Consultando veículos…</p>}
@@ -229,30 +245,15 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    </div>
   </form>}
   {!compact&&<h3>Veículos cadastrados ({vehicles.length})</h3>}
-  <div className="ft-fleet-items">{(compact?vehicles.filter(v=>v.id===displayedVehicleId):vehicles).map(v=><article key={v.id}>
+  {!editorOnly&&<div className="ft-fleet-items">{(compact?vehicles.filter(v=>v.id===displayedVehicleId):vehicles).map(v=><article key={v.id}>
    <b>{v.placa} · {v.tipo}</b>
    {!!v.placas_carretas?.length&&<span>Carretas: {v.placas_carretas.join(' / ')}</span>}
    <span>Transportadora: {v.transportadora_nome||'A preencher na ficha do veículo'}</span>
    <small>{v.proprietario_nome||'Proprietário a conferir'} · {v.capacidade_kg?Number(v.capacidade_kg).toLocaleString('pt-BR')+' kg':'Capacidade a conferir'}</small>
    {vehicleNotices(v).length>0&&<small role="status">Avisos: {vehicleNotices(v).join(' • ')}</small>}
    {isAdmin&&<button type="button" disabled={busy} onClick={()=>editExisting(v)}>EDITAR VEÍCULO</button>}
-  </article>)}</div>
+  </article>)}</div>}
   </details>
-  {!focused&&<>
-  <h3>Vínculos atuais ({current.length})</h3>
-  <div className="ft-fleet-items">{(compact?current.filter(l=>l.motorista_operacional_id===initialDriverId):current).map(l=><article key={l.id}>
-   <b>{driverName(allDrivers,l.motorista_operacional_id)}</b>
-   <span>{vehicleById.get(l.veiculo_id)?.placa||'Veículo não encontrado'} · {carrierLabel(vehicleById.get(l.veiculo_id),l)}</span>
-   <small>Vinculado em {pretty(l.inicio_em)}. Vínculo não autoriza expedição.</small>
-   {isAdmin&&<button type="button" disabled={busy||!loaded} onClick={()=>unlinkDriver(l.id)}>DESVINCULAR E MANTER HISTÓRICO</button>}
-  </article>)}</div>
-  {current.length===0&&<p>Nenhum motorista vinculado. Não haverá associação automática pela placa.</p>}
-  <h3>Histórico de vínculos ({history.length})</h3>
-  <div className="ft-fleet-items">{(compact?history.filter(l=>l.motorista_operacional_id===initialDriverId):history).map(l=><article key={l.id}>
-   <b>{driverName(allDrivers,l.motorista_operacional_id)}</b>
-   <span>{vehicleById.get(l.veiculo_id)?.placa||'Veículo não encontrado'} · {carrierLabel(vehicleById.get(l.veiculo_id),l)}</span>
-   <small>{pretty(l.inicio_em)} até {pretty(l.fim_em)}</small>
-  </article>)}</div>
-  </>}
+  {!focused&&(compact?<details><summary>Vínculos e histórico</summary>{linksHistory}</details>:linksHistory)}
  </section>;
 }
