@@ -1,6 +1,13 @@
 // Regras independentes do cadastro fiscal, pagamentos ou habilitação para cargas.
 export const plateKey=value=>String(value||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 export const validPlate=value=>/^[A-Z]{3}[0-9][A-Z0-9][0-9]{2}$/.test(plateKey(value));
+export function parseFleetCapacity(value){
+ const text=String(value??'').trim();
+ if(!text)return null;
+ if(!/^(?:\d+|\d{1,3}(?:\.\d{3})+)$/.test(text))return NaN;
+ const kg=Number(text.replaceAll('.',''));
+ return Number.isSafeInteger(kg)&&kg>0&&kg<=2147483647?kg:NaN;
+}
 export const activeLink=link=>link&&link.fim_em==null;
 export const vehicleDriver=({links=[],vehicleId})=>links.find(link=>link.veiculo_id===vehicleId&&activeLink(link))||null;
 export const activeVehicleForDriver=({links=[],vehicles=[],driverId})=>{
