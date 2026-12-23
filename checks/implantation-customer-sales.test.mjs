@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {applyWorkflow} from '../supabase/functions/orders-workflow/domain.mjs';
 
-const actor={user_id:'operadora',nome:'Operadora',perfil:'MASTER',ativo:true,status_aprovacao:'APROVADO'};
+const actor={empresa_id:'empresa',user_id:'operadora',nome:'Operadora',perfil:'MASTER',ativo:true,status_aprovacao:'APROVADO'};
 function fixture(){
  const unit={id:'go',nome:'Filial',cnpj:'11111111000191'};
  const products=[
@@ -57,4 +57,45 @@ test('erro na segunda ficha preserva a OS original e valida as regras de venda',
  state.clientes[1].limiteCredito=1;
  assert.throws(()=>apply(state,command),/Gaúcho.*crédito/);
  assert.equal(state.vendas,undefined);
+});
+
+function paymentFile(categoria,filename,hash){
+ return {categoria,filename,path:'empresa/'+filename,hash:hash.repeat(64)};
+}
+
+test('grava boleto e vários comprovantes com o cliente e a venda corretos e permite completar depois',()=>{
+ const {state,command}=fixture();
+ command.vendasImplantacao[0].documentosPagamento=[paymentFile('BOLETO CLIENTE','boleto.pdf','a')];
+ command.vendasImplantacao[1].documentosPagamento=['b','c'].map((hash,i)=>
+  paymentFile('COMPROVANTE PAGAMENTO CLIENTE','pix-'+i+'.pdf',hash));
+ const out=apply(state,command);
+ const {cargaId,vendasImplantacao:[visao,gaucho]}=out.result;
+ assert.deepEqual(out.state.documentos.map(d=>[d.cargaId,d.vendaId,d.clienteId,d.categoria,d.validationStatus]),[
+  [cargaId,visao.vendaId,'visao','BOLETO CLIENTE','RECEBIDO'],
+  [cargaId,gaucho.vendaId,'gaucho','COMPROVANTE PAGAMENTO CLIENTE','RECEBIDO'],
+  [cargaId,gaucho.vendaId,'gaucho','COMPROVANTE PAGAMENTO CLIENTE','RECEBIDO'],
+ ]);
+ assert.equal(apply(out.state,command).state.documentos.length,3);
+ const {state:updated}=applyWorkflow(out.state,{action:'DOCUMENT_ADD',requestId:'anexar-depois',cargaId,
+  vendaId:visao.vendaId,complementoOS:true,...paymentFile('COMPROVANTE PAGAMENTO CLIENTE','pagamento.pdf','d')},
+ actor,{id:'anexo-posterior',at:'2026-12-23T10:00:00Z'});
+ assert.equal(updated.documentos.at(-1).clienteId,'visao');
+ assert.equal(updated.documentos.length,4);
+ const standalone=fixture();
+ delete standalone.command.vendasImplantacao;
+ const saved=apply(standalone.state,standalone.command);
+ const sale=applyWorkflow(saved.state,{...command.vendasImplantacao[0],action:'SALE_CREATE',requestId:'venda-individual',
+  osVendaId:saved.result.cargaId,vendaNaImplantacao:true,itens:[{produtoId:'extra',marca:'CIPLAN',qtd:350,precoUnitario:33}]},
+ actor,{id:'venda-individual',at:'2026-12-23T10:00:00Z'});
+ assert.equal(sale.state.documentos[0].vendaId,sale.result.id);
+});
+
+test('um anexo de categoria indevida ou de outra empresa não grava vendas parciais',()=>{
+ const {state,command}=fixture();
+ const before=structuredClone(state);
+ command.vendasImplantacao[1].documentosPagamento=[paymentFile('BOLETO FORNECEDOR','boleto.pdf','a')];
+ assert.throws(()=>apply(state,command),/Gaúcho.*boletos e comprovantes/);
+ command.vendasImplantacao[1].documentosPagamento=[{...paymentFile('BOLETO CLIENTE','boleto.pdf','a'),path:'outra/boleto.pdf'}];
+ assert.throws(()=>apply(state,command),/Gaúcho.*outra empresa/);
+ assert.deepEqual(state,before);
 });

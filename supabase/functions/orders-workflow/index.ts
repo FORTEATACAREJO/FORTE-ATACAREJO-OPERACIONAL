@@ -7,7 +7,7 @@ import {lookupCustomerDirectory} from './customer-directory.mjs';
 import {freightReceipt} from './freight-receipts.mjs';
 import {findFreightRate,resolveFreightRate} from './freight-rates.mjs';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
-import { applyWorkflow, matchingSupplierInvoices, matchingPalletInvoices, supplierCost, supplierProducts } from './domain.mjs';
+import { applyWorkflow, salePaymentDocuments, matchingSupplierInvoices, matchingPalletInvoices, supplierCost, supplierProducts } from './domain.mjs';
 import {previewSupplierInvoice,loadSupplierInvoiceSources,supplierInvoiceValueDifference,supplierInvoiceValueWarning} from '../gmail-central/supplier-invoice-preview.mjs';
 import { palletReleaseNeeded,mayReadDriverPayment } from './complements.mjs';
 import {paymentInputs} from './payment-conference.mjs';
@@ -299,13 +299,22 @@ Deno.serve(async(req)=>{
    return Response.json(signed.data,{headers:cors});
   }
   if(b.action==='DRIVER_REPORT_DETAILS'){if(!mayReadDriverPayment(p))return Response.json({allowDriverPayment:false},{headers:cors});const remote=await freteBridge('DRIVER_DETAILS',b.cargaId);return Response.json({allowDriverPayment:true,payment:remote.payment},{headers:cors});}
-  if(b.action==='DOCUMENT_ADD'){
-   if(!String(b.path||'').startsWith(p.empresa_id+'/'))throw new Error('Arquivo de outra empresa.');
-   const {data:blob,error:fileError}=await client.storage.from('forte-vendas-dossies').download(b.path);if(fileError||!blob)throw new Error('Arquivo não localizado no servidor.');
-    const bytes=await blob.arrayBuffer();
-    if(b.recebimentoDinheiro&&new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')throw Error('Anexe o comprovante de recebimento em PDF.');
-    const digest=await crypto.subtle.digest('SHA-256',bytes);const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');if(hash!==b.hash)throw new Error('Arquivo não corresponde ao hash informado.');
+  async function verifyDocumentFile(doc:any,requirePDF=false){
+   if(!String(doc.path||'').startsWith(p.empresa_id+'/'))throw Error('Arquivo de outra empresa.');
+   const {data:blob,error:fileError}=await client.storage.from('forte-vendas-dossies').download(doc.path);
+   if(fileError||!blob)throw Error('Arquivo não localizado no servidor.');
+   const bytes=await blob.arrayBuffer();
+   if(requirePDF&&new TextDecoder().decode(bytes.slice(0,5))!=='%PDF-')throw Error('Anexe o comprovante em PDF.');
+   const digest=await crypto.subtle.digest('SHA-256',bytes);
+   const hash=Array.from(new Uint8Array(digest)).map(x=>x.toString(16).padStart(2,'0')).join('');
+   if(hash!==doc.hash)throw Error('Arquivo não corresponde ao hash informado.');
   }
+  if(b.action==='DOCUMENT_ADD')await verifyDocumentFile(b,Boolean(b.recebimentoDinheiro));
+  const paymentDocuments=b.action==='SALE_CREATE'?salePaymentDocuments(b.documentosPagamento):
+   ['SUPPLIER_CREATE','SUPPLIER_EDIT'].includes(b.action)&&Array.isArray(b.vendasImplantacao)?
+    b.vendasImplantacao.flatMap((sale:any)=>salePaymentDocuments(sale?.documentosPagamento)):[];
+  if(paymentDocuments.length>100)throw Error('Inclua até 100 anexos de pagamento por gravação da OS.');
+  for(const docs of paymentDocuments)await verifyDocumentFile(docs,true);
   if(b.action==='IMPORT_DRIVERS'){const remote=await freteBridge('LIST_DRIVERS');b.action='DRIVERS_IMPORTED';b.internalDrivers=remote.motoristas;}
   if(b.action==='PUBLISH_FRETE'){const c=(row.estado.cargas||[]).find(c=>c.id===b.cargaId&&c.status!=='CANCELADA');if(!c||palletReleaseNeeded(c,row.estado))throw new Error('Carga inválida ou liberação de pallets pendente.');const remote=await freteBridge('PUBLISH',b.cargaId);b.action='FRETE_PUBLISHED';b.internalReceipt=remote;}
   if(b.action==='FREIGHT_SAVE'){
