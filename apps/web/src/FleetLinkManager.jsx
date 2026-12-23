@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabase.js';
-import {activeLink,canLink,driverName,plateKey,validPlate,vehicleDriver,vehicleMatchesPlate} from './frota-vinculos.mjs';
+import {activeLink,canLink,driverName,parseFleetCapacity,plateKey,validPlate,vehicleDriver,vehicleMatchesPlate} from './frota-vinculos.mjs';
 import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
 import './frota-vinculos.css';
 
@@ -17,6 +17,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
  const [vehicleQuery,setVehicleQuery]=useState(''),[driverQuery,setDriverQuery]=useState('');
  const [message,setMessage]=useState(''),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[loaded,setLoaded]=useState(false);
  const allDrivers=useMemo(()=>[...new Map([...drivers,...registeredDrivers].map(d=>[d.id,d])).values()],[drivers,registeredDrivers]);
+ const capacityKg=parseFleetCapacity(vehicle.capacidade_kg);
  const vehicleById=useMemo(()=>new Map(vehicles.map(v=>[v.id,v])),[vehicles]);
  const ordered=useMemo(()=>[...links].sort((a,b)=>String(b.inicio_em).localeCompare(String(a.inicio_em))),[links]);
  const current=ordered.filter(activeLink),history=ordered.filter(l=>!activeLink(l));
@@ -67,7 +68,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    const result=await supabase.from('fc_veiculo_pix').select('chave_pix').eq('veiculo_id',row.id).maybeSingle();
    if(result.error)throw Error(result.error.message);
    const [carreta1='',carreta2='',carreta3='']=row.placas_carretas||[];
-   setVehicle({capacidade_kg:row.capacidade_kg??'',placa:row.placa,proprietario_nome:row.proprietario_nome||'',carreta1,carreta2,carreta3,chave_pix:result.data?.chave_pix||'',transportadora_nome:row.transportadora_nome||'',transportadora_cnpj:row.transportadora_cnpj||'',transportadora_whatsapp:row.transportadora_whatsapp||''});
+   setVehicle({capacidade_kg:row.capacidade_kg==null?'':String(Number(row.capacidade_kg)),placa:row.placa,proprietario_nome:row.proprietario_nome||'',carreta1,carreta2,carreta3,chave_pix:result.data?.chave_pix||'',transportadora_nome:row.transportadora_nome||'',transportadora_cnpj:row.transportadora_cnpj||'',transportadora_whatsapp:row.transportadora_whatsapp||''});
    setEditingVehicleId(row.id);
   }catch(e){setMessage(e.message);}
   finally{setBusy(false);}
@@ -83,7 +84,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
   await transact(async()=>{
    const {empresaId}=await admin();
    const current=vehicleById.get(editingVehicleId);
-   const kg=Number(vehicle.capacidade_kg);
+   const kg=capacityKg;
    if(!current||!Number.isSafeInteger(kg)||kg<=0||kg>2147483647)throw Error('Informe a capacidade em kg inteiros positivos.');
    const update=supabase.from('fc_veiculos').update({capacidade_kg:kg,updated_at:new Date().toISOString()})
     .eq('empresa_id',empresaId).eq('id',current.id);
@@ -96,14 +97,18 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
  async function saveVehicle(event){
   event.preventDefault();
   await transact(async()=>{
-   await admin();
    const plate=plateKey(vehicle.placa);
    const carretas=[vehicle.carreta1,vehicle.carreta2,vehicle.carreta3].map(plateKey).filter(Boolean);
-   if(!vehicle.proprietario_nome.trim()||!vehicle.chave_pix.trim())throw Error('Informe o nome do proprietário e a chave Pix do frete.');
-   if(!validPlate(plate)||carretas.some(p=>!validPlate(p)))throw Error('Confira as placas do cavalo e das carretas.');
+   if(!validPlate(plate))throw Error('Informe a placa do cavalo. AAA1B23 é um exemplo de formato.');
+   if(carretas.some(p=>!validPlate(p)))throw Error('Confira as placas das carretas.');
+   if(!vehicle.proprietario_nome.trim())throw Error('Informe o nome completo do proprietário.');
+   if(!vehicle.chave_pix.trim())throw Error('Informe a chave Pix do frete.');
+   if(Number.isNaN(capacityKg))throw Error('Informe a capacidade em kg inteiros, como 40000 ou 40.000.');
+   if(new Set([plate,...carretas]).size!==1+carretas.length)throw Error('Não repita placas no conjunto.');
+   await admin();
    const args={
     p_placa:plate,p_proprietario:vehicle.proprietario_nome,p_carretas:carretas,p_pix:vehicle.chave_pix,
-    p_capacidade_kg:vehicle.capacidade_kg?Number(vehicle.capacidade_kg):null,
+    p_capacidade_kg:capacityKg,
     p_transportadora:{nome:vehicle.transportadora_nome,cnpj:vehicle.transportadora_cnpj.replace(/\D/g,''),whatsapp:vehicle.transportadora_whatsapp.replace(/\D/g,'')}
    };
    if(!editingVehicleId&&(!selectedDriver||driverLink))throw Error('Selecione um motorista sem caminhão vinculado para gravar o conjunto.');
@@ -206,17 +211,18 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
   <details open={compact&&(!!editingVehicleId||!focused&&!driverLink)?true:undefined}><summary>{focused&&!driverLink?'Cadastrar veículo':compact?'Dados do conjunto veicular':'Cadastro e consulta de veículos'}</summary>
   <h3>Cadastro de veículos</h3>
   {!compact&&<p>Transportadora e proprietário ficam nesta mesma ficha.</p>}
-  {isAdmin&&(!compact||!driverLink||editingVehicleId)&&<form className="ft-fleet-form" onSubmit={saveVehicle} aria-label="Cadastro do veículo com transportadora">
+  {isAdmin&&(!compact||!driverLink||editingVehicleId)&&<form className="ft-fleet-form" noValidate onSubmit={saveVehicle} aria-label="Cadastro do veículo com transportadora">
    <label>Placa do cavalo<input required value={vehicle.placa} onChange={e=>setVehicle(v=>({...v,placa:e.target.value}))} placeholder="AAA1B23" maxLength={8}/></label>
    {['carreta1','carreta2','carreta3'].map((key,index)=><label key={key}>Placa da carreta {index+1} (opcional)<input value={vehicle[key]} onChange={e=>setVehicle(v=>({...v,[key]:e.target.value}))} maxLength={8}/></label>)}
-   <label>Capacidade máxima do conjunto (kg)<input type="number" min="1" step="1" value={vehicle.capacidade_kg} onChange={e=>setVehicle(v=>({...v,capacidade_kg:e.target.value}))}/></label>
-   {editingVehicleId&&<button type="button" disabled={busy||!(Number(vehicle.capacidade_kg)>0)||
-    Number(vehicle.capacidade_kg)===Number(vehicleById.get(editingVehicleId)?.capacidade_kg)} onClick={saveCapacity}>Salvar somente a capacidade</button>}
+   <label>Capacidade máxima do conjunto (kg)<input type="text" inputMode="numeric" value={vehicle.capacidade_kg} onChange={e=>setVehicle(v=>({...v,capacidade_kg:e.target.value}))}/></label>
+   {editingVehicleId&&<button type="button" disabled={busy||!(capacityKg>0)||
+    capacityKg===Number(vehicleById.get(editingVehicleId)?.capacidade_kg)} onClick={saveCapacity}>Salvar somente a capacidade</button>}
    <label>Nome completo do proprietário<input required value={vehicle.proprietario_nome} onChange={e=>setVehicle(v=>({...v,proprietario_nome:e.target.value}))}/></label>
    <label>Chave Pix do frete<input required autoComplete="off" value={vehicle.chave_pix} onChange={e=>setVehicle(v=>({...v,chave_pix:e.target.value}))}/></label>
    <details><summary>Transportadora (opcional)</summary>
    {[['transportadora_nome','Nome da transportadora'],['transportadora_cnpj','CNPJ da transportadora'],['transportadora_whatsapp','WhatsApp da transportadora']].map(([key,label])=><label key={key}>{label}<input value={vehicle[key]} onChange={e=>setVehicle(v=>({...v,[key]:e.target.value}))}/></label>)}
    </details>
+   {message&&<p>{message}</p>}
    <div className="ft-fleet-actions">
     <button type="submit" disabled={busy}>{editingVehicleId?'SALVAR ALTERAÇÕES DO VEÍCULO':'CADASTRAR E VINCULAR CAMINHÃO'}</button>
     {editingVehicleId&&<button type="button" disabled={busy} onClick={cancelEdit}>CANCELAR EDIÇÃO</button>}
