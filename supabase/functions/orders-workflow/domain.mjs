@@ -25,6 +25,13 @@ import {requireSupplierFreightMode,assertFreightSnapshot} from './supplier-freig
 import {assertVotorantimBuyer} from './votorantim-buyer.mjs';
 export const norm = v => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase();
 export const PALLETS = ['Com pallets', 'Sem pallets', 'Leva pallets', 'Solicitar pallets com liberação do vendedor'];
+export const CLIENT_PAYMENT_DOCUMENTS = ['BOLETO CLIENTE','COMPROVANTE PAGAMENTO CLIENTE'];
+export function salePaymentDocuments(documents){
+ if(documents===undefined)return [];
+ if(!Array.isArray(documents)||documents.length>20||documents.some(doc=>!CLIENT_PAYMENT_DOCUMENTS.includes(doc?.categoria)))
+  fail('Confira os boletos e comprovantes de pagamento (até 20 arquivos por inclusão).');
+ return documents;
+}
 export const CLIENT_BILLING_DOCUMENTS = ['BOLETO CLIENTE','COMPROVANTE PAGAMENTO CLIENTE','RECIBO A RECEBER','NF VENDA PDF'];
 export const DOCUMENTS = ['XML NF', 'PDF NF', 'BOLETO FORNECEDOR', 'BOLETO CLIENTE', 'NF PALLETS', 'COMPROVANTE FRETE', 'COMPROVANTE PAGAMENTO CLIENTE', 'RECIBO A RECEBER', 'NF VENDA PDF', 'COMPROVANTE ENVIO FORNECEDOR', 'COMPROVANTE ENVIO MOTORISTA', 'COMPROVANTE ENTREGA', 'ANEXO DA VENDA'];
 const active = x => x.ativo !== false;
@@ -424,6 +431,7 @@ export function applyWorkflow(original,b,p,{id,at}){
     try{
      const out=applyWorkflow(s,{action:'SALE_CREATE',requestId:id+'-venda-'+index,vendaNaImplantacao:true,
       osVendaId:c.id,clienteId:customer.id,vendedorId:sale.vendedorId,destino:sale.destino,
+      documentosPagamento:sale.documentosPagamento,
       condicaoPagamento:sale.condicaoPagamento,formaPagamento:sale.formaPagamento,
       itens:sale.itens.map(item=>({produtoId:item.produtoId,qtd:item.qtd,precoUnitario:item.precoUnitario,
        marca:byId(s,'produtos',item.produtoId,'Produto').marca}))},p,{id:id+'-venda-'+index,at});
@@ -593,6 +601,7 @@ export function applyWorkflow(original,b,p,{id,at}){
    if(creditRequest)Object.assign(creditRequest,{status:'APROVADA',aprovadaEm:at,aprovadaPor:p.user_id,vendaId:group});
   }else if(total>Math.max(0,currentLimit-used)){
    if(b.solicitarCredito!==true||external)fail('Pedido excede o crédito disponível do cliente.');
+   if(salePaymentDocuments(b.documentosPagamento).length)fail('Anexe os pagamentos à venda após a aprovação do crédito, ou retire os arquivos selecionados para solicitar a aprovação agora.');
    const fields=['clienteId','vendedorId','destino','fretePorTon','freteIncluso','formaPagamento','condicaoPagamento','ordemCompraCliente','osVendaId','vendaNaImplantacao'];
    const venda=Object.fromEntries(fields.filter(field=>b[field]!==undefined).map(field=>[field,b[field]]));
    venda.itens=b.itens.map(({produtoId,marca,qtd,precoUnitario,itemOrdemCompraCliente})=>({produtoId,marca,qtd,precoUnitario,...(itemOrdemCompraCliente===undefined?{}:{itemOrdemCompraCliente})}));
@@ -602,6 +611,13 @@ export function applyWorkflow(original,b,p,{id,at}){
   }
  }
   if(external){rows.forEach(v=>Object.assign(v,{origemComercial:'VX',vendaExternaId:external.id}));Object.assign(external,{status:'EM ATENDIMENTO',vendaInternaId:group,destinoPainel:'CARGA DIRETA',aprovadaEm:at,aprovadaPor:p.user_id});}s.vendas=[...arr(s,'vendas'),...rows];if(b.osVendaId&&!external){const c=arr(s,'cargas').find(c=>c.id===b.osVendaId);if(c&&(c.destinacaoExclusiva||b.vendaNaImplantacao===true))linkSales(s,c,[group]);}queueCustomer(s,rows,'PEDIDO',id,at);result={id:group,numero:number};
+  const documents=salePaymentDocuments(b.documentosPagamento);
+  for(const [index,doc] of documents.entries()){
+   const docId=id+'-pagamento-'+index;
+   const added=applyWorkflow(s,{action:'DOCUMENT_ADD',requestId:docId,cargaId:b.osVendaId,vendaId:group,
+    categoria:doc.categoria,path:doc.path,hash:doc.hash,filename:doc.filename},p,{id:docId,at});
+   s=added.state;
+  }
  }else if(b.action==='CIF_DRIVER_UPDATE'){
   const c=load();
   if(c.modalidadeFrete!=='CIF'||c.finalizadaEm||c.fretePublicadaId)fail('Registro disponível para carga CIF em andamento.');
