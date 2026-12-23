@@ -78,3 +78,18 @@
 .ft-driver-dialog .ft-driver-names .ft-driver-summary-restricted button:hover{background:#ffe1e6}
 .ft-driver-summary-restricted .ft-driver-summary-meta{color:#76172d}
 .ft-driver-restriction{flex-basis:100%;font-weight:700}
+
+.ft-driver-sheet-actions{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0}
+.ft-driver-dialog .ft-driver-sheet-actions button{flex:1 1 100px;margin:0;padding:8px 10px;font-size:14px;text-transform:none}
+.ft-driver-dialog .ft-driver-sheet-actions button[aria-expanded="true"]{background:#0d304f}
+.ft-driver-sheet-capacity{margin:0;color:#405473;font-size:14px}
+.ft-driver-sheet-section{margin:0;border-top:1px solid #dfe4ea}
+.ft-driver-sheet-section>summary{cursor:pointer;padding:10px 2px;color:#18283c;font-size:14px;font-weight:650}
+.ft-driver-sheet-section-body{display:grid;gap:7px;padding:0 2px 10px}
+.ft-driver-sheet-section-body :is(p,ul){margin:0}
+.ft-driver-sheet-section-body>button{align-self:start}
+.ft-driver-sheet-section .ft-driver-review{margin:0 0 10px}
+@media(max-width:600px){
+ .ft-driver-dialog .ft-driver-head button{width:auto;align-self:flex-start;min-height:40px;padding:6px 10px}
+ .ft-driver-dialog .ft-driver-sheet-actions button{flex-basis:82px}
+}
