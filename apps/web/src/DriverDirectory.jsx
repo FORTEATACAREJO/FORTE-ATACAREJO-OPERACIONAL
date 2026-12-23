@@ -1,5 +1,5 @@
 import DriverQuickSheet from './DriverQuickSheet.jsx';
-import {DriverContactEditor,DriverFreightPanel} from './DriverProfileFields.jsx';
+import {DriverContactEditor,DriverFreightPanel,driverFreightLoads} from './DriverProfileFields.jsx';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabase.js';
 import ForteOpMigrationAudit from './ForteOpMigrationAudit.jsx';
@@ -36,6 +36,8 @@ function registeredPlates(vehicle,driver){
 export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDataRefresh,forForm,initialView='motoristas',initialDriverId='',initialMode='view',initialSearch='',initialCargaId='',currentUser}){
  const correcting=Boolean(initialDriverId&&forForm&&['edit','link-vehicle'].includes(initialMode));
  const [correction,setCorrection]=useState(initialMode==='link-vehicle'?'vehicle':'documents');
+ const [operationOpen,setOperationOpen]=useState(false);
+ const [freightOpen,setFreightOpen]=useState(false);
  const [query,setQuery]=useState(initialSearch);
  const [openedDriverId,setOpenedDriverId]=useState(initialDriverId);
  const [reviewId,setReviewId]=useState(initialMode==='edit'?initialDriverId:'');
@@ -83,11 +85,18 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  const visibleRows=openedDriver?[openedDriver]:[];
  const showList=!correcting&&!openedDriverId;
  function openSheetEditor(section,id){
+  setFreightOpen(section==='freight');
   setContactEditorId(section==='contact'?id:'');
   setVehicleEditorId(section==='vehicle'?id:'');
   setReviewId(section==='documents'?id:'');
  }
+ function openOperation(open){
+  setOperationOpen(open);
+  openSheetEditor('',null);
+  dialogRef.current?.scrollTo?.({top:0});
+ }
  function openDriver(id){
+  setOperationOpen(false);setFreightOpen(false);
   setOpenedDriverId(id);
   setReviewId('');
   setContactEditorId('');
@@ -96,6 +105,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   dialogRef.current?.scrollTo?.({top:0});
  }
  function backToList(){
+  setOperationOpen(false);setFreightOpen(false);
   setOpenedDriverId('');
   setReviewId('');
   setContactEditorId('');
@@ -368,6 +378,10 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   const editingVehicle=vehicleEditorId===m.id||Boolean(vehicleEditorId&&vehicleEditorId===orderDriver?.id);
   const showVehicle=correcting?correction==='vehicle':editingVehicle;
   const showReview=correcting?correction==='documents':reviewId===m.id||reviewId===orderDriver?.id;
+  const showOperation=operationOpen||(!correcting&&editingVehicle);
+  const showOperationMenu=showOperation&&!editingVehicle&&!showReview&&!contactEditorId&&!freightOpen;
+  const freightDriverId=orderDriver?.id||m.id;
+  const hasFreight=driverFreightLoads(freshData||data,freightDriverId).length>0;
   const intakeDriver={...m,...orderDriver,apelido:orderDriver?.apelido||m.apelido,id:orderDriver?.id||'frota:'+m.id,
    whatsapp:orderDriver?.whatsapp||orderDriver?.telefone||m.whatsapp,
    cpf:cpfValido(orderDriver?.cpf)?orderDriver.cpf:m.cpf||'',
@@ -379,14 +393,19 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   if(vehicle?.ativo===false)warnings.push('Conjunto pendente de liberação');
   if(!(Number(capacity)>0))warnings.push('Capacidade do conjunto a informar');
   return <article className="ft-driver-card" key={m.id} ref={m.id===initialDriverId||orderDriver?.id===initialDriverId?initialCardRef:undefined}>
-  {!correcting&&<DriverQuickSheet driver={intakeDriver} driverId={m.id} operationalId={orderDriver?.id}
+  {!correcting&&!showOperation&&<DriverQuickSheet driver={intakeDriver} driverId={m.id} operationalId={orderDriver?.id}
    vehicle={vehicle} canEdit={isAdmin} isAdmin={isAdmin}
    onDelete={()=>removeDriver(m.id,m.nome||'este motorista')}
-   onSaved={()=>Promise.all([load(),reloadOperational()])}/>}
+   onSaved={()=>Promise.all([load(),reloadOperational()])}>
+   <button className="ft-driver-operation-link" type="button" onClick={()=>openOperation(true)}>Operação</button>
+  </DriverQuickSheet>}
   {correcting?<div className="rowActions" role="group" aria-label="O que corrigir">
    <button type="button" aria-pressed={correction==='documents'} onClick={()=>setCorrection('documents')}>Documentos</button>
    <button type="button" aria-pressed={correction==='vehicle'} onClick={()=>setCorrection('vehicle')}>Veículo e placa</button>
-  </div>:<details className="ft-driver-sheet-section"><summary>Operação</summary>
+  </div>:null}
+  {!correcting&&showOperation&&<button className="ft-driver-operation-link" type="button" onClick={()=>openOperation(false)}>← Voltar à ficha</button>}
+  {!correcting&&showOperationMenu&&<section className="ft-driver-operation-screen" aria-label="Operação do motorista">
+   <h3>{intakeDriver.nome}</h3>
    <div className="ft-driver-sheet-section-body">
   <span className="ft-driver-status">{!dispatchRestricted&&selectableVehicle?'APTO PARA EXPEDIÇÃO':orderDriver?.cadastroAdministrativoLiberado?'CADASTRO ATIVO · DOCUMENTOS A CONFERIR':orderDriver?.preAprovadoCadastro?'PRÉ-APROVADO CADASTRAL · DOCUMENTOS A CONFERIR':dispatchRestricted?'RESTRIÇÃO PARA EXPEDIÇÃO':'CONFERINDO O CONJUNTO'}</span>
     {warnings.length>0&&<ul>{warnings.map(warning=><li key={warning}>{warning}</li>)}</ul>}
@@ -395,12 +414,11 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
     {isAdmin&&!linkNeedsReview&&<button type="button" onClick={()=>openSheetEditor(editingVehicle?'':'vehicle',m.id)}>{vehicle?'Gerenciar vínculo do veículo':'Vincular veículo'}</button>}
     {isAdmin&&vehicle&&<button type="button" disabled={busy} onClick={()=>replaceDriver(m,vehicle)}>Substituir motorista</button>}
     {isAdmin&&<DriverIntake key={intakeDriver.id} driver={intakeDriver} hasPending={warnings.length>0}/>}
-    {!initialCargaId&&<details><summary>Frete da OS</summary><DriverFreightPanel key={orderDriver?.id||m.id} data={freshData||data}
-   driverId={orderDriver?.id||m.id} initialCargaId={initialCargaId} canEdit={canEditFreight} onSaved={reloadOperational}/></details>}
+    {!initialCargaId&&hasFreight&&<button type="button" onClick={()=>openSheetEditor('freight',m.id)}>Frete da OS</button>}
    </div>
-  </details>}
+  </section>}
   {canEditContact&&orderDriver&&contactEditorId===m.id&&<DriverContactEditor key={orderDriver.id} driver={orderDriver} onSaved={reloadOperational}/>}
-  {!linkNeedsReview&&showVehicle&&<FleetLinkManager key={m.id} drivers={[m]} isAdmin={isAdmin} initialDriverId={m.id} compact focused={correcting} initialEditLinked={Boolean(vehicle)&&!correcting} editorOnly={Boolean(vehicle)&&!correcting} onChanged={load}/>}
+  {!linkNeedsReview&&showVehicle&&<FleetLinkManager key={m.id} drivers={[m]} isAdmin={isAdmin} initialDriverId={m.id} compact focused={correcting} linkOnly={!correcting&&showOperation} onChanged={load}/>}
   {isAdmin&&showReview&&orderDriver&&<OperationalDriverApproval key={intakeDriver.id} driver={intakeDriver} onCancel={correcting?onClose:()=>setReviewId('')} onSaved={async result=>{setMessage(result?.warning||'Conferência gravada.');await reloadOperational();setReviewId('');}}/>}
   {isAdmin&&correcting&&correction==='documents'&&<details className="ft-driver-sheet-section"><summary>Pendências ({warnings.length})</summary>
    <div className="ft-driver-sheet-section-body">
@@ -409,13 +427,13 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    </div>
   </details>}
 
-  {initialCargaId&&<DriverFreightPanel key={orderDriver?.id||m.id} data={freshData||data}
+  {hasFreight&&(freightOpen||initialCargaId&&!showOperation)&&<DriverFreightPanel key={orderDriver?.id||m.id} data={freshData||data}
    driverId={orderDriver?.id||m.id} initialCargaId={initialCargaId} canEdit={canEditFreight} onSaved={reloadOperational}/>}
   {isAdmin&&!orderDriver&&forForm!=='ordem'&&<button type="button" disabled={busy} onClick={async()=>{
    setBusy(true);try{await prepareDriver(m.id,forForm==='fornecedor');setMessage('Motorista disponível para preparar pedidos.');}
    catch(e){setMessage(e.message);}finally{setBusy(false);}
   }}>Usar no pedido</button>}
-  {!correcting&&onPick&&(eligible
+  {!correcting&&!showOperation&&onPick&&(eligible
     ?<button type="button" disabled={busy} onClick={()=>onPick(orderDriver.id,selectableVehicle||null)}>SELECIONAR PARA O PEDIDO</button>
     :<small>Cadastro disponível para conferência. Não habilitado para emissão de ordem.</small>)}
  </article>;})}</div>

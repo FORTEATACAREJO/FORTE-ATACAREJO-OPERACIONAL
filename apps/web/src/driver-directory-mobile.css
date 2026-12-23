@@ -115,3 +115,7 @@
 .ft-driver-sheet-data dd{margin:0;overflow-wrap:anywhere}
 .ft-driver-simple-actions{display:flex;flex-wrap:wrap;gap:8px}
 .ft-driver-simple-actions button{min-height:42px;margin:0;padding:6px 16px;text-transform:none}
+
+.ft-driver-card .ft-driver-operation-link{align-self:flex-start;background:transparent;color:#184a75;border:0;text-decoration:underline;margin:0;padding:4px 2px;text-transform:none;font-weight:600;font-size:14px}
+.ft-driver-operation-screen h3{margin:0 0 8px;font-size:16px}
+.ft-driver-operation-screen button{margin-top:0;padding:6px 9px;text-transform:none;font-size:14px}

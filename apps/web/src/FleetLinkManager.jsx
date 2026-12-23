@@ -10,7 +10,7 @@ const pretty=v=>v?new Date(v).toLocaleString('pt-BR'):'';
 const vehicleNotices=v=>[!v.proprietario_nome?'Proprietário a conferir':null,!v.crlv_referencia?'CRLV a conferir':null,!v.rntrc?'RNTRC a conferir':null,!(Number(v.capacidade_kg)>0)?'Capacidade a conferir':null,v.ativo===false?'Veículo não liberado para transporte':null].filter(Boolean);
 const carrierLabel=(vehicle,link)=>link?.transportadora_nome_snapshot||vehicle?.transportadora_nome||'Transportadora não informada';
 
-export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged,compact=false,focused=false,initialEditLinked=false,editorOnly=false}){
+export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriverId='',onChanged,compact=false,focused=false,initialEditLinked=false,editorOnly=false,linkOnly=false}){
  const [vehicles,setVehicles]=useState([]),[links,setLinks]=useState([]),[registeredDrivers,setRegisteredDrivers]=useState([]);
  const [vehicle,setVehicle]=useState(emptyVehicle),[editingVehicleId,setEditingVehicleId]=useState('');
  const [choice,setChoice]=useState(()=>({...emptyLink,motorista_operacional_id:initialDriverId}));
@@ -213,7 +213,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
   {loading&&<p>Consultando veículos…</p>}
   {!loading&&!loaded&&<button type="button" disabled={busy} onClick={()=>transact(async()=>null)}>Atualizar veículos e vínculos</button>}
   {initialDriverId&&!compact&&<p className="ft-fleet-linked">Motorista da carga: <strong>{driverName(allDrivers,initialDriverId)}</strong>. Vincule uma placa existente ou cadastre um veículo abaixo. O vínculo não altera automaticamente uma ordem já gravada; volte à carga para conferir e salvar a ordem.</p>}
-  {!compact?linkForm:!driverLink&&isAdmin&&<form className="ft-fleet-form" onSubmit={linkDriver} aria-label="Usar caminhão já cadastrado">
+  {!compact?linkForm:(!linkOnly||loaded)&&!driverLink&&isAdmin&&<form className="ft-fleet-form" onSubmit={linkDriver} aria-label="Usar caminhão já cadastrado">
    <label>Usar caminhão já cadastrado<select aria-label="Caminhão disponível" value={choice.veiculo_id}
     disabled={busy||loading} onChange={event=>setChoice(current=>({...current,veiculo_id:event.target.value}))}>
     <option value="">Selecione a placa</option>
@@ -223,8 +223,8 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    </select></label>
    <button type="submit" disabled={busy||loading||!loaded||!check.ok}>Salvar caminhão nesta ficha</button>
   </form>}
-  {compact&&driverLink&&selectedVehicle&&isAdmin&&!editingVehicleId&&<button type="button" disabled={busy} onClick={()=>editExisting(selectedVehicle)}>Editar dados do conjunto</button>}
-  <details open={compact&&(!!editingVehicleId||!focused&&!driverLink)?true:undefined}><summary>{focused&&!driverLink?'Cadastrar veículo':compact?'Dados do conjunto veicular':'Cadastro e consulta de veículos'}</summary>
+  {!linkOnly&&compact&&driverLink&&selectedVehicle&&isAdmin&&!editingVehicleId&&<button type="button" disabled={busy} onClick={()=>editExisting(selectedVehicle)}>Editar dados do conjunto</button>}
+  {(!linkOnly||(loaded&&!driverLink))&&<details open={compact&&(!!editingVehicleId||!focused&&!driverLink)?true:undefined}><summary>{focused&&!driverLink?'Cadastrar veículo':compact?'Dados do conjunto veicular':'Cadastro e consulta de veículos'}</summary>
   <h3>Cadastro de veículos</h3>
   {!compact&&<p>Transportadora e proprietário ficam nesta mesma ficha.</p>}
   {isAdmin&&(!compact||!driverLink||editingVehicleId)&&<form className="ft-fleet-form" noValidate onSubmit={saveVehicle} aria-label="Cadastro do veículo com transportadora">
@@ -259,7 +259,11 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    {vehicleNotices(v).length>0&&<small role="status">Avisos: {vehicleNotices(v).join(' • ')}</small>}
    {isAdmin&&<button type="button" disabled={busy} onClick={()=>editExisting(v)}>EDITAR VEÍCULO</button>}
   </article>)}</div>}
-  </details>
-  {!focused&&(compact?<details><summary>Vínculos e histórico</summary>{linksHistory}</details>:linksHistory)}
+  </details>}
+  {linkOnly&&driverLink&&selectedVehicle&&<div className="ft-fleet-pair-summary">
+   <strong>{selectedVehicle.placa}</strong>
+   {isAdmin&&<button type="button" disabled={busy||!loaded} onClick={()=>unlinkDriver(driverLink.id)}>Desvincular</button>}
+  </div>}
+  {!focused&&!linkOnly&&(compact?<details><summary>Vínculos e histórico</summary>{linksHistory}</details>:linksHistory)}
  </section>;
 }

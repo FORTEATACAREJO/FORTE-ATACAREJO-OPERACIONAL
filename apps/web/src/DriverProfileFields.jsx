@@ -91,8 +91,10 @@ function FreightAmounts({load,loads,sales,canEdit,onSaved}){
  </>;
 }
 
+export const driverFreightLoads=(data,driverId)=>(data?.cargas||[]).filter(load=>load.motoristaId===driverId&&load.status!=='CANCELADA');
+
 export function DriverFreightPanel({data,driverId,initialCargaId,canEdit,onSaved}){
- const loads=(data.cargas||[]).filter(load=>load.motoristaId===driverId&&load.status!=='CANCELADA');
+ const loads=driverFreightLoads(data,driverId);
  const [cargaId,setCargaId]=useState(initialCargaId);
  const load=loads.find(row=>row.id===cargaId)||(!cargaId&&loads.length===1?loads[0]:null);
  const sales=new Map();
