@@ -107,3 +107,11 @@
 .ft-driver-form .rowActions button[type=submit]{background:#176549;color:#fff}
 @media(min-width:760px){.ft-driver-form-groups{grid-template-columns:repeat(2,minmax(0,1fr))}.ft-driver-form-groups>.ft-driver-form-group:last-child{grid-column:1/-1}}
 @media(max-width:360px){.ft-driver-form-fields{grid-template-columns:minmax(0,1fr)}}
+
+.ft-driver-simple-sheet{display:grid;gap:9px}
+.ft-driver-simple-sheet h3{margin:0;font-size:18px;line-height:1.3}
+.ft-driver-sheet-data{margin:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 12px;font-size:14px}
+.ft-driver-sheet-data dt{color:#495769;font-size:12px}
+.ft-driver-sheet-data dd{margin:0;overflow-wrap:anywhere}
+.ft-driver-simple-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ft-driver-simple-actions button{min-height:42px;margin:0;padding:6px 16px;text-transform:none}
