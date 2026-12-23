@@ -3,10 +3,10 @@ import {ciplanPortalBuyer,ciplanPortalFreight,ciplanPortalItems,existingCiplanOr
 import {queueInternalCancellation} from './internal-os-cancellation.mjs';
 import {saveOperationalRules} from './operational-rules.mjs';
 import {confirmPaymentSummary,paymentSummary,registerCashReceipt} from './payment-conference.mjs';
-import {OS_STAGES,MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary,protocolStagePending} from './os-stages.mjs';
+import {OS_STAGES,MAX_PROTOCOL_LOADS,MAX_PROTOCOL_NOTE,canReviewOSPayment,loadingRevision,billingStagePending,loadingStagePending,pendingOSStage,protocolLoadSummary,protocolStagePending} from './os-stages.mjs';
 import {assertSupplierTransport} from './capacity.mjs';
 import {purgeTestOrder} from './purge-test-order.mjs';
-import {checkLoadSaleProducts,validatePlannedDistribution,loadDistributionItems} from './load-sale-products.mjs';
+import {checkLoadSaleProducts,validatePlannedDistribution,loadDistributionItems,belongsToLoad,countsForDistribution} from './load-sale-products.mjs';
 import {assertOfficialNumberAvailable,officialNumberKey,releaseOfficialNumber} from './official-number.mjs';
 import {customerPurchaseOrder} from './customer-purchase-order.mjs';
 import {paymentDays,paymentLabel,paymentKey,paymentOptions,paymentSchedule,registerSharedTerms} from './supplier-payment-terms.mjs';
@@ -151,7 +151,7 @@ function purchaseResponsible(profile){
  return {userId:profile.user_id,nome:profile.nome||'',cpf:profile.cpf||'',whatsapp:profile.whatsapp||''};
 }
 function ensureLoad(s,order,id,at){let c=arr(s,'cargas').find(x=>x.compraFornecedorId===order.id||x.id===order.cargaId);if(c)return c;const f=byId(s,'fornecedores',order.fornecedorId,'Fornecedor');const os=order.numero||nextOS(s);c={id,codigo:os,compraFornecedorId:order.id,numeroOS:os,fornecedorId:f.id,fornecedor:f.nome,marca:order.itens.map(i=>i.marca).filter(Boolean).join(' / '),itens:order.itens,itensPedido:structuredClone(order.itens),pesoPedidoKg:order.pesoKg,qtdPedida:order.qtd,produtoId:order.itens[0].produtoId,produto:order.itens.map(i=>i.produto).join(' / '),qtd:order.itens.reduce((a,i)=>a+i.qtd,0),pesoKg:order.pesoKg,qtdSemDestino:order.itens.reduce((a,i)=>a+i.qtd,0),motoristaId:order.motoristaId,motorista:order.motorista,veiculoId:order.veiculoId||'',vinculoFrotaId:order.vinculoFrotaId||'',transportadoraNome:order.transportadoraNome||'',placas:order.placas,unidadeId:order.unidadeId,unidade:order.unidade,origem:order.origem,localCarregamento:order.origem,destino:order.destino,destinoTipo:order.destinoTipo,modalidadeFrete:order.modalidadeFrete,condicaoFornecedor:order.pagamento,dataBasePagamento:order.dataBasePagamento,vencimentosPagamento:structuredClone(order.vencimentosPagamento||[]),modalidadeCompra:order.modalidadeCompra||'PADRAO',motoristaSnapshot:structuredClone(order.motoristaSnapshot),codigoFornecedor:order.codigoFornecedor||order.fornecedorSnapshot?.codigoCliente||order.fornecedorSnapshot?.codigoForte||'',fornecedorSnapshot:structuredClone(order.fornecedorSnapshot),liberacaoPalletsFornecedor:order.liberacaoPalletsFornecedor,regraPallets:order.regraPallets,pallet:order.pallet,palletQuantidade:order.palletQuantidade,aprovacaoPallets:order.aprovacaoPallets,nfPalletsAplica:order.nfPalletsAplica,numeroPedidoFornecedor:order.numeroPedidoFornecedor||'',vendaIds:[],status:'VERMELHO',fase:order.numeroPedidoFornecedor?'AGUARDANDO NOTAS FISCAIS':'AGUARDANDO RETORNO DO FORNECEDOR',criadaEm:at};s.cargas=[...arr(s,'cargas'),c];order.cargaId=c.id;order.codigoCarga=c.codigo;return c;}
-export function documentStatus(s,c,type){if(type==='COMPROVANTE ENTREGA'){const ids=c.vendaIds||[],jobs=arr(s,'comunicacoes').filter(j=>j.kind==='ENTREGA'&&j.cargaId===c.id&&j.reply?.answer==='SIM');if(ids.length&&ids.every(id=>jobs.some(j=>j.vendaIds.includes(id))))return 'VALIDADO';}if(type==='COMPROVANTE FRETE'&&(c.modalidadeFrete==='CIF'||c.freteValor===0))return 'NÃO SE APLICA';if(type==='NF PALLETS'&&c.nfPalletsAplica===false)return 'NÃO SE APLICA';const docs=arr(s,'documentos').filter(d=>d.cargaId===c.id&&d.categoria===type);return docs.some(d=>d.validationStatus==='VALIDADO')?'VALIDADO':docs.length?'RECEBIDO — CONFERIR':'PENDENTE';}
+export function documentStatus(s,c,type){if(type==='COMPROVANTE ENTREGA'){const ids=c.vendaIds||[],jobs=arr(s,'comunicacoes').filter(j=>j.kind==='ENTREGA'&&j.cargaId===c.id&&j.reply?.answer==='SIM');if(ids.length&&ids.every(id=>jobs.some(j=>j.vendaIds.includes(id))))return 'VALIDADO';}if(type==='COMPROVANTE FRETE'&&(c.modalidadeFrete==='CIF'||c.freteValor===0))return 'NÃO SE APLICA';if(type==='NF PALLETS'&&c.nfPalletsAplica===false)return 'NÃO SE APLICA';const docs=arr(s,'documentos').filter(d=>d.cargaId===c.id&&d.categoria===type&&!d.ordemAnterior);return docs.some(d=>d.validationStatus==='VALIDADO')?'VALIDADO':docs.length?'RECEBIDO — CONFERIR':'PENDENTE';}
 function saveAgreedFreight(c,input,{id,at,userId}){
  const rate=num(input,'frete por tonelada');
  const before={fretePorTon:c.fretePorTon,freteValor:c.freteValor};
@@ -182,9 +182,16 @@ export function applyWorkflow(original,b,p,{id,at}){
  if(b.action==='PAYMENT_CONFERENCE_ANALYZE'){
   if(!privileged(p)||!b.internalPaymentReadings)fail('Leitura de pagamentos indisponível.');
   const c=load();
-  if(!['conferencia','protocolo'].includes(pendingOSStage(c)))fail('Abra uma OS que esteja na Conferência ou no Protocolo.');
+  if(!canReviewOSPayment(c,b.complementoOS))fail('A conferência de pagamentos ainda não está disponível para esta OS.');
   c.conferenciaPagamento={...paymentSummary(s,c,b.internalPaymentReadings),analisadoEm:at};
   result={cargaId:c.id,pendencias:c.conferenciaPagamento.pendencias.length};
+  return record();
+ }
+ if(b.action==='PAYMENT_CONFERENCE_CONFIRM'){
+  const c=load();
+  if(!privileged(p)||!c.etapasConcluidas?.conferencia)fail('Apenas a administração pode gravar a revisão de uma conferência concluída.');
+  confirmPaymentSummary(s,c,at,p.user_id);
+  result={cargaId:c.id};
   return record();
  }
  if(b.action==='OS_STAGE_COMPLETE'){
@@ -555,6 +562,95 @@ export function applyWorkflow(original,b,p,{id,at}){
   const group=arr(s,'vendas').filter(x=>(x.grupoPedidoId||x.id)===(v.grupoPedidoId||v.id)),ids=group.map(x=>x.id);if(arr(s,'boletosClientes').some(t=>(ids.includes(t.vendaId)||t.vendaId===v.grupoPedidoId)&&(t.nossoNumero||t.idCobranca))||arr(s,'contasReceber').some(t=>ids.includes(t.vendaId)&&t.idCobranca)||v.nf||v.numeroNF||v.chaveNfe||v.nfeId||c&&arr(s,'documentos').some(d=>d.cargaId===c.id&&['XML NF','PDF NF'].includes(d.categoria)))fail('Pedido com documento fiscal ou cobrança emitida exige revisão antes de alterar.');
   const qty=integer(b.qtd,'Quantidade ajustada');if(qty>=Number(v.qtd))fail('O ajuste para carregamento deve reduzir a quantidade.');const reason=text(b.motivo,'motivo do ajuste'),previous=itemsText(group),oldQty=v.qtd,weightPerUnit=num(v.pesoKg,'peso original')/oldQty;v.qtd=qty;v.pesoKg=qty*weightPerUnit;v.totalVenda=cents(qty*num(v.precoUnitario,'preço'));v.freteValor=cents(v.pesoKg/1000*Number(v.fretePorTon||0));v.totalGeral=cents(v.totalVenda+(v.freteIncluso?0:v.freteValor));v.ajustes=[...(v.ajustes||[]),{id,antes:oldQty,depois:qty,motivo:reason,actor:p.user_id,at}];
   for(const j of arr(s,'comunicacoes').filter(j=>j.vendaIds?.includes(v.id)&&['QUEUED','BLOCKED','FAILED'].includes(j.state))){j.state='CANCELLED';j.reason='SUBSTITUÍDA PELO PEDIDO AJUSTADO';}queueCustomer(s,group,'AJUSTE',id,at,previous);result={id:v.id,antes:oldQty,depois:qty,saldoPendente:0};
+ }else if(b.action==='LOAD_LOGISTICS_CORRECT'){
+  const c=load();
+  if(!c.numeroOS)fail('Abra uma OS registrada para corrigir o carregamento.');
+  if(b.revisao!==loadingRevision(c))fail('O carregamento mudou. Reabra esta seção antes de gravar.');
+  const currentItems=arr(c,'itens');
+  const o=arr(s,'comprasFornecedor').find(o=>o.id===c.compraFornecedorId);
+  const ordered=arr(c,'itensPedido').length?c.itensPedido:arr(o||{},'itens').length?o.itens:currentItems;
+  const reason=text(b.motivo,'o motivo da correção');
+  if(reason.length>500)fail('O motivo da correção deve ter até 500 caracteres.');
+  const date=String(b.dataCarregamento||c.dataCarregamento||'');
+  if(date){
+   const parsed=Date.parse(date+'T12:00:00Z');
+   if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(parsed)||new Date(parsed).toISOString().slice(0,10)!==date)fail('Data de carregamento inválida.');
+  }
+  if(!Array.isArray(b.itens)||!currentItems.length||b.itens.length!==currentItems.length||
+     new Set(b.itens.map(i=>i?.produtoId)).size!==currentItems.length)fail('Confira os produtos da carga.');
+  const items=currentItems.map(item=>{
+   const update=b.itens.find(i=>i?.produtoId===item.produtoId);
+   const limit=ordered.find(i=>i.produtoId===item.produtoId);
+   if(!update||!limit)fail('Produto diferente do pedido original.');
+   const qty=integer(update.qtd,'Quantidade de '+item.produto);
+   if(qty===Number(item.qtd))return item;
+   if(qty>Number(limit.qtd))fail('A quantidade de '+item.produto+' supera a do pedido ao fornecedor.');
+   return {...item,qtd:qty,pesoKg:qty*num(limit.pesoKg,'peso pedido')/Number(limit.qtd),total:cents(qty*Number(item.custoUnitario||0))};
+  });
+  const changedQty=items.some((item,index)=>item!==currentItems[index]);
+  const weight=changedQty?items.reduce((sum,item)=>sum+Number(item.pesoKg),0):Number(c.pesoKg);
+  const requestedDriver=String(b.motoristaId||c.motoristaId||'');
+  const driver=requestedDriver?operationDriver(requestedDriver,weight):null;
+  const plates=driver?[driver.placa1,driver.placa2,driver.placa3,driver.placa4].filter(Boolean):c.placas||[];
+  const changedDriver=Boolean(driver&&(driver.id!==c.motoristaId||driver.nome!==c.motorista||
+   String(c.veiculoId||'')!==String(driver.veiculoId||'')||JSON.stringify(plates)!==JSON.stringify(c.placas||[])));
+  const changedDate=date!==String(c.dataCarregamento||'');
+  if(!changedQty&&!changedDriver&&!changedDate)fail('Altere o motorista, a quantidade ou a data para gravar uma correção.');
+  if((changedDriver||changedQty)&&!driver&&c.modalidadeFrete!=='CIF')fail('Selecione o motorista desta carga.');
+  if(driver&&(changedDriver||changedQty))confirmCapacity(driver,weight);
+  if(c.fretePublicadaId&&(changedDriver||changedQty))fail('Regularize o frete publicado antes de corrigir o motorista ou a quantidade.');
+  if(arr(s,'comunicacoes').some(j=>j.cargaId===c.id&&j.audience==='MOTORISTA'&&['SENDING','UNCERTAIN'].includes(j.state)))
+   fail('Confira o envio em andamento antes de corrigir o carregamento.');
+  const docs=arr(s,'documentos').filter(d=>d.cargaId===c.id&&!d.ordemAnterior);
+  if((changedDriver||changedQty)&&docs.some(d=>d.categoria==='COMPROVANTE FRETE'&&d.validationStatus==='VALIDADO'))
+   fail('Regularize o frete já validado antes de alterar motorista ou quantidade.');
+  let nextPallets={};
+  const sales=arr(s,'vendas').filter(v=>belongsToLoad(v,c)&&countsForDistribution(v));
+  if(changedQty){
+   if(c.estoqueConsolidado)fail('A quantidade desta NF-e já entrou no estoque. Regularize a entrada antes de corrigir a carga.');
+   for(const item of items){
+    const sold=sales.filter(v=>v.produtoId===item.produtoId).reduce((sum,v)=>sum+Number(v.qtd||0),0);
+    if(sold>item.qtd)fail('Ajuste primeiro as vendas vinculadas de '+item.produto+'.');
+   }
+   nextPallets=pallets(s,{...c,itens:items,palletQuantidadeAjustada:c.nfPalletsAplica===true?c.palletQuantidade:'',
+    justificativaPallets:'Quantidade de paletes constante no documento original'},p,at);
+   if(nextPallets.palletQuantidade===Number(c.palletQuantidade)){
+    nextPallets.liberacaoPalletsFornecedor=c.liberacaoPalletsFornecedor;
+    nextPallets.aprovacaoPallets=c.aprovacaoPallets;
+   }
+  }
+  const snapshot=()=>({motoristaId:c.motoristaId,motorista:c.motorista,placas:c.placas,veiculoId:c.veiculoId,
+   dataCarregamento:c.dataCarregamento,itens:arr(c,'itens').map(({produtoId,qtd})=>({produtoId,qtd})),
+   pesoKg:c.pesoKg,ordemRevisadaEm:c.ordemRevisadaEm,ordemEnviadaEm:c.ordemEnviadaEm,protocolo:c.protocolo});
+  const before=snapshot();
+  if(changedQty){
+   const total=items.reduce((sum,item)=>sum+item.qtd,0);
+   Object.assign(c,nextPallets,{itensPedido:structuredClone(ordered),pesoPedidoKg:c.pesoPedidoKg||ordered.reduce((sum,item)=>sum+Number(item.pesoKg),0),
+    qtdPedida:c.qtdPedida||ordered.reduce((sum,item)=>sum+Number(item.qtd),0),itens:items,pesoKg:weight,qtd:total,
+    qtdSemDestino:c.destinoTipo==='GALPÃO'?0:Math.max(0,total-sales.reduce((sum,sale)=>sum+Number(sale.qtd||0),0))});
+  }
+  if(changedDriver){
+   if(c.protocolo)c.protocoloHistorico=[...(c.protocoloHistorico||[]),{valor:c.protocolo,motoristaId:c.protocoloMotoristaId,substituidoEm:at}];
+   Object.assign(c,{motoristaId:driver.id,motorista:driver.nome,motoristaSnapshot:driverSnapshot(driver),placas:plates,placa:plates[0],
+    veiculoId:driver.veiculoId||'',vinculoFrotaId:driver.vinculoFrotaId||'',transportadoraNome:driver.transportadoraNome||'',
+    protocolo:'',protocoloMotoristaId:'',protocoloDataReferencia:'',protocoloGeradoEm:''});
+   if(c.modalidadeFrete==='FOB')for(const key of ['fretePorTon','freteValor','freteFonte','freteTarifaId','freteRegistradoEm','freteRegistradoPor','freteMotoristaId'])delete c[key];
+  }else if(changedQty&&c.modalidadeFrete==='FOB'&&c.fretePorTon!=null)c.freteValor=cents(weight/1000*Number(c.fretePorTon));
+  if(capacityDecision)c.confirmacaoCapacidade=capacityDecision;
+  if(date)c.dataCarregamento=date;
+  for(const job of arr(s,'comunicacoes').filter(j=>j.cargaId===c.id&&j.audience==='MOTORISTA'&&['QUEUED','BLOCKED','FAILED'].includes(j.state)))
+   Object.assign(job,{state:'CANCELLED',reason:'CARREGAMENTO CORRIGIDO'});
+  for(const doc of docs.filter(d=>d.categoria==='COMPROVANTE ENVIO MOTORISTA'||(changedDriver||changedQty)&&d.categoria==='COMPROVANTE FRETE')){
+   doc.ordemAnterior=true;
+   if(!doc.motoristaId&&before.motoristaId)doc.motoristaId=before.motoristaId;
+  }
+  for(const key of ['ordemMotoristaEnviada','ordemEnviadaEm','ordemDestinatario','ordemCanal','ordemDocumentoId','ordemMensagemId'])delete c[key];
+  if(changedDriver&&c.numeroPedidoFornecedor)assignOrderProtocol(s,null,c,driver,at);
+  const confirmed=Boolean((driver||c.modalidadeFrete==='CIF'&&before.ordemRevisadaEm)&&date&&c.numeroPedidoFornecedor&&!palletReleaseNeeded(c,s));
+  c.ordemRevisadaEm=confirmed?at:null;
+  c.ordemRevisadaPor=confirmed?p.nome:null;
+  c.historicoOperacao=[...(c.historicoOperacao||[]),{id,at,actor:p.user_id,acao:'CORREÇÃO DO CARREGAMENTO DA OS',motivo:reason,antes:before,depois:snapshot()}];
+  result={cargaId:c.id,revisao:loadingRevision(c),warning:'Correção de carregamento gravada na OS.'};
  }else if(b.action==='LOAD_SHIPMENT'){
   const c=load(),o=arr(s,'comprasFornecedor').find(o=>o.id===c.compraFornecedorId);
   if(c.finalizadaEm||c.ordemRevisadaEm||c.ordemMotoristaEnviada)fail('Revise a ordem já preparada ou enviada antes de alterar a expedição.');
@@ -810,7 +906,7 @@ export function applyWorkflow(original,b,p,{id,at}){
  }else if(b.action==='PAYMENT_SYNC_RESULT'){
   result=receiptSyncResult(s,b,{at});
  }else if(b.action==='DOCUMENT_VALIDATE'){
-  const c=load(),d=arr(s,'documentos').find(x=>x.id===b.documentoId&&x.cargaId===c.id)||fail('Documento não localizado nesta carga.');if(d.categoria==='COMPROVANTE FRETE'){if(p.perfil!=='MASTER')fail('Somente Master pode autorizar comprovante de frete no Financeiro.');if(d.motoristaId&&d.motoristaId!==c.motoristaId)fail('Comprovante vinculado ao motorista anterior. Anexe o comprovante do motorista atual.');d.validadoFinanceiroPor=p.user_id;}text(b.evidencia,'referência conferida');Object.assign(d,{validationStatus:'VALIDADO',identificacaoConfirmada:true,validadoEm:at,conferente:p.nome,evidencia:b.evidencia});if(d.categoria==='COMPROVANTE FRETE'){if(c.modalidadeFrete==='CIF')fail('CIF não possui comprovante de frete separado.');linkFreightReceipt(s,c,d,at);}result={id:d.id};
+  const c=load(),d=arr(s,'documentos').find(x=>x.id===b.documentoId&&x.cargaId===c.id)||fail('Documento não localizado nesta carga.');if(d.categoria==='COMPROVANTE FRETE'){if(p.perfil!=='MASTER')fail('Somente Master pode autorizar comprovante de frete no Financeiro.');if(d.ordemAnterior)fail('O comprovante pertence a um carregamento anterior.');if(d.motoristaId&&d.motoristaId!==c.motoristaId)fail('Comprovante vinculado ao motorista anterior. Anexe o comprovante do motorista atual.');d.validadoFinanceiroPor=p.user_id;}text(b.evidencia,'referência conferida');Object.assign(d,{validationStatus:'VALIDADO',identificacaoConfirmada:true,validadoEm:at,conferente:p.nome,evidencia:b.evidencia});if(d.categoria==='COMPROVANTE FRETE'){if(c.modalidadeFrete==='CIF')fail('CIF não possui comprovante de frete separado.');linkFreightReceipt(s,c,d,at);}result={id:d.id};
  }else if(b.action==='DRIVER_RECEIPT'){
   const c=load();if(palletReleaseNeeded(c,s))fail('Liberação de pallets pendente.');if(!c.ordemRevisadaEm||!c.numeroPedidoFornecedor)fail('Revise e grave a ordem primeiro.');const d=arr(s,'documentos').find(x=>x.id===b.documentoId&&x.cargaId===c.id&&x.categoria==='COMPROVANTE ENVIO MOTORISTA'&&!x.ordemAnterior&&(!x.motoristaId||x.motoristaId===c.motoristaId))||fail('Anexe comprovante de envio ao motorista.');Object.assign(d,{validationStatus:'VALIDADO',validadoEm:at,conferente:p.nome});Object.assign(c,{ordemMotoristaEnviada:true,ordemEnviadaEm:at,ordemDestinatario:text(b.destinatario,'destinatário'),ordemCanal:text(b.canal,'canal'),ordemDocumentoId:d.id,fase:'AGUARDANDO NOTAS FISCAIS'});result={cargaId:c.id};
  }else if(b.action==='LOAD_FINALIZE'||b.action==='PEDRO_CLOSE'){

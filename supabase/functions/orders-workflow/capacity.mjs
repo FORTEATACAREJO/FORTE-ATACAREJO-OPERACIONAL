@@ -35,9 +35,10 @@ export function workflowCapacityCheck(state,body) {
   driverId=order.motoristaId;weight=order.pesoKg;
  }else if(body.action==='LOAD_ASSIGN'||body.action==='CIF_DRIVER_UPDATE'&&body.conferir===true){
   const load=loads.find(c=>c.id===body.cargaId);if(!load)return null;weight=load.pesoKg;
- }else if(['LOAD_ADJUST','LOAD_SHIPMENT'].includes(body.action)){
+ }else if(['LOAD_ADJUST','LOAD_SHIPMENT','LOAD_LOGISTICS_CORRECT'].includes(body.action)){
   const load=loads.find(c=>c.id===body.cargaId);if(!load)return null;
   driverId=body.motoristaId||load.motoristaId;
+  if(!driverId&&body.action==='LOAD_LOGISTICS_CORRECT'&&load.modalidadeFrete==='CIF')return null;
   weight=(body.itens||[]).reduce((sum,item)=>{const old=(load.itens||[]).find(i=>i.produtoId===item.produtoId);return sum+Number(item.qtd)*Number(old?.pesoKg)/Number(old?.qtd);},0);
  }else if(['SUPPLIER_CREATE','SUPPLIER_EDIT','LOADING_SAVE'].includes(body.action)){
   const existing=body.action==='LOADING_SAVE'?loads.find(c=>c.id===body.cargaId||c.status!=='CANCELADA'&&c.fornecedorId===body.fornecedorId&&body.numeroPedidoFornecedor&&String(c.numeroPedidoFornecedor).trim()===String(body.numeroPedidoFornecedor).trim()):null;

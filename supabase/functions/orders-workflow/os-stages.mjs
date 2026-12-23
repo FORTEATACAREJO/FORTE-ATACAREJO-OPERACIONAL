@@ -10,6 +10,16 @@ export function pendingOSStage(load){
  return OS_STAGES.find(stage=>!load.etapasConcluidas?.[stage])||null;
 }
 
+export function loadingRevision(load){
+ return JSON.stringify([load.motoristaId||'',load.veiculoId||'',load.placas||[],load.dataCarregamento||'',
+  (load.itens||[]).map(({produtoId,qtd})=>[produtoId,Number(qtd)])]);
+}
+
+export function canReviewOSPayment(load,complementoOS){
+ return ['conferencia','protocolo'].includes(pendingOSStage(load))||
+  complementoOS===true&&Boolean(load.etapasConcluidas?.conferencia);
+}
+
 export function loadingStagePending(state,load){
  const pending=[];
  if(!load.motoristaId&&!String(load.motorista||'').trim())pending.push('Motorista registrado');
@@ -52,7 +62,10 @@ export function protocolLoadSummary(state,load){
 export function protocolStagePending(state,load){
  const pending=[];
  const hasDocument=category=>(state.documentos||[]).some(doc=>doc.cargaId===load.id&&
-  doc.categoria===category&&['RECEBIDO','VALIDADO'].includes(doc.validationStatus));
+  !doc.ordemAnterior&&doc.categoria===category&&['RECEBIDO','VALIDADO'].includes(doc.validationStatus));
+ if(load.historicoOperacao?.some(event=>event.acao==='CORREÇÃO DO CARREGAMENTO DA OS')&&!load.ordemRevisadaEm){
+  pending.push({section:'carregamento',label:'Confira e grave os dados corrigidos do carregamento.'});
+ }
  if(loadingStagePending(state,load).includes('Nota fiscal do fornecedor anexada')){
   pending.push({section:'carregamento',label:'Anexe a nota fiscal do fornecedor.'});
  }
