@@ -123,6 +123,8 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   assert.match(sheet.textContent,/Placa do cavalo: XYZ9A87/);
   assert.match(sheet.textContent,/Placas das carretas: BRA2E19/);
   assert.match(sheet.textContent,/Capacidade máxima do conjunto/);
+  assert.equal(sheet.querySelector('.ft-driver-delete')?.textContent,'Excluir motorista');
+  assert.match(sheet.textContent,/Registrar saída e substituir motorista/);
   assert(sheet.querySelector('[aria-label="Fretes do motorista por OS"]'));
   [...window.document.querySelectorAll('.ft-driver-head button')].find(button=>button.textContent.includes('VOLTAR À LISTA')).click();
   await find(()=>window.document.querySelector('.ft-driver-names'));
