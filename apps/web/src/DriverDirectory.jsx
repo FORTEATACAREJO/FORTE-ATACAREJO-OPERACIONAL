@@ -354,7 +354,11 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   const showVehicle=correcting?correction==='vehicle':editingVehicle;
   const showReview=correcting?correction==='documents':reviewId===m.id||reviewId===orderDriver?.id;
   const intakeDriver={...m,...orderDriver,apelido:orderDriver?.apelido||m.apelido,id:orderDriver?.id||'frota:'+m.id,
-   whatsapp:orderDriver?.whatsapp||orderDriver?.telefone||m.whatsapp};
+   whatsapp:orderDriver?.whatsapp||orderDriver?.telefone||m.whatsapp,
+   cpf:cpfValido(orderDriver?.cpf)?orderDriver.cpf:m.cpf||'',
+   cnhNumero:[orderDriver?.cnhNumero,orderDriver?.cnh,m.cnh].map(digits).find(value=>value.length===11&&!/^0+$/.test(value))||'',
+   cnhCategoria:orderDriver?.cnhCategoria||orderDriver?.categoria_cnh||m.categoria_cnh||'',
+   cnhValidade:orderDriver?.cnhValidade||orderDriver?.validade_cnh||m.validade_cnh||''};
   const warnings=driverRegistrationWarnings({...intakeDriver,enderecoInformado:intakeDriver.enderecoInformado??Boolean(intakeDriver.endereco)});
   if(fleetReady&&!vehicle)warnings.push(linkNeedsReview?'Vínculo do veículo a conciliar':'Veículo a vincular');
   if(vehicle?.ativo===false)warnings.push('Conjunto pendente de liberação');
@@ -405,7 +409,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   {warnings.length?<ul>{warnings.map(warning=><li key={warning}>{warning}</li>)}</ul>:<p>Nenhuma pendência cadastral identificada.</p>}
   {!correcting&&isAdmin&&orderDriver&&<button type="button" className="ft-driver-approve-button" disabled={busy} onClick={()=>setReviewId(old=>old===m.id||old===orderDriver?.id?'':m.id)}>{(reviewId===m.id||reviewId===orderDriver?.id)?'FECHAR CONFERÊNCIA':isDriverSelectable(orderDriver)?'EDITAR DADOS E REVISAR DOCUMENTOS':'EDITAR DADOS E CONFERIR DOCUMENTOS'}</button>}
   {isAdmin&&<DriverIntake key={intakeDriver.id} driver={intakeDriver} hasPending={warnings.length>0}/>}
-  {isAdmin&&showReview&&orderDriver&&<OperationalDriverApproval driver={orderDriver} onCancel={correcting?onClose:()=>setReviewId('')} onSaved={async result=>{setMessage(result?.warning||'Conferência gravada.');await reloadOperational();setReviewId('');}}/>}
+  {isAdmin&&showReview&&orderDriver&&<OperationalDriverApproval key={intakeDriver.id} driver={intakeDriver} onCancel={correcting?onClose:()=>setReviewId('')} onSaved={async result=>{setMessage(result?.warning||'Conferência gravada.');await reloadOperational();setReviewId('');}}/>}
   </section>}
   {isAdmin&&!orderDriver&&forForm!=='ordem'&&<button type="button" disabled={busy} onClick={async()=>{
    setBusy(true);try{await prepareDriver(m.id,forForm==='fornecedor');setMessage('Motorista disponível para preparar pedidos.');}
