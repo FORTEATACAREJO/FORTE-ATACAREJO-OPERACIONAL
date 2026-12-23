@@ -18,7 +18,8 @@ test('pedidos mantêm seleção local, envio e conferência fiscal', () => {
   assert.match(orders, /from\('fc_frota_vinculos'\)/);
   assert.match(orders, /from\('fc_veiculos'\)/);
   assert.match(src('DriverDirectory.jsx'), /<OperationalDriverApproval\b/);
-  assert.match(src('DriverDirectory.jsx'), /<FleetLinkManager\b/);
+  assert.match(src('DriverDirectory.jsx'), /<DriverQuickSheet\b/);
+  assert.match(src('DriverQuickSheet.jsx'), /fc_completar_ficha_caminhao/);
   assert.match(orders, /action:'SUPPLIER_SEND'/);
   assert.match(orders, /action:'DRIVER_SEND'/);
   assert.match(orders, /action:'OFFICIAL_CONFIRM'/);
