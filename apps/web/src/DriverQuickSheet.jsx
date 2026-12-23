@@ -63,12 +63,22 @@ export default function DriverQuickSheet({driver,operationalId,driverId,vehicle,
  }
  return <form className="ft-driver-simple-sheet" aria-label="Cadastro do motorista e veículo" onSubmit={save}>
   {form?<div className="ft-driver-form-groups">
-   {details.filter((_,index)=>index===0||vehicle).map(({label,fields})=><fieldset className="ft-driver-form-group" key={label}><legend>{label}</legend>
-    <div className="ft-driver-form-fields">{fields.map(([key,caption,mode])=><label key={key}>{caption}
+   {details.filter((_,index)=>index===0||vehicle).map(({label,fields})=>{
+    const isExtra=([key])=>key==='documento'||key==='contato'||key.startsWith('carreta')&&!baseline[key];
+    const extras=fields.filter(isExtra);
+    const renderField=([key,caption,mode])=><label key={key}>{caption}
      <input value={form[key]} inputMode={mode} autoComplete={key==='pix'?'off':undefined} disabled={busy}
       onChange={event=>setForm({...form,[key]:event.target.value})}/>
-    </label>)}</div>
-   </fieldset>)}
+    </label>;
+    return <fieldset className="ft-driver-form-group" key={label}><legend>{label}</legend>
+     <div className="ft-driver-form-fields">
+      {fields.filter(field=>!isExtra(field)).map(renderField)}
+      {extras.length>0&&<details className="ft-driver-form-wide"><summary>{label==='Veículo'?'Adicionar carreta':'Dados adicionais do proprietário'}</summary>
+       <div className="ft-driver-form-fields">{extras.map(renderField)}</div>
+      </details>}
+     </div>
+    </fieldset>;
+   })}
   </div>:<>
    <h3>{saved.nome||'Motorista'}</h3>
    <dl className="ft-driver-sheet-data">
@@ -84,6 +94,7 @@ export default function DriverQuickSheet({driver,operationalId,driverId,vehicle,
    {form?<><button type="submit" disabled={busy}>Salvar</button><button type="button" disabled={busy} onClick={()=>{setForm(null);setBaseline(null);setMessage('');}}>Cancelar</button></>:
     <>{canEdit&&<button type="button" disabled={busy} onClick={edit}>Editar</button>}{isAdmin&&<button type="button" className="ft-driver-delete" disabled={busy} onClick={onDelete}>Excluir</button>}</>}
   </div>
+  {!form&&children}
   {message&&<p role="status">{message}</p>}
  </form>;
 }
