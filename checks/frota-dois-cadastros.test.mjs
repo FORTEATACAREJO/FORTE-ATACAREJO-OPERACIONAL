@@ -120,7 +120,17 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   assert.match(sheet.textContent,/XYZ9A87 · BRA2E19/);
   assert.match(sheet.textContent,/Capacidade do conjunto/);
   assert.equal(sheet.querySelector('.ft-driver-delete')?.textContent,'Excluir');
-  assert.deepEqual([...sheet.querySelectorAll(':scope > details > summary')].map(row=>row.textContent),['Operação']);
+  assert.equal(sheet.querySelector('[aria-label="Operação do motorista"]'),null);
+  sheet.querySelector('.ft-driver-operation-link').click();
+  await find(()=>sheet.querySelector('[aria-label="Operação do motorista"]'));
+  assert.equal(sheet.querySelector('form.ft-driver-simple-sheet'),null);
+  assert.doesNotMatch(sheet.textContent,/Frete da OS/);
+  [...sheet.querySelectorAll('button')].find(button=>button.textContent==='Gerenciar vínculo do veículo').click();
+  const linker=await find(()=>sheet.querySelector('[aria-label="Veículos e vínculo de motoristas"]'));
+  assert.equal(linker.querySelector('[aria-label="Cadastro do veículo com transportadora"]'),null);
+  assert.doesNotMatch(linker.textContent,/Salvar somente a capacidade|Editar dados do conjunto/i);
+  sheet.querySelector('.ft-driver-operation-link').click();
+  await find(()=>sheet.querySelector('form.ft-driver-simple-sheet'));
   const quick=sheet.querySelector('form.ft-driver-simple-sheet');
   [...quick.querySelectorAll('button')].find(button=>button.textContent==='Editar').click();
   await find(()=>quick.querySelectorAll('fieldset').length===3);
