@@ -11,7 +11,7 @@ import OperationalDriverApproval from './OperationalDriverApproval.jsx';
 import DriverIntake from './DriverIntake.jsx';
 import './driver-directory-mobile.css';
 
-const EMPTY={placa:'',carreta1:'',carreta2:'',carreta3:'',pixFrete:'',endereco:'',nome:'',cpf:'',whatsapp:'',email:'',cnh:'',categoria_cnh:'',validade_cnh:'',rntrc:'',proprietario_nome:'',chave_pix:'',favorecido_pix:'',capacidade_operacional_kg:''};
+const EMPTY={placa:'',carreta1:'',carreta2:'',carreta3:'',pixFrete:'',responsavel_documento:'',responsavel_whatsapp:'',endereco:'',nome:'',cpf:'',whatsapp:'',email:'',cnh:'',categoria_cnh:'',validade_cnh:'',rntrc:'',proprietario_nome:'',chave_pix:'',favorecido_pix:'',capacidade_operacional_kg:''};
 const digits=value=>String(value||'').replace(/\D/g,'');
 const legacyForm=source=>({
  endereco:source.endereco||'',nome:source.nome||'',cpf:digits(source.cpf||''),whatsapp:digits(source.telefone||source.whatsapp||''),
@@ -291,7 +291,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
     p_veiculo_id:truckId,p_motorista_atual:departing?.id||null,p_motorista_id:savedDriverId||null,
     p_novo_motorista:savedDriverId?null:payload
    }):await supabase.rpc('fc_gravar_cadastro_conjunto',{
-    p_motorista:payload,p_placa:plate,p_proprietario:form.proprietario_nome,p_carretas:carretas,p_pix:form.pixFrete,p_capacidade_kg:capacity
+    p_motorista:payload,p_placa:plate,p_proprietario:form.proprietario_nome,p_carretas:carretas,p_pix:form.pixFrete,p_capacidade_kg:capacity,p_responsavel:{documento:form.responsavel_documento,whatsapp:form.responsavel_whatsapp}
    });
    if(result.error)throw Error(result.error.code==='23505'?'Motorista ou placa já cadastrado. Confira os cadastros existentes antes de criar outro.':result.error.message);
    saved=true;
@@ -313,13 +313,22 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
     e.message||'Não foi possível gravar.');
   }finally{setBusy(false)}
  }
- const fields=[
-  ['nome','Nome completo',true],['whatsapp','WhatsApp com DDD',true,'tel'],['cpf','CPF',true],
-  ['cnh','Número da CNH',false],['categoria_cnh','Categoria da CNH',false],
-  ['endereco','Endereço (opcional)',false],
-  ['placa','Placa do cavalo',true],['carreta1','Placa da carreta 1 (opcional)',false],
-  ['carreta2','Placa da carreta 2 (opcional)',false],['carreta3','Placa da carreta 3 (opcional)',false],
-  ['capacidade_operacional_kg','Capacidade máxima do conjunto (kg, opcional)',false],['proprietario_nome','Nome completo do proprietário',true],['pixFrete','Chave Pix do frete',true]
+ const formGroups=[
+  {label:'Motorista',show:!savedDriverId,fields:[
+   ['nome','Nome completo',true,'text','Nome do motorista',true],['cpf','CPF',true,'text','000.000.000-00'],
+   ['cnh','Número da CNH',false,'text','Nº do registro'],['whatsapp','WhatsApp com DDD',true,'tel','(00) 00000-0000']
+  ]},
+  {label:'Veículo',show:!truckId,fields:[
+   ['placa','Placa do cavalo',true,'text','ABC1D23'],['carreta1','Placa da carreta 1 (opcional)',false,'text','ABC1D23'],
+   ['carreta2','Placa da carreta 2 (opcional)',false,'text','ABC1D23'],['carreta3','Placa da carreta 3 (opcional)',false,'text','ABC1D23'],
+   ['capacidade_operacional_kg','Capacidade total de carga do conjunto (kg)',false,'text','Ex.: 32000',true]
+  ]},
+  {label:'Responsável / proprietário',show:!truckId,fields:[
+   ['proprietario_nome','Nome completo do proprietário',true,'text','Nome completo ou razão social',true],
+   ['responsavel_documento','CPF ou CNPJ do responsável',false,'text','CPF ou CNPJ'],
+   ['responsavel_whatsapp','WhatsApp do responsável',false,'tel','(00) 00000-0000'],
+   ['pixFrete','Chave Pix do frete',true,'text','CPF, CNPJ, telefone, e-mail ou chave aleatória',true]
+  ]}
  ];
  return <div className="modalBackdrop ft-driver-backdrop"><section ref={dialogRef} className="modal wide ft-driver-dialog" role="dialog" aria-modal="true" aria-label="Motoristas FORTE-OP">
  <div className="modalHead ft-driver-head"><h2>{correcting?'Corrigir ficha':openedDriverId?'Ficha do motorista':'Motoristas e caminhões'}</h2><button type="button" onClick={!correcting&&openedDriverId?backToList:onClose}>{!correcting&&openedDriverId?"← VOLTAR À LISTA":forForm?"← VOLTAR AO PEDIDO":"← FECHAR"}</button></div>
@@ -478,13 +487,28 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   <option value="">Cadastrar novo motorista</option>
   {availableDrivers.map(({driver,orderDriver})=><option key={driver.id} value={driver.id}>{orderDriver?.nome||driver.nome}</option>)}
  </select></label>}
- <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(210px,1fr))',gap:10}}>
- {fields.filter(([field],index)=>index<6?!savedDriverId:!truckId).map(([field,label,required,type])=><label key={field} style={{display:'grid',gap:4}}>{label}
- <input type={type||'text'} required={required} inputMode={field==='capacidade_operacional_kg'?'numeric':undefined} value={form[field]||''} onChange={e=>patch(field,e.target.value)}/></label>)}
- </div>{!savedDriverId&&<p>O novo motorista fica pendente de conferência documental antes da expedição.</p>}
+ <div className="ft-driver-form-groups">
+ {formGroups.filter(group=>group.show).map(({label,fields})=><fieldset key={label} className="ft-driver-form-group">
+  <legend>{label}</legend>
+  <div className="ft-driver-form-fields">
+   {fields.map(([field,caption,required,type,placeholder,wide])=><label key={field} className={wide?'ft-driver-form-wide':undefined}>
+    {caption}<input type={type} required={required}
+     inputMode={['cpf','cnh','capacidade_operacional_kg','responsavel_documento'].includes(field)?'numeric':undefined}
+     autoComplete={field==='pixFrete'?'off':undefined}
+     placeholder={placeholder} value={form[field]||''} onChange={event=>patch(field,event.target.value)}/>
+   </label>)}
+   {label==='Motorista'&&<details className="ft-driver-form-wide"><summary>Dados complementares</summary>
+    <div className="ft-driver-form-fields">
+     <label>Categoria da CNH<input value={form.categoria_cnh} onChange={event=>patch('categoria_cnh',event.target.value)}/></label>
+     <label>Endereço (opcional)<input value={form.endereco} onChange={event=>patch('endereco',event.target.value)}/></label>
+    </div>
+   </details>}
+  </div>
+ </fieldset>)}
+ </div>
  {message&&<p className="ft-driver-form-feedback" role="alert">{message}</p>}
  {existingSearch&&<button type="button" onClick={openExisting}>Abrir ficha existente</button>}
- <div className="rowActions"><button type="submit" disabled={busy}>{departing?'CONFIRMAR SUBSTITUIÇÃO':'SALVAR FICHA'}</button>{selected&&<button type="button" className="ft-driver-delete" disabled={busy} onClick={()=>removeDriver(selected,form.nome||'este motorista',true)}>Excluir motorista</button>}{selected&&<button type="button" disabled={busy} onClick={saveDraft}>SALVAR RASCUNHO SEM ATIVAR</button>}<button type="button" onClick={()=>setEditor(false)}>CANCELAR</button></div></form>}
+ <div className="rowActions"><button type="submit" disabled={busy}>{departing?'Confirmar substituição':'Salvar'}</button>{selected&&<button type="button" className="ft-driver-delete" disabled={busy} onClick={()=>removeDriver(selected,form.nome||'este motorista',true)}>Excluir motorista</button>}{selected&&<button type="button" disabled={busy} onClick={saveDraft}>SALVAR RASCUNHO SEM ATIVAR</button>}<button type="button" onClick={()=>setEditor(false)}>CANCELAR</button></div></form>}
  {isAdmin&&<section className="ft-driver-legacy-list"><ul className="ft-driver-names">{legacyRows.map(l=><li key={l.id_origem}>
   <button type="button" title={l.dados?.nome} onClick={()=>begin(l)}>{l.dados?.nome||'Nome não informado'}</button>
  </li>)}</ul>
