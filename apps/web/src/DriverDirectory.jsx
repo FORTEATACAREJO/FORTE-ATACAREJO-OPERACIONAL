@@ -7,7 +7,6 @@ import {isDriverSelectable,isDriverDraftSelectable,driverRegistrationWarnings} f
 import {activeVehicleForDriver,linkedVehicleForRegistration,parseFleetCapacity,plateKey,validPlate,vehicleMatchesPlate} from './frota-vinculos.mjs';
 import {searchKey} from '../../../supabase/functions/orders-workflow/complements.mjs';
 import {driverIdentityKeys,reconcileFleetDrivers} from './frota-identidade.mjs';
-import FleetLinkManager from './FleetLinkManager.jsx';
 import OperationalDriverApproval from './OperationalDriverApproval.jsx';
 import DriverIntake from './DriverIntake.jsx';
 import './driver-directory-mobile.css';
@@ -33,15 +32,13 @@ function registeredPlates(vehicle,driver){
  const plates=vehicle?[vehicle.placa,...(vehicle.placas_carretas||[])]:[driver?.placa1,driver?.placa2,driver?.placa3,driver?.placa4];
  return [...new Set(plates.map(plateKey).filter(Boolean))];
 }
-export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDataRefresh,forForm,initialView='motoristas',initialDriverId='',initialMode='view',initialSearch='',initialCargaId='',currentUser}){
- const correcting=Boolean(initialDriverId&&forForm&&['edit','link-vehicle'].includes(initialMode));
- const [correction,setCorrection]=useState(initialMode==='link-vehicle'?'vehicle':'documents');
+export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDataRefresh,forForm,initialDriverId='',initialMode='view',initialSearch='',initialCargaId='',currentUser}){
+ const correcting=Boolean(initialDriverId&&forForm&&initialMode==='edit');
  const [operationOpen,setOperationOpen]=useState(false);
  const [freightOpen,setFreightOpen]=useState(false);
  const [query,setQuery]=useState(initialSearch);
  const [openedDriverId,setOpenedDriverId]=useState(initialDriverId);
  const [reviewId,setReviewId]=useState(initialMode==='edit'?initialDriverId:'');
- const [vehicleEditorId,setVehicleEditorId]=useState(initialView==='veiculos'?initialDriverId:'');
  const [links,setLinks]=useState([]),[fleetReady,setFleetReady]=useState(false);
  const [busy,setBusy]=useState(false),[message,setMessage]=useState('');
  const [existingSearch,setExistingSearch]=useState('');
@@ -93,7 +90,6 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  function openSheetEditor(section,id){
   setFreightOpen(section==='freight');
   setContactEditorId(section==='contact'?id:'');
-  setVehicleEditorId(section==='vehicle'?id:'');
   setReviewId(section==='documents'?id:'');
  }
  function openOperation(open){
@@ -106,7 +102,6 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   setOpenedDriverId(id);
   setReviewId('');
   setContactEditorId('');
-  setVehicleEditorId('');
   setMessage('');
   dialogRef.current?.scrollTo?.({top:0});
  }
@@ -115,7 +110,6 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   setOpenedDriverId('');
   setReviewId('');
   setContactEditorId('');
-  setVehicleEditorId('');
   setMessage('');
   dialogRef.current?.scrollTo?.({top:0});
  }
@@ -381,11 +375,9 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
  </ul>}</>}
  <div className="ft-driver-cards ft-driver-open-sheet">{visibleRows.map(({driver:m,orderDriver,vehicle,linkNeedsReview,capacity,selectableVehicle,dispatchReason})=>{
    const eligible=selectable(orderDriver)&&(!isDriverSelectable(orderDriver)||m.ativo===true);
-  const editingVehicle=vehicleEditorId===m.id||Boolean(vehicleEditorId&&vehicleEditorId===orderDriver?.id);
-  const showVehicle=correcting?correction==='vehicle':editingVehicle;
-  const showReview=correcting?correction==='documents':reviewId===m.id||reviewId===orderDriver?.id;
-  const showOperation=operationOpen||(!correcting&&editingVehicle);
-  const showOperationMenu=showOperation&&!editingVehicle&&!showReview&&!contactEditorId&&!freightOpen;
+  const showReview=correcting||reviewId===m.id||reviewId===orderDriver?.id;
+  const showOperation=operationOpen;
+  const showOperationMenu=showOperation&&!showReview&&!contactEditorId&&!freightOpen;
   const freightDriverId=orderDriver?.id||m.id;
   const hasFreight=driverFreightLoads(freshData||data,freightDriverId).length>0;
   const intakeDriver={...m,...orderDriver,apelido:orderDriver?.apelido||m.apelido,id:orderDriver?.id||'frota:'+m.id,
@@ -400,15 +392,11 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
   if(!(Number(capacity)>0))warnings.push('Capacidade do conjunto a informar');
   return <article className="ft-driver-card" key={m.id} ref={m.id===initialDriverId||orderDriver?.id===initialDriverId?initialCardRef:undefined}>
   {!correcting&&!showOperation&&<DriverQuickSheet driver={intakeDriver} driverId={m.id} operationalId={orderDriver?.id}
-   vehicle={vehicle} canEdit={isAdmin} isAdmin={isAdmin}
+   vehicle={vehicle} canAddVehicle={fleetReady&&!linkNeedsReview} canEdit={isAdmin} isAdmin={isAdmin}
    onDelete={()=>removeDriver(m.id,m.nome||'este motorista')}
    onSaved={()=>Promise.all([load(),reloadOperational()])}>
    <button className="ft-driver-operation-link" type="button" onClick={()=>openOperation(true)}>Operação</button>
   </DriverQuickSheet>}
-  {correcting?<div className="rowActions" role="group" aria-label="O que corrigir">
-   <button type="button" aria-pressed={correction==='documents'} onClick={()=>setCorrection('documents')}>Documentos</button>
-   <button type="button" aria-pressed={correction==='vehicle'} onClick={()=>setCorrection('vehicle')}>Veículo e placa</button>
-  </div>:null}
   {!correcting&&showOperation&&<button className="ft-driver-operation-link" type="button" onClick={()=>openOperation(false)}>← Voltar à ficha</button>}
   {!correcting&&showOperationMenu&&<section className="ft-driver-operation-screen" aria-label="Operação do motorista">
    <h3>{intakeDriver.nome}</h3>
@@ -417,16 +405,14 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
     {warnings.length>0&&<ul>{warnings.map(warning=><li key={warning}>{warning}</li>)}</ul>}
     {canEditContact&&!isAdmin&&orderDriver&&<button type="button" onClick={()=>openSheetEditor(contactEditorId===m.id?'':'contact',m.id)}>Editar contato</button>}
     {isAdmin&&orderDriver&&<button type="button" onClick={()=>openSheetEditor(showReview?'':'documents',m.id)}>Conferir documentos</button>}
-    {isAdmin&&!linkNeedsReview&&<button type="button" onClick={()=>openSheetEditor(editingVehicle?'':'vehicle',m.id)}>{vehicle?'Gerenciar vínculo do veículo':'Vincular veículo'}</button>}
     {isAdmin&&vehicle&&<button type="button" disabled={busy} onClick={()=>replaceDriver(m,vehicle)}>Substituir motorista</button>}
     {isAdmin&&<DriverIntake key={intakeDriver.id} driver={intakeDriver} hasPending={warnings.length>0}/>}
     {!initialCargaId&&hasFreight&&<button type="button" onClick={()=>openSheetEditor('freight',m.id)}>Frete da OS</button>}
    </div>
   </section>}
   {canEditContact&&orderDriver&&contactEditorId===m.id&&<DriverContactEditor key={orderDriver.id} driver={orderDriver} onSaved={reloadOperational}/>}
-  {!linkNeedsReview&&showVehicle&&<FleetLinkManager key={m.id} drivers={[m]} isAdmin={isAdmin} initialDriverId={m.id} compact focused={correcting} linkOnly={!correcting&&showOperation} onChanged={load}/>}
-  {isAdmin&&showReview&&orderDriver&&<OperationalDriverApproval key={intakeDriver.id} driver={intakeDriver} onCancel={correcting?onClose:()=>setReviewId('')} onSaved={async result=>{setMessage(result?.warning||'Conferência gravada.');await reloadOperational();setReviewId('');}}/>}
-  {isAdmin&&correcting&&correction==='documents'&&<details className="ft-driver-sheet-section"><summary>Pendências ({warnings.length})</summary>
+  {isAdmin&&showReview&&orderDriver&&<OperationalDriverApproval key={intakeDriver.id} driver={intakeDriver} vehicleReady={Boolean(vehicle&&Number(vehicle.capacidade_kg)>0)} onCancel={correcting?onClose:()=>setReviewId('')} onSaved={async result=>{setMessage(result?.aprovado?'Motorista e caminhão aprovados.':result?.warning||'Conferência gravada.');await Promise.all([load(),reloadOperational()]);setReviewId('');}}/>}
+  {isAdmin&&correcting&&<details className="ft-driver-sheet-section"><summary>Pendências ({warnings.length})</summary>
    <div className="ft-driver-sheet-section-body">
     {warnings.length>0&&<ul>{warnings.map(warning=><li key={warning}>{warning}</li>)}</ul>}
   {isAdmin&&<DriverIntake key={intakeDriver.id} driver={intakeDriver} hasPending={warnings.length>0}/>}
