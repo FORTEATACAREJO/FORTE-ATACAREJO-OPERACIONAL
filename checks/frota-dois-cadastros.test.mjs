@@ -22,7 +22,7 @@ test('transportadora fica na mesma ficha do veículo e pode ser editada',()=>{
  assert.match(fleet,/fc_gravar_ficha_veiculo/);
  assert.match(fleet,/fc_gravar_conjunto_do_motorista/);
  assert.match(directory,/fc_assumir_caminhao/);
- assert.match(directory,/Registrar saída e substituir motorista/);
+ assert.match(directory,/Substituir motorista/);
  assert.match(directory,/fc_gravar_cadastro_conjunto/);
  assert.doesNotMatch(fleet,/CADASTRAR TRANSPORTADORA|Cadastro independente de transportadoras/);
  assert.doesNotMatch(fleet,/\.from\('fc_transportadoras'\)\.insert/);
@@ -41,7 +41,7 @@ test('ficha exige CPF do motorista e dispensa documento do proprietário',()=>{
  assert.match(directory,/cpf:digits\(form\.cpf\)\|\|null/);
  assert.doesNotMatch(directory,/proprietario_documento/);
  assert.doesNotMatch(fleet,/proprietario_documento|CPF\/CNPJ do proprietário/);
- assert.match(directory,/Capacidade do conjunto/);
+ assert.match(directory,/Capacidade total de carga do conjunto/);
  assert.match(directory,/vehicleMatchesPlate\(vehicle,term\)/);
 });
 
@@ -84,9 +84,9 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
      };
      export const getAuthContext=()=>null;
      export const supabase={
-      from(table){const q={select:()=>q,order:()=>q,is:()=>q,
+      from(table){const q={select:()=>q,order:()=>q,is:()=>q,eq:()=>q,maybeSingle:()=>Promise.resolve({data:{chave_pix:'teste@example.test'}}),
        limit:()=>Promise.resolve({data:table==='fc_frota_vinculos'&&window.writes?data[table].filter(row=>row.motorista_operacional_id!=='driver'):data[table]||[],error:null})};return q;},
-      rpc(name,args){window.writes++;if(name==='fc_excluir_motorista'&&args.p_motorista_id==='driver')return Promise.resolve({data:{ids:['driver']}});throw Error('Cadastro duplicado');}
+      rpc(name,args){if(name==='fc_salvar_ficha_simples_motorista'){window.quickSave=args;return Promise.resolve({data:null});}window.writes++;if(name==='fc_excluir_motorista'&&args.p_motorista_id==='driver')return Promise.resolve({data:{ids:['driver']}});throw Error('Cadastro duplicado');}
      };
    `}));
   }}],
@@ -117,35 +117,20 @@ test('placa já cadastrada abre a ficha vinculada sem duplicar o conjunto',async
   assert.equal(window.document.querySelector('.ft-driver-card'),null);
   names.querySelector('button').click();
   const sheet=await find(()=>window.document.querySelector('.ft-driver-card'));
-  assert.match(sheet.textContent,/Piloto/);
-  const sections=[...sheet.querySelectorAll('.ft-driver-sheet-section')];
-  assert.ok(sections.length>=3&&sections.every(details=>!details.open));
-  const more=sections.find(details=>details.querySelector('summary')?.textContent==='Mais ações');
-  assert.ok(more?.querySelector('.ft-driver-delete'));
-  const vehicleButton=[...sheet.querySelectorAll('.ft-driver-sheet-actions button')].find(button=>button.textContent==='Editar veículo');
-  vehicleButton.click();
-  await find(()=>sheet.querySelector('[aria-label="Veículos e vínculo de motoristas"]'));
-  assert.equal(sheet.querySelector('.ft-driver-sheet-section summary')?.textContent,'Mais ações');
-  vehicleButton.click();
-  await find(()=>sheet.querySelector('.ft-driver-sheet-section summary')?.textContent==='Dados do motorista e do veículo');
   assert.match(sheet.textContent,/XYZ9A87 · BRA2E19/);
-  assert.match(sheet.textContent,/Solicitar atualização pelo WhatsApp/);
-  assert.match(sheet.textContent,/Placa do cavalo: XYZ9A87/);
-  assert.match(sheet.textContent,/Placas das carretas: BRA2E19/);
-  assert.match(sheet.textContent,/Capacidade máxima do conjunto/);
-  assert.equal(sheet.querySelector('.ft-driver-delete')?.textContent,'Excluir motorista');
-  assert.match(sheet.textContent,/Registrar saída e substituir motorista/);
-  assert(sheet.querySelector('[aria-label="Fretes do motorista por OS"]'));
-  [...window.document.querySelectorAll('.ft-driver-head button')].find(button=>button.textContent.includes('VOLTAR À LISTA')).click();
-  await find(()=>window.document.querySelector('.ft-driver-names'));
-  window.document.querySelector('.ft-driver-names').querySelectorAll('.ft-driver-summary button')[1].click();
-  const reviewed=await find(()=>window.document.querySelector('.ft-driver-card'));
-  const action=label=>[...reviewed.querySelectorAll('.ft-driver-sheet-actions button')].find(button=>button.textContent===label);
-  action('Editar motorista').click();
-  await find(()=>reviewed.querySelector('form[aria-label="Editar dados do motorista"]'));
-  action('Documentos').click();
-  await find(()=>reviewed.querySelector('[aria-label^="Conferir e habilitar"]'));
-  assert.equal(reviewed.querySelector('form[aria-label="Editar dados do motorista"]'),null);
+  assert.match(sheet.textContent,/Capacidade do conjunto/);
+  assert.equal(sheet.querySelector('.ft-driver-delete')?.textContent,'Excluir');
+  assert.deepEqual([...sheet.querySelectorAll(':scope > details > summary')].map(row=>row.textContent),['Operação']);
+  const quick=sheet.querySelector('form.ft-driver-simple-sheet');
+  [...quick.querySelectorAll('button')].find(button=>button.textContent==='Editar').click();
+  await find(()=>quick.querySelectorAll('fieldset').length===3);
+  const number=[...quick.querySelectorAll('label')].find(label=>label.textContent==='Capacidade do conjunto (kg)').querySelector('input');
+  Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set.call(number,'40.000');
+  number.dispatchEvent(new window.Event('input',{bubbles:true}));
+  quick.querySelector('button[type=submit]').click();
+  await find(()=>quick.textContent.includes('Ficha salva.'));
+  assert.equal(window.quickSave.p_conjunto.capacidade,40000);
+  assert.equal(window.quickSave.p_veiculo,'vehicle');
   [...window.document.querySelectorAll('.ft-driver-head button')].find(button=>button.textContent.includes('VOLTAR À LISTA')).click();
   await find(()=>window.document.querySelector('.ft-driver-names'));
   const form=window.document.querySelector('form.ft-driver-form');
