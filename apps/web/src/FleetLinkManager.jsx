@@ -4,7 +4,7 @@ import {activeLink,canLink,driverName,parseFleetCapacity,plateKey,validPlate,veh
 import {isDriverDraftSelectable} from './pedidos-ft-drivers.mjs';
 import './frota-vinculos.css';
 
-const emptyVehicle={capacidade_kg:'',placa:'',proprietario_nome:'',carreta1:'',carreta2:'',carreta3:'',chave_pix:'',transportadora_nome:'',transportadora_cnpj:'',transportadora_whatsapp:''};
+const emptyVehicle={capacidade_kg:'',placa:'',proprietario_nome:'',carreta1:'',carreta2:'',carreta3:'',chave_pix:'',responsavel_documento:'',responsavel_whatsapp:'',transportadora_nome:'',transportadora_cnpj:'',transportadora_whatsapp:''};
 const emptyLink={motorista_operacional_id:'',veiculo_id:'',observacao:''};
 const pretty=v=>v?new Date(v).toLocaleString('pt-BR'):'';
 const vehicleNotices=v=>[!v.proprietario_nome?'Proprietário a conferir':null,!v.crlv_referencia?'CRLV a conferir':null,!v.rntrc?'RNTRC a conferir':null,!(Number(v.capacidade_kg)>0)?'Capacidade a conferir':null,v.ativo===false?'Veículo não liberado para transporte':null].filter(Boolean);
@@ -65,10 +65,10 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
   setBusy(true);setMessage('');
   try{
    await admin();
-   const result=await supabase.from('fc_veiculo_pix').select('chave_pix').eq('veiculo_id',row.id).maybeSingle();
+   const result=await supabase.from('fc_veiculo_pix').select('chave_pix,responsavel_documento,responsavel_whatsapp').eq('veiculo_id',row.id).maybeSingle();
    if(result.error)throw Error(result.error.message);
    const [carreta1='',carreta2='',carreta3='']=row.placas_carretas||[];
-   setVehicle({capacidade_kg:row.capacidade_kg==null?'':String(Number(row.capacidade_kg)),placa:row.placa,proprietario_nome:row.proprietario_nome||'',carreta1,carreta2,carreta3,chave_pix:result.data?.chave_pix||'',transportadora_nome:row.transportadora_nome||'',transportadora_cnpj:row.transportadora_cnpj||'',transportadora_whatsapp:row.transportadora_whatsapp||''});
+   setVehicle({capacidade_kg:row.capacidade_kg==null?'':String(Number(row.capacidade_kg)),placa:row.placa,proprietario_nome:row.proprietario_nome||'',carreta1,carreta2,carreta3,chave_pix:result.data?.chave_pix||'',responsavel_documento:result.data?.responsavel_documento||'',responsavel_whatsapp:result.data?.responsavel_whatsapp||'',transportadora_nome:row.transportadora_nome||'',transportadora_cnpj:row.transportadora_cnpj||'',transportadora_whatsapp:row.transportadora_whatsapp||''});
    setEditingVehicleId(row.id);
   }catch(e){setMessage(e.message);}
   finally{setBusy(false);}
@@ -108,7 +108,7 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    await admin();
    const args={
     p_placa:plate,p_proprietario:vehicle.proprietario_nome,p_carretas:carretas,p_pix:vehicle.chave_pix,
-    p_capacidade_kg:capacityKg,
+    p_capacidade_kg:capacityKg,p_responsavel:{documento:vehicle.responsavel_documento,whatsapp:vehicle.responsavel_whatsapp},
     p_transportadora:{nome:vehicle.transportadora_nome,cnpj:vehicle.transportadora_cnpj.replace(/\D/g,''),whatsapp:vehicle.transportadora_whatsapp.replace(/\D/g,'')}
    };
    if(!editingVehicleId&&(!selectedDriver||driverLink))throw Error('Selecione um motorista sem caminhão vinculado para gravar o conjunto.');
@@ -233,8 +233,14 @@ export default function FleetLinkManager({drivers=[],isAdmin=false,initialDriver
    <label>Capacidade máxima do conjunto (kg)<input type="text" inputMode="numeric" value={vehicle.capacidade_kg} onChange={e=>setVehicle(v=>({...v,capacidade_kg:e.target.value}))}/></label>
    {editingVehicleId&&<button type="button" disabled={busy||!(capacityKg>0)||
     capacityKg===Number(vehicleById.get(editingVehicleId)?.capacidade_kg)} onClick={saveCapacity}>Salvar somente a capacidade</button>}
-   <label>Nome completo do proprietário<input required value={vehicle.proprietario_nome} onChange={e=>setVehicle(v=>({...v,proprietario_nome:e.target.value}))}/></label>
-   <label>Chave Pix do frete<input required autoComplete="off" value={vehicle.chave_pix} onChange={e=>setVehicle(v=>({...v,chave_pix:e.target.value}))}/></label>
+   <fieldset className="ft-driver-form-group ft-driver-form-wide">
+   <legend>Responsável / proprietário</legend>
+   <div className="ft-driver-form-fields">
+   <label className="ft-driver-form-wide">Nome completo do proprietário<input required value={vehicle.proprietario_nome} onChange={e=>setVehicle(v=>({...v,proprietario_nome:e.target.value}))}/></label>
+   <label>CPF ou CNPJ do responsável<input inputMode="numeric" value={vehicle.responsavel_documento} onChange={e=>setVehicle(v=>({...v,responsavel_documento:e.target.value}))}/></label>
+   <label>WhatsApp do responsável<input type="tel" value={vehicle.responsavel_whatsapp} onChange={e=>setVehicle(v=>({...v,responsavel_whatsapp:e.target.value}))}/></label>
+   <label className="ft-driver-form-wide">Chave Pix do frete<input required autoComplete="off" value={vehicle.chave_pix} onChange={e=>setVehicle(v=>({...v,chave_pix:e.target.value}))}/></label>
+   </div></fieldset>
    <details><summary>Transportadora (opcional)</summary>
    {[['transportadora_nome','Nome da transportadora'],['transportadora_cnpj','CNPJ da transportadora'],['transportadora_whatsapp','WhatsApp da transportadora']].map(([key,label])=><label key={key}>{label}<input value={vehicle[key]} onChange={e=>setVehicle(v=>({...v,[key]:e.target.value}))}/></label>)}
    </details>
