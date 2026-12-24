@@ -1,3 +1,4 @@
+import {BrandFilter,CustomerPrices,matchesProduct,priceRows,mergePrices,unitsPerPallet,ProductRow} from './ProductCatalog.jsx';
 import {productFields,restrictProductPrices} from './product-price-fields.mjs';
 import CentralCustomers, {excludeCentralCustomer} from './CentralCustomers.jsx';
 import CommercialCapture from './CommercialCapture.jsx';
@@ -3669,7 +3670,7 @@ export function Balcao({ data, onChange, onCommit, currentUser, onOpenBoleto, in
   );
   const tabela = Number(p?.precoTabela || 0),
     desconto = Number(regra?.descontoPct || 0),
-    preco = tabela * (1 - desconto / 100),
+    preco = Number(regra?.precoFinal ?? tabela * (1 - desconto / 100)),
     min = Number(p?.precoMinimo || 0);
   const tabelaFretes = data.fretesVendaBalcao || [];
   const regraFrete = tabelaFretes.find(
@@ -6543,7 +6544,7 @@ function VendasExternas({ data, onChange, currentUser }) {
   );
   const base = Number(regra?.precoTabela ?? p?.precoTabela ?? 0),
     desc = Number(regra?.descontoPct || 0),
-    preco = base * (1 - desc / 100),
+    preco = Number(regra?.precoFinal ?? base * (1 - desc / 100)),
     min = Number(p?.precoMinimo || 0);
   function addItem() {
     if (!p || !qtd || Number(qtd) <= 0)
@@ -10224,7 +10225,7 @@ function DistribuirCargaModal({ carga, data, onClose, onChange, currentUser }) {
         `DISTRIBUIÇÃO BLOQUEADA: ${p.nome} POSSUI ${limite} SACOS NA CARGA E A NOVA SOMA SERIA ${ja + q}.`,
       );
     const sacosPorPallet = Number(
-        p.sacosPorPallet || p.quantidadePorPallet || p.qtdPorPallet || 0,
+        unitsPerPallet(p),
       ),
       palletSug =
         linha.qtdPallets !== ""
@@ -10856,8 +10857,8 @@ const META = {
       ["descontoPct", "DESCONTO %", "number"],
       ["precoVendaSugerido", "PREÇO VENDA SUGERIDO R$", "number"],
       ["margemSugerida", "MARGEM SUGERIDA %", "number"],
-      ["precoTabela", "PREÇO DE TABELA R$", "number"],
-      ["precoNegociado", "PREÇO NEGOCIADO R$", "number"],
+      ["precoTabela", "VENDA AO CLIENTE · TABELA R$", "number"],
+      ["precoNegociado", "COMPRA · PREÇO NEGOCIADO R$", "number"],
       ["precoNegociadoCsnDireto", "PREÇO NEGOCIADO CSN DIRETO R$", "number"],
       ["precoNegociadoCsnFibra", "PREÇO NEGOCIADO CSN FIBRA R$", "number"],
       ["freteBalcaoPorSaco", "FRETE DE ENTREGA POR UNIDADE R$", "number"],
@@ -11035,6 +11036,8 @@ function CadModal({
     return () => { clearTimeout(timer); cnpjRequest.current++; };
   }, [type, edit, cnpjDocument]);
   const [filtroFinalidade, setFiltroFinalidade] = useState("REVENDA");
+  const [productBrand,setProductBrand]=useState('');
+  const [customerPrices,setCustomerPrices]=useState({});
   const [filtroCategoria, setFiltroCategoria] = useState("TODAS");
   const [obraCliente, setObraCliente] = useState({
     nome: "",
@@ -11067,7 +11070,7 @@ function CadModal({
       const registro = {
         ...(atual || {}), id: atual?.id || uid("pcp"), clienteId: edit,
         produtoId: produto.id, precoTabela: Number(produto.precoTabela || 0),
-        descontoPct, atualizadoEm: nowISO(),
+        descontoPct, precoFinal:null, atualizadoEm: nowISO(),
       };
       return {
         ...d,
@@ -11088,14 +11091,16 @@ function CadModal({
   }
   const filtered = list.filter(
     (x) =>
+      (type !== "produtos" || matchesProduct(x,productBrand,search)) &&
       (type !== "produtos" || filtroFinalidade === "TODOS" || upper(x.finalidade || "REVENDA") === filtroFinalidade) &&
       (type !== "produtos" || filtroCategoria === "TODAS" || upper(x.categoria || "OUTROS") === filtroCategoria) &&
-      (!norm(search) ||
+      (type==="produtos" || !norm(search) ||
       Object.values(x).some((v) =>
         norm(Array.isArray(v) ? v.join(" ") : v).includes(norm(search)),
       )),
   );
   const begin = (x) => {
+    setCustomerPrices({});
     setCentralSelectedDoc("");
     cnpjRequest.current++;
     cnpjAttempt.current = x && !customerAddressError(x) ? String(x.documento || '').replace(/\D/g, '') : '';
@@ -11299,6 +11304,8 @@ function CadModal({
     }
     if (type === "produtos") {
       restrictProductPrices(obj);
+      if(obj.palletQtd&&(!Number.isSafeInteger(Number(obj.palletQtd))||Number(obj.palletQtd)<0))return alert('Informe uma quantidade inteira e positiva por palete.');
+      if(!Number(obj.palletQtd)&&unitsPerPallet(obj))obj.palletQtd=unitsPerPallet(obj);
       obj.finalidade = upper(obj.finalidade || "REVENDA");
       obj.categoria = upper(obj.categoria || "OUTROS");
       if (!["REVENDA","USO E CONSUMO","IMOBILIZADO"].includes(obj.finalidade)) return alert("SELECIONE UMA FINALIDADE VÁLIDA.");
@@ -11318,6 +11325,11 @@ function CadModal({
     )
       return;
     const newId = edit === "new" ? uid(type.slice(0, 3)) : edit;
+    let productPrices;
+    if(type==='produtos'&&isAdmin&&Object.keys(customerPrices).length){
+      try{productPrices=mergePrices(data,{...obj,id:newId},priceRows(customerPrices));}
+      catch(error){return alert(error.message);}
+    }
     const anteriorCliente =
       type === "clientes" && edit !== "new"
         ? list.find((x) => x.id === edit)
@@ -11333,7 +11345,7 @@ function CadModal({
     onChange((d) => ({
       ...d,
       [type]: next,
-      precosClientes:
+      precosClientes: productPrices ?? (
         type === "clientes" && edit === "new"
           ? [
               ...(d.precosClientes || []),
@@ -11343,7 +11355,7 @@ function CadModal({
                 atualizadoEm: nowISO(),
               })),
             ]
-          : d.precosClientes || [],
+          : d.precosClientes || []),
       auditoria: trocaVendedor
         ? [
             ...(d.auditoria || []),
@@ -11514,7 +11526,7 @@ function CadModal({
           className="uppercase"
           value={search}
           onChange={(e) => setSearch(upper(e.target.value))}
-          placeholder="🔎 BUSCAR..."
+          placeholder={type==="produtos"?"Buscar produto, marca ou código":"🔎 BUSCAR..."}
         />}
         <button
           type="button"
@@ -11538,9 +11550,11 @@ function CadModal({
             setCentralSelectedDoc(row.documento);
           }} />
       )}
-      {type === "produtos" && <div className="cadToolbar"><select value={filtroFinalidade} onChange={(e)=>setFiltroFinalidade(e.target.value)}><option>TODOS</option><option>REVENDA</option><option>USO E CONSUMO</option><option>IMOBILIZADO</option></select><select value={filtroCategoria} onChange={(e)=>setFiltroCategoria(e.target.value)}><option>TODAS</option><option>CIMENTO</option><option>ARGAMASSA</option><option>CAL</option><option>REJUNTE</option><option>ADITIVOS</option><option>IMPERMEABILIZANTE</option><option>OUTROS</option></select></div>}
+      {type === "produtos" && !edit && <div className="cadToolbar" style={{display:'flex',flexWrap:'wrap',gap:8}}><BrandFilter products={list} value={productBrand} onChange={setProductBrand}/><select aria-label="Finalidade" value={filtroFinalidade} onChange={(e)=>setFiltroFinalidade(e.target.value)}><option>TODOS</option><option>REVENDA</option><option>USO E CONSUMO</option><option>IMOBILIZADO</option></select><select value={filtroCategoria} onChange={(e)=>setFiltroCategoria(e.target.value)}><option>TODAS</option><option>CIMENTO</option><option>ARGAMASSA</option><option>CAL</option><option>REJUNTE</option><option>ADITIVOS</option><option>IMPERMEABILIZANTE</option><option>OUTROS</option></select></div>}
+      {type==='produtos'&&!edit&&<p role="status">{filtered.length} produto(s) · Toque no nome para editar</p>}
       {edit && (
         <div className="editBox">
+          {type==='produtos'&&isAdmin&&<CustomerPrices key={edit} data={data} product={f} values={customerPrices} onChange={setCustomerPrices}/>}
           <DossieBox
             data={data}
             onChange={onChange}
@@ -11819,7 +11833,8 @@ function CadModal({
                   />
                 ) : t === "number" ? (
                   <input
-                    type="number"
+                    type="number" step={k==='palletQtd'?'1':'any'}
+                    placeholder={k==='palletQtd'&&unitsPerPallet(f)?'Automático · '+unitsPerPallet(f):undefined}
                     value={f[k] ?? ""}
                     onChange={(e) =>
                       setF((x) => ({ ...x, [k]: e.target.value }))
@@ -11867,7 +11882,7 @@ function CadModal({
                   const regra = regrasPrecoCliente.find((r) => r.produtoId === produto.id);
                   const tabela = Number(produto.precoTabela || 0);
                   const desconto = Number(regra?.descontoPct || 0);
-                  const final = tabela * (1 - desconto / 100);
+                  const final = Number(regra?.precoFinal ?? tabela * (1 - desconto / 100));
                   return <div className="cadRow" key={produto.id}>
                     <div><b>{produto.marca ? `${produto.marca} • ` : ""}{produto.nome}</b><small>TABELA {money(tabela)} • DESCONTO {desconto}% • PREÇO FINAL {money(final)}</small></div>
                     <label>DESCONTO %<input type="number" min="0" max="100" step="0.01" disabled={!isAdmin} value={desconto} onChange={(e) => alterarDescontoClienteProduto(produto, e.target.value)} /></label>
@@ -12233,7 +12248,7 @@ function CadModal({
         </div>
       )}
       {!edit && (type === "clientes" ? <details className="registry-legacy-section"><summary>Cadastros operacionais existentes ({list.length})</summary><input className="uppercase" value={search} onChange={e=>setSearch(upper(e.target.value))} placeholder="Buscar nos cadastros operacionais" /><div className="registry-compact-list">{filtered.slice(legacyPage*12,legacyPage*12+12).map(x=><div key={x.id} className={`registry-compact-row ${x.ativo===false?"inactive":""}`}><div><b>{customerName(x)||x.nome}</b><small>{[x.cidade,x.uf,x.documento].filter(Boolean).join(" • ")||"Dados a completar"}</small><small>{x.ativo===false?"Inativo":"Ativo"}</small></div><button className="ghost dark" onClick={()=>begin(x)}>Editar</button><details className="registry-compact-actions"><summary aria-label="Mais ações">⋯</summary><div><button className="secondary" onClick={()=>toggle(x.id)}>{x.ativo===false?"Ativar":"Desativar"}</button>{isAdmin&&<button className="dangerBtn" onClick={()=>removeRecord(x)}>Excluir</button>}</div></details></div>)}</div><div className="central-customer-pages"><button className="ghost dark" disabled={legacyPage===0} onClick={()=>setLegacyPage(p=>p-1)}>Anterior</button><span>Página {legacyPage+1}</span><button className="ghost dark" disabled={(legacyPage+1)*12>=filtered.length} onClick={()=>setLegacyPage(p=>p+1)}>Próxima</button></div></details> : <div className="cadList">
-        {filtered.map((x) => (
+        {filtered.map((x) => type==="produtos"?<ProductRow key={x.id} item={x} edit={()=>begin(x)} toggle={()=>toggle(x.id)} remove={isAdmin?()=>removeRecord(x):null}/> : (
           <div
             className={`cadRow ${x.ativo === false ? "inactive" : ""}`}
             key={x.id}
