@@ -1,3 +1,4 @@
+import {DEFAULT_SALE_TABLE,DEFAULT_CUSTOMER_DISCOUNT,discountedPrice,ensureCustomerPrices,validDiscount} from './customer-pricing.mjs';
 import {DEFAULT_CUSTOMER_CREDIT,withCustomerCredit} from './customer-credit.mjs';
 import {DEFAULT_CUSTOMER_TERM,customerDefaultTerm,customerTermText,withCustomerTerm,sharedPaymentTerms} from './supplier-terms-selection.mjs';
 import {BrandFilter,CustomerPrices,matchesProduct,priceRows,mergePrices,unitsPerPallet,ProductRow} from './ProductCatalog.jsx';
@@ -6544,7 +6545,7 @@ function VendasExternas({ data, onChange, currentUser }) {
   const regra = (data.precosClientes || []).find(
     (x) => x.clienteId === clienteId && x.produtoId === produtoId,
   );
-  const base = Number(regra?.precoTabela ?? p?.precoTabela ?? 0),
+  const base = Number(p?.precoTabela ?? regra?.precoTabela ?? 0),
     desc = Number(regra?.descontoPct || 0),
     preco = Number(regra?.precoFinal ?? base * (1 - desc / 100)),
     min = Number(p?.precoMinimo || 0);
@@ -10192,7 +10193,7 @@ function DistribuirCargaModal({ carga, data, onClose, onChange, currentUser }) {
     );
     const tabela = Number(produto?.precoTabela || 0);
     const desconto = Number(regra?.descontoPct || 0);
-    return { tabela, desconto, final: tabela * (1 - desconto / 100) };
+    return { tabela, desconto, final: Number(regra?.precoFinal ?? discountedPrice(tabela, desconto)) };
   };
   const precoLinha = precoAutorizado(linha.clienteId, linha.produtoId);
   const qtdBaseProduto = (pid) => {
@@ -10844,7 +10845,7 @@ const META = {
       ["cest", "CEST"],
       ["custoTon", "CUSTO BASE / TONELADA R$", "number"],
       ["freteTon", "FRETE PADRÃO R$/T (FOB)", "number"],
-      ["descontoPct", "DESCONTO %", "number"],
+      ["descontoPct", "DESCONTO NA COMPRA %", "number"],
       ["precoVendaSugerido", "PREÇO VENDA SUGERIDO R$", "number"],
       ["margemSugerida", "MARGEM SUGERIDA %", "number"],
       ["precoTabela", "VENDA AO CLIENTE · TABELA R$", "number"],
@@ -11052,7 +11053,8 @@ function CadModal({
   );
   function alterarDescontoClienteProduto(produto, valor) {
     if (!isAdmin) return alert("SOMENTE ADMIN/MASTER PODE ALTERAR PREÇOS DO CLIENTE.");
-    const descontoPct = Math.max(0, Math.min(100, Number(valor || 0)));
+    if(!validDiscount(valor))return alert('Informe um desconto entre 0 e 100%.');
+    const descontoPct=Number(valor);
     onChange((d) => {
       const atual = (d.precosClientes || []).find(
         (r) => r.clienteId === edit && r.produtoId === produto.id,
@@ -11295,6 +11297,9 @@ function CadModal({
     }
     if (type === "produtos") {
       restrictProductPrices(obj);
+      if(obj.precoTabela==null||obj.precoTabela==='')obj.precoTabela=DEFAULT_SALE_TABLE;
+      obj.precoTabela=Number(obj.precoTabela);
+      if(!Number.isFinite(obj.precoTabela)||obj.precoTabela<0)return alert('Confira o preço de tabela.');
       if(obj.palletQtd&&(!Number.isSafeInteger(Number(obj.palletQtd))||Number(obj.palletQtd)<0))return alert('Informe uma quantidade inteira e positiva por palete.');
       if(!Number(obj.palletQtd)&&unitsPerPallet(obj))obj.palletQtd=unitsPerPallet(obj);
       obj.finalidade = upper(obj.finalidade || "REVENDA");
@@ -11336,17 +11341,7 @@ function CadModal({
     onChange((d) => ({
       ...d,
       [type]: next,
-      precosClientes: productPrices ?? (
-        type === "clientes" && edit === "new"
-          ? [
-              ...(d.precosClientes || []),
-              ...(d.produtos || []).filter((p) => p.ativo !== false && upper(p.finalidade || "REVENDA") === "REVENDA").map((p) => ({
-                id: uid("pcp"), clienteId: newId, produtoId: p.id,
-                precoTabela: Number(p.precoTabela || 0), descontoPct: 0,
-                atualizadoEm: nowISO(),
-              })),
-            ]
-          : d.precosClientes || []),
+      precosClientes: ensureCustomerPrices(d,type,{...obj,id:newId},productPrices??d.precosClientes??[]),
       auditoria: trocaVendedor
         ? [
             ...(d.auditoria || []),
@@ -11834,7 +11829,7 @@ function CadModal({
                   <input
                     type="number" step={k==='palletQtd'?'1':'any'}
                     placeholder={k==='palletQtd'&&unitsPerPallet(f)?'Automático · '+unitsPerPallet(f):undefined}
-                    value={f[k] ?? ""}
+                    value={f[k] ?? (type==="produtos"&&k==="precoTabela"?DEFAULT_SALE_TABLE:"")}
                     onChange={(e) =>
                       setF((x) => ({ ...x, [k]: e.target.value }))
                     }
@@ -11884,7 +11879,7 @@ function CadModal({
                   const final = Number(regra?.precoFinal ?? tabela * (1 - desconto / 100));
                   return <div className="cadRow" key={produto.id}>
                     <div><b>{produto.marca ? `${produto.marca} • ` : ""}{produto.nome}</b><small>TABELA {money(tabela)} • DESCONTO {desconto}% • PREÇO FINAL {money(final)}</small></div>
-                    <label>DESCONTO %<input type="number" min="0" max="100" step="0.01" disabled={!isAdmin} value={desconto} onChange={(e) => alterarDescontoClienteProduto(produto, e.target.value)} /></label>
+                    <label>DESCONTO %<input type="number" min="0" max="100" step="0.01" disabled={!isAdmin} inputMode="decimal" key={String(desconto)} defaultValue={desconto} onFocus={e=>e.target.select()} onBlur={e=>{if(!validDiscount(e.target.value)){e.target.value=String(desconto);return;}if(Number(e.target.value)!==desconto||regra?.precoFinal!=null&&e.target.value!==String(desconto))alterarDescontoClienteProduto(produto,e.target.value);}} /></label>
                   </div>;
                 })}
               </div>
@@ -12478,6 +12473,11 @@ function NewSale({ data, onClose, onSave, onDataChange }) {
   const [itens, setItens] = useState([]);
   const [quick, setQuick] = useState(false);
   const p = (data.produtos || []).find((x) => x.id === produtoId);
+  useEffect(()=>{
+    if(!p||!clienteId){setPreco('');return;}
+    const r=(data.precosClientes||[]).find(x=>x.clienteId===clienteId&&x.produtoId===produtoId&&x.ativo!==false);
+    setPreco(r?.precoFinal??discountedPrice(p.precoTabela??DEFAULT_SALE_TABLE,r?.descontoPct??DEFAULT_CUSTOMER_DISCOUNT));
+  },[clienteId,produtoId]);
   function add() {
     if (!p || !qtd || Number(qtd) <= 0)
       return alert("SELECIONE PRODUTO E QUANTIDADE.");
@@ -12521,6 +12521,7 @@ function NewSale({ data, onClose, onSave, onDataChange }) {
             onDataChange((d) => ({
               ...d,
               clientes: [...(d.clientes || []), withCustomerCredit(c)],
+              precosClientes: ensureCustomerPrices(d,"clientes",c),
             }));
             setClienteId(c.id);
             setDestino(

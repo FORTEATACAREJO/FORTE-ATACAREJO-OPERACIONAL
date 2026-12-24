@@ -1,3 +1,4 @@
+import {DEFAULT_SALE_TABLE,DEFAULT_CUSTOMER_DISCOUNT,discountedPrice,ensureCustomerPrices,validDiscount} from './customer-pricing.mjs';
 import {DEFAULT_CUSTOMER_CREDIT,withCustomerCredit} from './customer-credit.mjs';
 import {BrandFilter,CustomerPrices,matchesProduct,priceRows,unitsPerPallet} from './ProductCatalog.jsx';
 import {productFields,restrictProductPrices} from './product-price-fields.mjs';
@@ -16,7 +17,7 @@ import {customerDisplayName,customerMatches} from './customer-search.mjs';
 
 const fields={
  produtos:[
- ['codigoInterno','Código interno'],['nome','Produto'],['marca','Marca / fornecedor'],['finalidade','Finalidade'],['categoria','Categoria'],['pesoKg','Peso unitário (kg)','number'],['unidadeVenda','Unidade de venda'],['unidadeMedida','Unidade de medida'],['codigoFornecedor','Código / referência do fornecedor'],['nomeExatoContador','Descrição fiscal / contador'],['ncm','NCM'],['cest','CEST'],['custoTon','Custo base por tonelada (R$)','number'],['freteTon','Frete padrão (R$/t)','number'],['descontoPct','Desconto (%)','number'],['precoVendaSugerido','Preço sugerido (R$)','number'],['margemSugerida','Margem sugerida (%)','number'],['precoTabela','Venda ao cliente · tabela (R$)','number'],['precoNegociado','Compra · preço negociado (R$)','number'],['precoNegociadoCsnDireto','Preço CSN Direto (R$)','number'],['precoNegociadoCsnFibra','Preço CSN Fibra (R$)','number'],['freteBalcaoPorSaco','Frete por unidade (R$)','number'],['palletQtd','Quantidade por palete','number'],['modalidade','Modalidade CIF/FOB'],['ultimaAtualizacaoCusto','Última atualização de custo'],['observacoes','Observações']
+ ['codigoInterno','Código interno'],['nome','Produto'],['marca','Marca / fornecedor'],['finalidade','Finalidade'],['categoria','Categoria'],['pesoKg','Peso unitário (kg)','number'],['unidadeVenda','Unidade de venda'],['unidadeMedida','Unidade de medida'],['codigoFornecedor','Código / referência do fornecedor'],['nomeExatoContador','Descrição fiscal / contador'],['ncm','NCM'],['cest','CEST'],['custoTon','Custo base por tonelada (R$)','number'],['freteTon','Frete padrão (R$/t)','number'],['descontoPct','Desconto na compra (%)','number'],['precoVendaSugerido','Preço sugerido (R$)','number'],['margemSugerida','Margem sugerida (%)','number'],['precoTabela','Venda ao cliente · tabela (R$)','number'],['precoNegociado','Compra · preço negociado (R$)','number'],['precoNegociadoCsnDireto','Preço CSN Direto (R$)','number'],['precoNegociadoCsnFibra','Preço CSN Fibra (R$)','number'],['freteBalcaoPorSaco','Frete por unidade (R$)','number'],['palletQtd','Quantidade por palete','number'],['modalidade','Modalidade CIF/FOB'],['ultimaAtualizacaoCusto','Última atualização de custo'],['observacoes','Observações']
  ],
  fornecedores:[
   ['nome','Fornecedor / marca'],['razaoSocial','Razão social'],['cnpj','CNPJ'],['inscricaoEstadual','Inscrição estadual'],
@@ -43,6 +44,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
  const selected=collection.find(r=>r.id===recordId);
  const [draft,setDraft]=useState(()=>mode==='new'?{ativo:true,...request.initialCustomer}:{...(selected||{})});
  const [negotiatedPrices,setNegotiatedPrices]=useState({});
+ const [discounts,setDiscounts]=useState({});
  const [brand,setBrand]=useState('');
  const saleProducts=(data.produtos||[]).filter(p=>p.ativo!==false&&(!request.productIds||request.productIds.includes(p.id)));
  const [error,setError]=useState('');
@@ -83,8 +85,8 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
   });
  }
  useEffect(()=>{const close=e=>{if(e.key==='Escape'&&!busy)onClose()};window.addEventListener('keydown',close);return()=>window.removeEventListener('keydown',close);},[onClose,busy]);
- function pick(row){setLookupStatus('');setRecordId(row.id);setDraft(structuredClone(row));setNegotiatedPrices({});setEditing(true);setError('');setRecordQuery('');}
- function create(){setLookupStatus('');setRecordId('');setDraft({ativo:true});setNegotiatedPrices({});setEditing(true);setError('');}
+ function pick(row){setLookupStatus('');setRecordId(row.id);setDraft(structuredClone(row));setNegotiatedPrices({});setDiscounts({});setEditing(true);setError('');setRecordQuery('');}
+ function create(){setLookupStatus('');setRecordId('');setDraft({ativo:true});setNegotiatedPrices({});setDiscounts({});setEditing(true);setError('');}
  function edit(){if(!selected)return;setDraft(structuredClone(selected));setEditing(true);setError('');}
  function setValue(key,value){setDraft(row=>({...row,[key]:value,...(key==='documento'&&digits(value)!==digits(row.documento)?{consultaCadastral:null}: {})}));}
  async function consultCustomer(refresh=false){
@@ -154,6 +156,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
    }
    if(kind==='produtos'){
     restrictProductPrices(item);
+    if(item.precoTabela==null||item.precoTabela==='')item.precoTabela=DEFAULT_SALE_TABLE;
     if(!Number(item.palletQtd)&&unitsPerPallet(item))item.palletQtd=unitsPerPallet(item);
     if(!String(item.marca||'').trim()||!(Number(item.pesoKg)>0))throw Error('Informe a marca e o peso unitário positivo.');
     if(item.palletQtd!==''&&item.palletQtd!=null&&(!Number.isSafeInteger(Number(item.palletQtd))||Number(item.palletQtd)<=0))throw Error('Quantidade por palete deve ser inteira e positiva.');
@@ -165,6 +168,10 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
    const savedId=recordId||'cad-'+crypto.randomUUID();
    const prices=kind==='clientes'?Object.entries(negotiatedPrices).filter(([,v])=>String(v).trim()).map(([produtoId,value])=>({produtoId,precoFinal:Number(String(value).replace(',','.'))})):[];
    if(prices.some(p=>!Number.isFinite(p.precoFinal)||p.precoFinal<=0||!saleProducts.some(x=>x.id===p.produtoId)))throw Error('Confira os preços negociados.');
+   if(kind==='clientes')for(const [produtoId,value] of Object.entries(discounts)){
+    if(!validDiscount(value))throw Error('Informe um desconto de 0 a 100% para cada produto alterado.');
+    prices.push({produtoId,descontoPct:Number(value)});
+   }
    await onSave(kind,{...item,id:savedId},selected||null,kind==='produtos'?priceRows(negotiatedPrices):prices);
    onClose();
   }catch(err){setError(err.message||'Não foi possível salvar o cadastro.');}finally{saveLock.current=false;setBusy(false);}
@@ -198,7 +205,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
     {kind==='clientes'&&<label>Limite de crédito (R$)<input type="number" min="0" step="0.01" inputMode="decimal" onFocus={e=>e.target.select()} value={draft.limiteCredito??DEFAULT_CUSTOMER_CREDIT} onChange={e=>setValue('limiteCredito',e.target.value)}/></label>}
     {kind==='clientes'&&<label>Prazo padrão negociado (dias)<input list="quick-customer-terms" maxLength={80} value={draft.condicaoPagamento??customerDefaultTerm(draft)} placeholder="7/14/21/28" onFocus={e=>e.target.select()} onChange={e=>setValue('condicaoPagamento',e.target.value)}/><datalist id="quick-customer-terms">{availableTerms.map(t=><option key={t} value={t}/>)}</datalist></label>}
     <div className="ft-quick-grid">
-     {(kind==='produtos'?productFields(fields.produtos,draft):fields[kind]||[]).filter(([key])=>kind!=='clientes'||['nome','razaoSocial','nomeFantasia','inscricaoEstadual','situacaoCadastral','regimeTributario'].includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} placeholder={key==='palletQtd'&&unitsPerPallet(draft)?'Automático · '+unitsPerPallet(draft):undefined} value={fieldValue(draft,key)} step={type==='number'?'any':undefined} onChange={e=>setValue(key,e.target.value)}/></label>)}
+     {(kind==='produtos'?productFields(fields.produtos,draft):fields[kind]||[]).filter(([key])=>kind!=='clientes'||['nome','razaoSocial','nomeFantasia','inscricaoEstadual','situacaoCadastral','regimeTributario'].includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} placeholder={key==='palletQtd'&&unitsPerPallet(draft)?'Automático · '+unitsPerPallet(draft):undefined} value={key==='precoTabela'&&kind==='produtos'?(draft[key]??DEFAULT_SALE_TABLE):fieldValue(draft,key)} step={type==='number'?'any':undefined} onChange={e=>setValue(key,e.target.value)}/></label>)}
      <label>Cadastro ativo<select value={draft.ativo===false?'nao':'sim'} onChange={e=>setValue('ativo',e.target.value==='sim')}><option value="sim">Sim</option><option value="nao">Não</option></select></label>
      {kind==='clientes'&&<label>UF<select value={draft.uf||''} onChange={e=>setValue('uf',e.target.value)}><option value="">Selecione</option>{CUSTOMER_UFS.map(uf=><option key={uf}>{uf}</option>)}</select></label>}
      {kind==='fornecedores'&&<>
@@ -230,7 +237,22 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
       <SupplierProductCatalog supplier={draft} catalogState={data} onChange={setDraft}/>
     </>}
     {kind==='clientes'&&<details className="ft-customer-section"><summary>Produtos e preços negociados</summary><fieldset className="ow-supplier-section">
-     {saleProducts.map(product=><label key={product.id}>{product.nome} — preço unitário (R$)<input inputMode="decimal" value={negotiatedPrices[product.id]??''} placeholder={(data.precosClientes||[]).find(p=>p.clienteId===recordId&&p.produtoId===product.id&&p.ativo!==false)?.precoFinal??''} onChange={e=>setNegotiatedPrices(old=>({...old,[product.id]:e.target.value}))}/></label>)}
+     {saleProducts.map(product=>{
+      const rule=(data.precosClientes||[]).find(p=>p.clienteId===recordId&&p.produtoId===product.id&&p.ativo!==false);
+      const pct=discounts[product.id]??rule?.descontoPct??DEFAULT_CUSTOMER_DISCOUNT;
+      const table=Number(product.precoTabela??DEFAULT_SALE_TABLE);
+      const fixed=negotiatedPrices[product.id]??(product.id in discounts?null:rule?.precoFinal);
+      return <div key={product.id}><strong>{product.nome}</strong>
+       <p>Tabela {table.toLocaleString('pt-BR',{style:'currency',currency:'BRL'})}</p>
+       <label>Desconto (%)<input type="number" min="0" max="100" step="0.01" value={pct} onFocus={e=>e.target.select()} onChange={e=>{
+        setDiscounts({...discounts,[product.id]:e.target.value});
+        setNegotiatedPrices(old=>{const next={...old};delete next[product.id];return next;});
+       }}/></label>
+       <label>Preço unitário (R$)<input inputMode="decimal" value={fixed??(validDiscount(pct)?discountedPrice(table,pct).toFixed(2).replace('.',','):'')} onFocus={e=>e.target.select()} onChange={e=>{
+        setNegotiatedPrices({...negotiatedPrices,[product.id]:e.target.value});
+        setDiscounts(old=>{const next={...old};delete next[product.id];return next;});
+       }}/></label></div>;
+     })}
     </fieldset></details>}
     {kind==='clientes'&&<details className="ft-customer-section"><summary>Condições de pagamento negociadas</summary><fieldset className="ow-supplier-section">
      <p>Marque apenas os prazos acordados com este cliente. Cada combinação é uma condição completa.</p>

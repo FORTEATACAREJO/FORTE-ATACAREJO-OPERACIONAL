@@ -1,0 +1,20 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {DEFAULT_SALE_TABLE,discountedPrice,ensureCustomerPrices} from '../apps/web/src/customer-pricing.mjs';
+import {salePrice} from '../supabase/functions/orders-workflow/domain.mjs';
+test('Tabela e desconto por cliente sem acumular desconto nem trocar preços individuais',()=>{
+ const data={produtos:[{id:'p',precoTabela:DEFAULT_SALE_TABLE}],clientes:[{id:'a'},{id:'b'}]};
+ data.precosClientes=ensureCustomerPrices(data,'produtos',data.produtos[0]);
+ assert.equal(data.precosClientes.length,2);
+ assert.equal(salePrice(data,'a','p'),40.5);
+ assert.equal(discountedPrice(45,10),40.5);
+ data.precosClientes[0].descontoPct=0;
+ data.precosClientes=ensureCustomerPrices(data,'clientes',data.clientes[0]);
+ assert.equal(salePrice(data,'a','p'),45);
+ assert.equal(salePrice(data,'b','p'),40.5);
+ data.precosClientes[0].precoFinal=39;
+ assert.equal(salePrice(data,'a','p'),39);
+ data.precosClientes=ensureCustomerPrices(data,'clientes',{id:'c'});
+ assert.equal(salePrice(data,'c','p'),40.5);
+ assert.equal(data.precosClientes.length,3);
+});
