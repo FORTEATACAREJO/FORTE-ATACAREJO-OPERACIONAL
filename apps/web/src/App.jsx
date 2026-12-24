@@ -1,3 +1,4 @@
+import {DEFAULT_CUSTOMER_TERM,customerDefaultTerm,customerTermText,withCustomerTerm,sharedPaymentTerms} from './supplier-terms-selection.mjs';
 import {BrandFilter,CustomerPrices,matchesProduct,priceRows,mergePrices,unitsPerPallet,ProductRow} from './ProductCatalog.jsx';
 import {productFields,restrictProductPrices} from './product-price-fields.mjs';
 import CentralCustomers, {excludeCentralCustomer} from './CentralCustomers.jsx';
@@ -10249,7 +10250,7 @@ function DistribuirCargaModal({ carga, data, onClose, onChange, currentUser }) {
         pesoKg: q * Number(p.pesoKg || 0),
         destino: upper(linha.destino || cli.cidade),
         condicaoPagamento:
-          linha.condicaoPagamento || cli.condicaoPagamento || "A VISTA",
+          customerTermText(linha.condicaoPagamento) || customerDefaultTerm(cli),
       },
     ]);
     setLinha((x) => ({
@@ -10497,7 +10498,7 @@ function DistribuirCargaModal({ carga, data, onClose, onChange, currentUser }) {
         <h3>DISTRIBUIÇÃO ENTRE CLIENTES</h3>
         <label>SELECIONAR VENDA PENDENTE
           <select value={vendaPendenteId} onChange={e=>setVendaPendenteId(e.target.value)}><option value="">SELECIONE...</option>{pendentes.filter(v=>!linhas.some(x=>x.origemVendaId===v.id)).map(v=><option key={v.id} value={v.id}>{v.numeroVenda||v.id} • {customerName(v, data.clientes || [])} • {v.produto} • {v.qtd} SC</option>)}</select>
-        </label><button type="button" className="secondary" onClick={()=>{const v=pendentes.find(x=>x.id===vendaPendenteId);if(!v)return;const p=(data.produtos||[]).find(x=>x.id===v.produtoId);const cliente=clientes.find(x=>x.id===v.clienteId);if(!p||!cliente)return alert("VENDA PENDENTE SEM PRODUTO OU CLIENTE VÁLIDO.");const ja=linhas.filter(x=>x.produtoId===p.id).reduce((a,x)=>a+Number(x.qtd||0),0);const gravado=vendasExistentes.filter(x=>x.produtoId===p.id&&x.origem==="DISTRIBUIÇÃO DA NF DA CARGA").reduce((a,x)=>a+Number(x.qtd||0),0);if(ja+Number(v.qtd||0)+gravado>qtdBaseProduto(p.id))return alert("A QUANTIDADE DESTA VENDA EXCEDE O SALDO DO PRODUTO NA NF.");setLinhas(a=>[...a,{...v,origemVendaId:v.id,cliente:cliente.nome,produto:p.nome,marca:p.marca,preco:Number(v.precoUnitario||v.preco||0),qtd:Number(v.qtd),destino:v.destino||cliente.cidade||"",condicaoPagamento:v.condicaoPagamento||cliente.condicaoPagamento||"A VISTA"}]);setVendaPendenteId("")}}>ADICIONAR VENDA PENDENTE</button>
+        </label><button type="button" className="secondary" onClick={()=>{const v=pendentes.find(x=>x.id===vendaPendenteId);if(!v)return;const p=(data.produtos||[]).find(x=>x.id===v.produtoId);const cliente=clientes.find(x=>x.id===v.clienteId);if(!p||!cliente)return alert("VENDA PENDENTE SEM PRODUTO OU CLIENTE VÁLIDO.");const ja=linhas.filter(x=>x.produtoId===p.id).reduce((a,x)=>a+Number(x.qtd||0),0);const gravado=vendasExistentes.filter(x=>x.produtoId===p.id&&x.origem==="DISTRIBUIÇÃO DA NF DA CARGA").reduce((a,x)=>a+Number(x.qtd||0),0);if(ja+Number(v.qtd||0)+gravado>qtdBaseProduto(p.id))return alert("A QUANTIDADE DESTA VENDA EXCEDE O SALDO DO PRODUTO NA NF.");setLinhas(a=>[...a,{...v,origemVendaId:v.id,cliente:cliente.nome,produto:p.nome,marca:p.marca,preco:Number(v.precoUnitario||v.preco||0),qtd:Number(v.qtd),destino:v.destino||cliente.cidade||"",condicaoPagamento:v.condicaoPagamento||customerDefaultTerm(cliente)}]);setVendaPendenteId("")}}>ADICIONAR VENDA PENDENTE</button>
         {itensNota.length>0&&<p className="note">ITENS DA NF: {itensNota.map(i=>i.nome+" "+i.qtd+" SC").join(" • ")}</p>}
         <div className="miniGrid">
           <Field label="CLIENTE">
@@ -10509,7 +10510,7 @@ function DistribuirCargaModal({ carga, data, onClose, onChange, currentUser }) {
                   ...x,
                   clienteId: e.target.value,
                   condicaoPagamento:
-                    cli?.condicaoPagamento || x.condicaoPagamento,
+                    customerDefaultTerm(cli),
                   destino: cli?.cidade || "",
                 }));
               }}
@@ -10579,18 +10580,8 @@ function DistribuirCargaModal({ carga, data, onClose, onChange, currentUser }) {
             </select>
           </Field>
           <Field label="CONDIÇÃO DE PAGAMENTO">
-            <select
-              value={linha.condicaoPagamento}
-              onChange={(e) =>
-                setLinha((x) => ({ ...x, condicaoPagamento: e.target.value }))
-              }
-            >
-              {(data.pagamentos || [])
-                .filter((x) => x.ativo !== false)
-                .map((p) => (
-                  <option key={p.id}>{p.descricao}</option>
-                ))}
-            </select>
+            <input list="distribution-terms" value={linha.condicaoPagamento} onFocus={e=>e.target.select()} onChange={e=>setLinha({...linha,condicaoPagamento:e.target.value})}/>
+            <datalist id="distribution-terms">{sharedPaymentTerms(data,'clientes').map(t=><option key={t} value={customerTermText(t)}/>)}</datalist>
           </Field>
           <button onClick={adicionar}>+ ADICIONAR CLIENTE / VENDA</button>
         </div>
@@ -10832,7 +10823,6 @@ const META = {
       ["cidade", "CIDADE"],
       ["uf", "UF"],
       ["contatoResponsavel", "CONTATO RESPONSÁVEL"],
-      ["condicaoPagamento", "CONDIÇÃO PADRÃO"],
       ["limiteCredito", "LIMITE DE CRÉDITO R$", "number"],
       ["linkLocalizacao", "LINK DA LOCALIZAÇÃO / MAPA"],
       ["vendedorResponsavelId", "VENDEDOR RESPONSÁVEL — PROTEGIDO"],
@@ -11268,7 +11258,7 @@ function CadModal({
     }
     if(type==='clientes'){
       const error=customerAddressError(obj);if(error)return alert(error);
-      obj=normalizeCustomerAddress(obj);
+      obj=withCustomerTerm(normalizeCustomerAddress(obj));
     }
     const duplicateError = registryConflict(type, obj, list, edit);
     if (duplicateError) return alert(duplicateError);
@@ -11572,6 +11562,11 @@ function CadModal({
               </span>
             </div>
           )}
+          {type==='clientes'&&<Field label="PRAZO PADRÃO NEGOCIADO (DIAS)">
+            <input type="text" list="customer-default-terms" maxLength={80} value={f.condicaoPagamento??DEFAULT_CUSTOMER_TERM} placeholder="7/14/21/28" onFocus={e=>e.target.select()} onChange={e=>setF({...f,condicaoPagamento:e.target.value})}/>
+            <datalist id="customer-default-terms">{sharedPaymentTerms(data,'clientes').map(t=><option key={t} value={customerTermText(t)}/>)}</datalist>
+            <small>Vencimentos em dias. Você pode mudar o prazo em cada venda.</small>
+          </Field>}
           {type === 'clientes' && cnpjStatus && <p className="note" role="status">{cnpjStatus}</p>}
           {type==='fornecedores'&&<><SupplierBuyerCodes supplier={f} units={data.unidades||[]} onChange={setF}/><SupplierProductCatalog supplier={f} products={data.produtos||[]} onChange={setF}/></>}
           <div className="miniGrid">
@@ -12472,7 +12467,7 @@ function NewCompraForte({ data, onClose, onSave }) {
 function NewSale({ data, onClose, onSave, onDataChange }) {
   const [clienteId, setClienteId] = useState("");
   const [destino, setDestino] = useState("");
-  const [condicaoPagamento, setCondicaoPagamento] = useState("14 DIAS");
+  const [condicaoPagamento, setCondicaoPagamento] = useState(DEFAULT_CUSTOMER_TERM);
   const [produtoId, setProdutoId] = useState("");
   const [qtd, setQtd] = useState("");
   const [preco, setPreco] = useState("");
@@ -12527,7 +12522,7 @@ function NewSale({ data, onClose, onSave, onDataChange }) {
             setDestino(
               c.cidade ? `${c.cidade}${c.uf ? ` - ${c.uf}` : ""}` : "",
             );
-            setCondicaoPagamento(c.condicaoPagamento || "14 DIAS");
+            setCondicaoPagamento(customerDefaultTerm(c));
             setQuick(false);
           }}
         />
@@ -12585,16 +12580,8 @@ function NewSale({ data, onClose, onSave, onDataChange }) {
           </select>
         </Field>
         <Field label="CONDIÇÃO DE PAGAMENTO">
-          <select
-            value={condicaoPagamento}
-            onChange={(e) => setCondicaoPagamento(e.target.value)}
-          >
-            {(data.pagamentos || [])
-              .filter((x) => x.ativo !== false)
-              .map((x) => (
-                <option key={x.id}>{x.descricao}</option>
-              ))}
-          </select>
+          <input list="direct-customer-terms" value={condicaoPagamento} onFocus={e=>e.target.select()} onChange={e=>setCondicaoPagamento(e.target.value)}/>
+          <datalist id="direct-customer-terms">{sharedPaymentTerms(data,'clientes').map(t=><option key={t} value={customerTermText(t)}/>)}</datalist>
         </Field>
       </div>
       <h3>PRODUTOS DA VENDA</h3>
@@ -12692,7 +12679,7 @@ function NewSale({ data, onClose, onSave, onDataChange }) {
         </button>
         <button
           onClick={() =>
-            onSave({ clienteId, destino, condicaoPagamento, itens })
+            onSave({ clienteId, destino, condicaoPagamento:customerTermText(condicaoPagamento)||DEFAULT_CUSTOMER_TERM, itens })
           }
         >
           GRAVAR PEDIDO
