@@ -1,3 +1,4 @@
+import {productFields,restrictProductPrices} from './product-price-fields.mjs';
 import {centralCustomerDraft,lookupCentralCustomer} from './central-customer.js';
 import CentralCustomers from './CentralCustomers.jsx';
 import {lazy,Suspense,useEffect,useState,useRef} from 'react';
@@ -149,6 +150,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
     if(item.uf&&!CUSTOMER_UFS.includes(item.uf))throw Error('Confira a UF informada.');
    }
    if(kind==='produtos'){
+    restrictProductPrices(item);
     if(!String(item.marca||'').trim()||!(Number(item.pesoKg)>0))throw Error('Informe a marca e o peso unitário positivo.');
     if(item.palletQtd!==''&&item.palletQtd!=null&&(!Number.isSafeInteger(Number(item.palletQtd))||Number(item.palletQtd)<=0))throw Error('Quantidade por palete deve ser inteira e positiva.');
    }
@@ -188,7 +190,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
     {kind==='clientes'&&<div className="ft-customer-lookup"><label>CPF ou CNPJ<input inputMode="numeric" value={draft.documento||''} onChange={e=>setValue('documento',e.target.value)} disabled={lookupBusy}/></label><div className="ft-quick-actions"><button type="button" className="ft-consult" disabled={busy||lookupBusy} onClick={()=>consultCustomer(false)}>{lookupBusy?'Consultando…':'Consultar cadastro'}</button>{draft.consultaCadastral&&<button type="button" className="secondary" disabled={busy||lookupBusy} onClick={()=>consultCustomer(true)}>Atualizar na API</button>}</div>{lookupStatus&&<p role="status">{lookupStatus}</p>}{draft.consultaCadastral?.consultadoEm&&<small>Fonte: CNPJ.ws · {new Date(draft.consultaCadastral.consultadoEm).toLocaleDateString('pt-BR')}</small>}</div>}
     <fieldset disabled={lookupBusy||busy} className="ft-customer-fieldset">
     <div className="ft-quick-grid">
-     {(fields[kind]||[]).filter(([key])=>kind!=='clientes'||['nome','razaoSocial','nomeFantasia','inscricaoEstadual','situacaoCadastral','regimeTributario'].includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} value={fieldValue(draft,key)} step={type==='number'?'any':undefined} onChange={e=>setValue(key,e.target.value)}/></label>)}
+     {(kind==='produtos'?productFields(fields.produtos,draft):fields[kind]||[]).filter(([key])=>kind!=='clientes'||['nome','razaoSocial','nomeFantasia','inscricaoEstadual','situacaoCadastral','regimeTributario'].includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} value={fieldValue(draft,key)} step={type==='number'?'any':undefined} onChange={e=>setValue(key,e.target.value)}/></label>)}
      <label>Cadastro ativo<select value={draft.ativo===false?'nao':'sim'} onChange={e=>setValue('ativo',e.target.value==='sim')}><option value="sim">Sim</option><option value="nao">Não</option></select></label>
      {kind==='clientes'&&<label>UF<select value={draft.uf||''} onChange={e=>setValue('uf',e.target.value)}><option value="">Selecione</option>{CUSTOMER_UFS.map(uf=><option key={uf}>{uf}</option>)}</select></label>}
      {kind==='fornecedores'&&<>
