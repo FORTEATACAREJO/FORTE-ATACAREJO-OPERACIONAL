@@ -55,7 +55,7 @@ const finishOSEditActions=new Set([
  'SUPPLIER_EDIT','LOAD_LOGISTICS_CORRECT','LOAD_SHIPMENT','LOADING_SAVE','SALE_PAYMENT_EDIT','FREIGHT_SAVE',
 ]);
 
-export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh,onSaveRegistry,renderHeading}){
+export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh,onSaveRegistry,renderHeading,renderTools}){
  const [stage,setStage]=useState(stages[0]),[loadId,setLoadId]=useState('');
  const [openOverview,setOpenOverview]=useState(true);
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
@@ -303,7 +303,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   {intakeBusy?'Buscando…':'Buscar no Gmail'}
  </button>;
  return <>
-  {renderHeading?renderHeading(searchButton,openOperationalLoad):searchButton}
+  {renderHeading?renderHeading(searchButton):searchButton}
   {intakeNotice&&(stage.id==='implantacao'||intakeManual.current)&&<p role="status" className="home-intake-notice">{intakeNotice}</p>}
   {canSync&&fiscalUnavailable&&<button type="button" className="secondary"
    onClick={()=>connectMailbox('CONNECT','Gmail Fiscal')}>Autorizar Gmail Fiscal</button>}
@@ -313,7 +313,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    </button>)}
   </nav>
   {stage&&<section className="card home-stage-panel" aria-label={stage.name}>
-   <h3 ref={stageHeading} tabIndex={-1}>{stage.id==='implantacao'?'Cargas a implantar':stage.name}{(selected?.numeroOS||draft?.os)&&' · '+(selected?.numeroOS||draft?.os)}</h3>
+   <h3 ref={stageHeading} tabIndex={-1}>{stage.id==='implantacao'?(allOpen&&!selected&&!draft?'OS em aberto':'Cargas a implantar'):stage.name}{(selected?.numeroOS||draft?.os)&&' · '+(selected?.numeroOS||draft?.os)}</h3>
    {error&&<p role="alert">{error}</p>}
    {message&&<p role="status">{message}</p>}
    {canEdit&&editLoad&&editSection?<section aria-label={'Editar '+editLoad.numeroOS}>
@@ -475,7 +475,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {stage.id==='implantacao'&&canSync&&customerMailbox&&<div>
      {!customerMailbox.authorized&&<button type="button" className="secondary" onClick={()=>connectMailbox('CONNECT_CUSTOMER_MAILBOX','Gmail Entradas Forte Atacarejo')}>Autorizar Gmail Entradas Forte Atacarejo</button>}
     </div>}
-    {allOpen?<h4>OS em aberto</h4>:<button type="button" className="secondary"
+    {!allOpen&&<button type="button" className="secondary"
      onClick={()=>{choose(stages[0]);setLoadId('');setOpenOverview(true);}}>Ver todas as OS em aberto</button>}
     <ul className="home-stage-queue">{queueEntries.map(({reservation:entry,load})=>{
      if(entry){
@@ -515,5 +515,6 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {!queueEntries.length&&<p>{allOpen?'Nenhuma OS em aberto.':'Nenhuma OS aguardando esta etapa.'}</p>}
    </>}
   </section>}
+  {renderTools?.(openOperationalLoad)}
  </>;
 }

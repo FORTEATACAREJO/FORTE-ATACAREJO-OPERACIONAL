@@ -37,17 +37,19 @@ export default function HomeCompactV47({onNewOrder,orderStages,loads=[],onOpenLo
   </ul>:<p role="status">Nenhuma OS encontrada.</p>)}
  </section>;
 
- const renderHeading=(search,openOperationalLoad)=><><div className="home-heading">
+ const renderHeading=search=><div className="home-heading">
    <h2>Operações</h2>
    {search}
    {onNewOrder&&<button type="button" className="home-new-order" onClick={onNewOrder}><Icon name="plus"/>Novo pedido</button>}
-  </div>{loadPanel(openOperationalLoad)}
+  </div>;
+ const renderTools=openOperationalLoad=><>{loadPanel(openOperationalLoad)}
   {shortcuts.length>0&&<nav className="home-work-shortcuts" aria-label="Atalhos de trabalho">
    {shortcuts.map(({id,label,open})=><button key={id} type="button" onClick={open}>{label}</button>)}
   </nav>}</>;
  return <div className="forte-home">
-  {isValidElement(orderStages)?cloneElement(orderStages,{renderHeading}):<>
+  {isValidElement(orderStages)?cloneElement(orderStages,{renderHeading,renderTools}):<>
    {renderHeading()}
+   {renderTools()}
    <p>Abra o menu para acessar os módulos disponíveis.</p>
   </>}
  </div>;
