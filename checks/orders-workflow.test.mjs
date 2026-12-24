@@ -1,7 +1,7 @@
 import {capacityCheck,supplierDispatchCapacity} from '../supabase/functions/orders-workflow/capacity.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyWorkflow,validDriver,matchingSupplierInvoices,matchingPalletInvoices,salePrice,supplierProducts,documentStatus,isResaleProduct,supplierCost,supplierExpeditions} from '../supabase/functions/orders-workflow/domain.mjs';
+import {palletQuantity,applyWorkflow,validDriver,matchingSupplierInvoices,matchingPalletInvoices,salePrice,supplierProducts,documentStatus,isResaleProduct,supplierCost,supplierExpeditions} from '../supabase/functions/orders-workflow/domain.mjs';
 import {MAX_PROTOCOL_LOADS,loadingRevision,pendingOSStage} from '../supabase/functions/orders-workflow/os-stages.mjs';
 import {protocolPDF} from '../apps/web/src/os-protocol-pdf.mjs';
 const p={user_id:'actor',empresa_id:'e',nome:'Admin',perfil:'MASTER',ativo:true,status_aprovacao:'APROVADO'};
@@ -112,7 +112,7 @@ test('entrega exige finalização real e cobrança real, não fila de boleto',()
 test('perfil motorista, cadastro pendente e senha temporária não operam',()=>{for(const patch of [{perfil:'MOTORISTA'},{status_aprovacao:'PENDENTE'},{trocar_senha:true}])assert.throws(()=>execute(base(),supplier,{...p,...patch}),/aprovado/);});
 test('arquivo de outra empresa não entra no dossiê',()=>assert.throws(()=>execute(confirmed(),{action:'DOCUMENT_ADD',cargaId:confirmed().cargas[0].id,categoria:'XML NF',path:'outra/file.xml',hash:'a'.repeat(64),filename:'NF.xml'}),/não localizada|outra empresa/));
 
-test('pallets usam quantidade cadastrada, arredondam automaticamente e ignoram valor manual',()=>{const s=execute(base(),{...supplier,regraPallets:'Com pallets',palletQuantidade:999,capacityConfirmation:capacityCheck(base().motoristas[0],5050).snapshot,itens:[{produtoId:'p',qtd:101}]}).state;assert.equal(s.comprasFornecedor[0].palletQuantidade,3);assert.equal(s.comprasFornecedor[0].nfPalletsAplica,true);const missing=base();delete missing.produtos[0].palletQtd;assert.throws(()=>execute(missing,{...supplier,regraPallets:'Com pallets'}),/quantidade por pallet/);});
+test('pallets usam quantidade cadastrada, arredondam automaticamente e ignoram valor manual',()=>{const s=execute(base(),{...supplier,regraPallets:'Com pallets',palletQuantidade:999,capacityConfirmation:capacityCheck(base().motoristas[0],5050).snapshot,itens:[{produtoId:'p',qtd:101}]}).state;assert.equal(s.comprasFornecedor[0].palletQuantidade,3);assert.equal(s.comprasFornecedor[0].nfPalletsAplica,true);const missing=base();delete missing.produtos[0].palletQtd;assert.equal(execute(missing,{...supplier,regraPallets:'Com pallets'}).state.comprasFornecedor[0].palletQuantidade,20);missing.produtos[0].pesoKg=25;assert.throws(()=>palletQuantity(missing,supplier.itens,'Com pallets'),/quantidade por pallet/);});
 test('custo vem exclusivamente do produto e falta de preço negociado bloqueia inclusive administrador',()=>{const s=base();s.produtos[0].precoNegociado=25;assert.equal(execute(s,supplier).state.comprasFornecedor[0].itens[0].custoUnitario,25);delete s.produtos[0].precoNegociado;assert.throws(()=>execute(s,supplier),/preço negociado/);assert.throws(()=>execute(base(),{...supplier,itens:[{produtoId:'p',qtd:800,custoUnitario:1}]}),/Preço negociado mudou/);});
 
 import {filterOrders,driverSnapshot,mayReadDriverPayment} from '../supabase/functions/orders-workflow/complements.mjs';
