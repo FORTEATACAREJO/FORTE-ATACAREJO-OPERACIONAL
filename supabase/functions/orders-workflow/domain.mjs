@@ -97,7 +97,18 @@ export function supplierCost(s,id,product,mode='PADRAO',origin='',unitId='') {
  const p=arr(s,'produtos').find(p=>p.id===product);
  return mode==='CSN_DIRETO'?p?.precoNegociadoCsnDireto:mode==='CSN_FIBRA'?p?.precoNegociadoCsnFibra:p?.precoNegociado;
 }
-export function palletQuantity(s,items,rule) {if(rule===PALLETS[1])return 0;return (items||[]).reduce((total,i)=>{const p=arr(s,'produtos').find(p=>p.id===i.produtoId),q=Number(i.qtd||0);if(!q)return total;const per=Number(p?.palletQtd||p?.qtdPorPallet||p?.sacosPorPallet||p?.unidadesPorPallet);if(!Number.isSafeInteger(per)||per<=0)fail('Cadastre a quantidade por pallet do produto '+(p?.nome||'selecionado')+'.');return total+Math.ceil(q/per);},0);}
+export function unitsPerPallet(p){
+ if(!p)return 0;
+ const configured=[p.palletQtd,p.qtdPorPallet,p.sacosPorPallet,p.unidadesPorPallet,p.quantidadePorPallet].map(Number).find(n=>Number.isSafeInteger(n)&&n>0);
+ if(configured)return configured;
+ const name=norm(p.nome||''),category=norm(p.categoria||'');
+ if(/ARGAMASSA|\bARGA\b|\bMASSA PRONTA\b/.test(category+' '+name))return 100;
+ const kg=Number(p.pesoKg)||Number(name.match(/\b(40|50)\s*KG\b/)?.[1]);
+ if(kg===40)return 50;
+ if(kg===50)return 40;
+ return 0;
+}
+export function palletQuantity(s,items,rule) {if(rule===PALLETS[1])return 0;return (items||[]).reduce((total,i)=>{const p=arr(s,'produtos').find(p=>p.id===i.produtoId),q=Number(i.qtd||0);if(!q)return total;const per=unitsPerPallet(p);if(!Number.isSafeInteger(per)||per<=0)fail('Cadastre a quantidade por pallet do produto '+(p?.nome||'selecionado')+'.');return total+Math.ceil(q/per);},0);}
 export function salePrice(s,client,product,loadId,purchaseItems){
  const p=arr(s,'produtos').find(x=>x.id===product);
  const negotiated=arr(s,'precosClientes').find(x=>active(x)&&x.clienteId===client&&x.produtoId===product);
@@ -888,7 +899,19 @@ export function applyWorkflow(original,b,p,{id,at}){
  }else if(b.action==='SALE_UNLINK'){
   result=unlinkSale(s,load(),b.vendaId,p,{id,at,motivo:b.motivo});
  }else if(b.action==='DOCUMENT_ADD'){
-  const c=b.cargaId?load():null,o=b.compraFornecedorId?arr(s,'comprasFornecedor').find(x=>x.id===b.compraFornecedorId):null;const sales=b.vendaId?arr(s,'vendas').filter(v=>v.id===b.vendaId||v.grupoPedidoId===b.vendaId):[];if(!c&&!o&&!sales.length)fail('Selecione a venda, pedido ou carga.');if(CLIENT_BILLING_DOCUMENTS.includes(b.categoria)){if(!c||(c.finalizadaEm&&(b.complementoOS!==true||b.recebimentoDinheiro))||/CANCELAD/i.test(c.status||'')||!sales.length||sales.some(v=>/CANCELAD/i.test(v.status||'')||!(v.cargaId===c.id||!v.cargaId&&(c.vendaIds||[]).includes(v.id))||!v.clienteId||v.clienteId!==sales[0].clienteId))fail('Documento de faturamento deve pertencer a uma venda ativa do mesmo cliente e da mesma carga.');if(!privileged(p)&&p.permissoes?.faturamento!==true)fail('Sem autorização para anexar documentos de faturamento.');}if(b.categoria==='COMPROVANTE FRETE'&&(!c?.motoristaId||c.modalidadeFrete==='CIF'||(c.finalizadaEm&&b.complementoOS!==true)||c.status==='CANCELADA'))fail('Selecione uma carga FOB em andamento com motorista antes de anexar o comprovante.');if(!DOCUMENTS.includes(b.categoria))fail('Categoria inválida.');const path=text(b.path,'arquivo'),hash=text(b.hash,'hash do arquivo');if(!path.startsWith(p.empresa_id+'/')||!/^[a-f0-9]{64}$/.test(hash))fail('Arquivo inválido ou de outra empresa.');const existing=arr(s,'documentos').find(d=>d.cargaId===(c?.id||'')&&d.compraFornecedorId===(o?.id||'')&&d.vendaId===(b.vendaId||'')&&d.categoria===b.categoria&&d.hash===hash);if(existing?.ordemAnterior)fail('Este comprovante pertence a uma revisão anterior da ordem. Anexe o comprovante do novo envio.');
+  const c=b.cargaId?load():null,o=b.compraFornecedorId?arr(s,'comprasFornecedor').find(x=>x.id===b.compraFornecedorId):null;const sales=b.vendaId?arr(s,'vendas').filter(v=>v.id===b.vendaId||v.grupoPedidoId===b.vendaId):[];if(!c&&!o&&!sales.length)fail('Selecione a venda, pedido ou carga.');
+  const destinationOnly=!b.vendaId&&!!b.clienteId&&CLIENT_PAYMENT_DOCUMENTS.includes(b.categoria);
+  if(destinationOnly){
+   if(!c||b.compraFornecedorId||b.recebimentoDinheiro||c.destinoTipo==='GALPÃO'||
+      ![c.clienteDestinoId,...(c.clientesDestinoIds||[])].includes(b.clienteId)||
+      !arr(s,'clientes').some(x=>x.id===b.clienteId&&x.ativo!==false)||
+      arr(s,'vendas').some(v=>v.clienteId===b.clienteId&&!/CANCELAD/i.test(v.status||'')&&!v.excluidaEm&&(v.cargaId===c.id||!v.cargaId&&(c.vendaIds||[]).includes(v.id))))
+    fail('Escolha o cliente de destino desta OS ou selecione a venda já lançada.');
+  }
+  if(b.categoria==='BOLETO FORNECEDOR'&&(b.clienteId||b.vendaId))fail('Selecione o tipo de documento do cliente.');
+  if(CLIENT_BILLING_DOCUMENTS.includes(b.categoria)){if(!c||(c.finalizadaEm&&(b.complementoOS!==true||b.recebimentoDinheiro))||/CANCELAD/i.test(c.status||'')||(!sales.length&&!destinationOnly)||sales.some(v=>/CANCELAD/i.test(v.status||'')||!(v.cargaId===c.id||!v.cargaId&&(c.vendaIds||[]).includes(v.id))||!v.clienteId||v.clienteId!==sales[0].clienteId))fail('Documento de faturamento deve pertencer a uma venda ativa do mesmo cliente e da mesma carga.');if(!privileged(p)&&p.permissoes?.faturamento!==true)fail('Sem autorização para anexar documentos de faturamento.');}if(b.categoria==='COMPROVANTE FRETE'&&(!c?.motoristaId||c.modalidadeFrete==='CIF'||(c.finalizadaEm&&b.complementoOS!==true)||c.status==='CANCELADA'))fail('Selecione uma carga FOB em andamento com motorista antes de anexar o comprovante.');if(!DOCUMENTS.includes(b.categoria))fail('Categoria inválida.');const path=text(b.path,'arquivo'),hash=text(b.hash,'hash do arquivo');if(!path.startsWith(p.empresa_id+'/')||!/^[a-f0-9]{64}$/.test(hash))fail('Arquivo inválido ou de outra empresa.');const existing=arr(s,'documentos').find(d=>d.cargaId===(c?.id||'')&&d.compraFornecedorId===(o?.id||'')&&d.vendaId===(b.vendaId||'')&&d.categoria===b.categoria&&d.hash===hash);if(CLIENT_PAYMENT_DOCUMENTS.includes(b.categoria)&&arr(s,'documentos').some(doc=>doc.hash===hash&&doc.id!==existing?.id&&doc.validationStatus!=='REJEITADO'))fail('Arquivo já anexado. Confira a OS, a categoria e o cliente.');
+  if(destinationOnly&&existing&&existing.clienteId!==b.clienteId)fail('Arquivo vinculado a outro cliente.');
+  if(existing?.ordemAnterior)fail('Este comprovante pertence a uma revisão anterior da ordem. Anexe o comprovante do novo envio.');
   let recebimentoDinheiro;
   if(b.recebimentoDinheiro){
    if(b.categoria!=='COMPROVANTE PAGAMENTO CLIENTE')fail('Tipo de comprovante inválido para recebimento em dinheiro.');
@@ -902,7 +925,7 @@ export function applyWorkflow(original,b,p,{id,at}){
   if(existing){
    if(recebimentoDinheiro)existing.recebimentoDinheiro=recebimentoDinheiro;
    result={id:existing.id};
-  }else{const d={id,...(recebimentoDinheiro?{recebimentoDinheiro}:{}),vendaId:b.vendaId||'',...(CLIENT_BILLING_DOCUMENTS.includes(b.categoria)?{clienteId:sales[0].clienteId,...(b.complementoOS===true?{complementoOS:true}:{})}:{}),...(['COMPROVANTE FRETE','COMPROVANTE ENVIO MOTORISTA'].includes(b.categoria)&&c?.motoristaId?{motoristaId:c.motoristaId}:{}),cargaId:c?.id||sales[0]?.cargaId||'',compraFornecedorId:o?.id||'',categoria:b.categoria,tipo:b.categoria,filename:text(b.filename,'nome do arquivo'),storageBucket:'forte-vendas-dossies',storagePath:path,hash,validationStatus:'RECEBIDO',identificacaoConfirmada:false,origem:'ANEXO MANUAL',receivedAt:at,usuario:p.nome};s.documentos=[...arr(s,'documentos'),d];result={id};}
+  }else{const d={id,...(recebimentoDinheiro?{recebimentoDinheiro}:{}),vendaId:b.vendaId||'',...(CLIENT_BILLING_DOCUMENTS.includes(b.categoria)?{clienteId:destinationOnly?b.clienteId:sales[0].clienteId,...(b.complementoOS===true?{complementoOS:true}:{})}:{}),...(['COMPROVANTE FRETE','COMPROVANTE ENVIO MOTORISTA'].includes(b.categoria)&&c?.motoristaId?{motoristaId:c.motoristaId}:{}),cargaId:c?.id||sales[0]?.cargaId||'',compraFornecedorId:o?.id||'',categoria:b.categoria,tipo:b.categoria,filename:text(b.filename,'nome do arquivo'),storageBucket:'forte-vendas-dossies',storagePath:path,hash,validationStatus:'RECEBIDO',identificacaoConfirmada:false,origem:'ANEXO MANUAL',receivedAt:at,usuario:p.nome};s.documentos=[...arr(s,'documentos'),d];result={id};}
  }else if(b.action==='PAYMENT_SYNC_RESULT'){
   result=receiptSyncResult(s,b,{at});
  }else if(b.action==='DOCUMENT_VALIDATE'){

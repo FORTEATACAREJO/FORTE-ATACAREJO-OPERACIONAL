@@ -11,6 +11,7 @@ export function internalPackageSelection(d,role){
  if(!d||!['JULIANA','PEDRO'].includes(role))throw Error('Dossiê interno indisponível.');
  return d.documents.filter(doc=>{
   if(doc.cargaId&&doc.cargaId!==d.carga.id)return false;
+  if(doc.cargaId===d.carga.id&&doc.clienteId&&!doc.vendaId&&['BOLETO CLIENTE','COMPROVANTE PAGAMENTO CLIENTE'].includes(doc.categoria)&&d.destinationClients?.some(x=>x.id===doc.clienteId))return true;
   if(doc.clienteId||doc.vendaId)return activeClient(d,doc)&&(role==='PEDRO'||clientCategories.has(doc.categoria)||['PDF NF','XML NF'].includes(doc.categoria));
   if(clientCategories.has(doc.categoria))return false;
   return role==='PEDRO'||supplierCategories.has(doc.categoria);
@@ -50,6 +51,7 @@ const printSections=[
 function orderedPrintAttachments(d,docs){
  const sales=new Map(d.sales.flatMap(sale=>[[sale.id,sale],[sale.grupoPedidoId||sale.id,sale]]));
  const clients=new Map(d.clients.map((client,index)=>[String(client.id),{client,index}]));
+ for(const client of d.destinationClients||[])if(!clients.has(String(client.id)))clients.set(String(client.id),{client,index:clients.size});
  return docs.map(doc=>{
   const category=String(doc.categoria||'').trim().toUpperCase();
   const section=printSections.findIndex(([,labels])=>Object.hasOwn(labels,category));

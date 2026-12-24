@@ -174,7 +174,7 @@ function SupplierOrderNumber({value,canConfirm,busy,onConfirm,onSearch,onSearchW
 }
 function Field({label,value}){return <div className="ft-field"><span>{label}</span><b>{text(value)}</b></div>;}
 function Pill({children,tone='neutral'}){return <span className={'ft-pill ft-'+tone}>{children}</span>;}
-function DocList({docs,sales,onOpenDocument,onValidate}){return docs.length?<ul className="ft-doc-list">{docs.map((d,i)=>{const sale=sales.get(d.vendaId);const validated=d.validationStatus==='VALIDADO'&&(d.categoria!=='COMPROVANTE FRETE'||d.validadoFinanceiroPor);const status=d.validationStatus==='VALIDADO'&&!validated?'Validação financeira pendente':d.validationStatus||'Pendente de validação';return <li key={d.id||i}><div><b>{d.categoria||'Documento'}</b>{sale&&<small>{sale}</small>}<small>{d.filename||'Arquivo sem nome'} • <Pill tone={validated?'good':status==='NÃO SE APLICA'?'neutral':'warn'}>{status}</Pill></small></div>{onOpenDocument&&(d.gmailSourceId||d.fileId||(d.storagePath&&d.storageBucket))&&<button type="button" className="ft-outline" onClick={()=>onOpenDocument(d)}>Abrir</button>}{onValidate&&(d.categoria==='COMPROVANTE FRETE'?!d.validadoFinanceiroPor:d.validationStatus!=='VALIDADO')&&<button type="button" className="ft-outline ft-warning-action" onClick={()=>onValidate(d)}>Validar</button>}</li>;})}</ul>:<p className="ft-hint">Nenhum documento vinculado com segurança a esta carga.</p>;}
+function DocList({docs,sales,onOpenDocument,onValidate}){return docs.length?<ul className="ft-doc-list">{docs.map((d,i)=>{const sale=sales.get(d.vendaId)||sales.get("dest:"+d.clienteId);const validated=d.validationStatus==='VALIDADO'&&(d.categoria!=='COMPROVANTE FRETE'||d.validadoFinanceiroPor);const status=d.validationStatus==='VALIDADO'&&!validated?'Validação financeira pendente':d.validationStatus||'Pendente de validação';return <li key={d.id||i}><div><b>{d.categoria||'Documento'}</b>{sale&&<small>{sale}</small>}<small>{d.filename||'Arquivo sem nome'} • <Pill tone={validated?'good':status==='NÃO SE APLICA'?'neutral':'warn'}>{status}</Pill></small></div>{onOpenDocument&&(d.gmailSourceId||d.fileId||(d.storagePath&&d.storageBucket))&&<button type="button" className="ft-outline" onClick={()=>onOpenDocument(d)}>Abrir</button>}{onValidate&&(d.categoria==='COMPROVANTE FRETE'?!d.validadoFinanceiroPor:d.validationStatus!=='VALIDADO')&&<button type="button" className="ft-outline ft-warning-action" onClick={()=>onValidate(d)}>Validar</button>}</li>;})}</ul>:<p className="ft-hint">Nenhum documento vinculado com segurança a esta carga.</p>;}
 
 export function LoadFinancialSummary({finance,reconciled}){
  return <div className="ft-subsection"><div className="ft-subsection-heading"><h4>Resumo financeiro da carga</h4><Pill tone={finance.completo&&reconciled?'good':'warn'}>{finance.modalidadeFrete}</Pill></div>
@@ -226,20 +226,26 @@ export function BillingSaleDocuments({sale,documents,load,disabled,renderInput,o
  </>;
 }
 function SalePicker({sales,value,disabled,onSelect}){
- return <label>Venda<select value={value} disabled={disabled} onChange={e=>onSelect(e.target.value)}>
-  <option value="">Selecione a venda</option>
+ return <label>{sales.some(s=>s.destinationId)?'Cliente ou venda':'Venda'}<select value={value} disabled={disabled} onChange={e=>onSelect(e.target.value)}>
+  <option value="">{sales.some(s=>s.destinationId)?'Selecione o cliente':'Selecione a venda'}</option>
   {sales.map(sale=><option value={sale.id} key={sale.id}>{sale.label}</option>)}
  </select></label>;
 }
 export function LoadAttachment({data,load,clients=[],disabled,renderInput,allowSaleAttachment=false,label='Anexar documentos da carga'}){
  const [category,setCategory]=useState(''),[saleId,setSaleId]=useState('');
  const sales=billingSales(clients);
- const clientTypes=sales.length?billingCategories.filter(([id])=>id!=='BOLETO CLIENTE'||sales.some(usesBoleto)):[];
+ const destinations=[...new Set([load.clienteDestinoId,...(load.clientesDestinoIds||[])].filter(Boolean))]
+  .filter(id=>load.destinoTipo!=='GALPÃO'&&!clients.some(client=>client.id===id&&client.salesGroups.length))
+  .map(id=>(data.clientes||[]).find(x=>x.id===id&&x.ativo!==false)).filter(Boolean)
+  .map(client=>({id:'dest:'+client.id,destinationId:client.id,label:(client.nomeFantasia||client.nome||client.razaoSocial)+' · Destino da OS'}));
+ const clientTypes=billingCategories.filter(([id])=>id==='NF VENDA PDF'?sales.length:
+  destinations.length||(id==='BOLETO CLIENTE'?sales.some(usesBoleto):sales.length));
  if(sales.length&&allowSaleAttachment)clientTypes.push(['ANEXO DA VENDA','Outro anexo da venda']);
  const supplierTypes=supplierAttachmentTypes.filter(([id])=>id!=='NF PALLETS'||documentStatus(data,load,id)!=='NÃO SE APLICA');
  const driverTypes=load.motoristaId&&load.modalidadeFrete==='FOB'?[['COMPROVANTE FRETE','Comprovante de pagamento do frete']]:[];
  const isClient=clientTypes.some(([id])=>id===category);
- const options=category==='BOLETO CLIENTE'?sales.filter(usesBoleto):sales;
+ const options=[...(category==='BOLETO CLIENTE'?sales.filter(usesBoleto):sales),
+  ...(['BOLETO CLIENTE','COMPROVANTE PAGAMENTO CLIENTE'].includes(category)?destinations:[])];
  const sale=options.find(candidate=>candidate.id===(saleId||(options.length===1?options[0].id:'')));
  const selected=[...supplierTypes,...clientTypes,...driverTypes].find(([id])=>id===category);
  return <details className="ft-subsection">
@@ -250,8 +256,9 @@ export function LoadAttachment({data,load,clients=[],disabled,renderInput,allowS
     {[['Fornecedor',supplierTypes],['Clientes',clientTypes],['Motorista',driverTypes]].map(([group,types])=>types.length>0&&
      <optgroup key={group} label={group}>{types.map(([type,name])=><option key={type} value={type}>{name}</option>)}</optgroup>)}
    </select></label>
+   {category==='BOLETO FORNECEDOR'&&<p role="note">Somente cobranças a pagar ao fornecedor. Para recebimentos, selecione Boleto do cliente ou Comprovante de pagamento do cliente.</p>}
    {isClient&&<SalePicker sales={options} value={sale?.id||''} disabled={disabled} onSelect={setSaleId}/>}
-   {selected&&renderInput('Anexar '+selected[1],{cargaId:load.id,categoria:category,...(sale&&isClient?{vendaId:sale.id}:{})},disabled||(isClient&&!sale))}
+   {selected&&renderInput('Anexar '+selected[1],{cargaId:load.id,categoria:category,...(sale&&isClient?(sale.destinationId?{clienteId:sale.destinationId}:{vendaId:sale.id}):{})},disabled||(isClient&&!sale))}
   </div>
  </details>;
 }
@@ -503,6 +510,9 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
   ...client.salesGroups.map(sale=>[sale.id,client.nome+' · '+sale.numero]),
   ...client.items.map(item=>[item.id,[client.nome,item.numeroVenda].filter(Boolean).join(' · ')]),
  ]));
+ for(const id of [c.clienteDestinoId,...(c.clientesDestinoIds||[])].filter(Boolean)){
+  const client=(data.clientes||[]).find(x=>x.id===id);if(client)saleLabels.set("dest:"+id,client.nomeFantasia||client.nome||client.razaoSocial);
+ }
  const buyerUnit=(data.unidades||[]).find(unit=>unit.id===c.unidadeId);
  const buyerName=buyerUnit?.nome||c.unidade;
  const stockUnit=(data.unidades||[]).find(unit=>unit.id===c.destinoEstoqueUnidadeId&&unit.ativo!==false);
