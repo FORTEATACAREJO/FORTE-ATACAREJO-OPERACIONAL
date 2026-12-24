@@ -475,7 +475,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {stage.id==='implantacao'&&canSync&&customerMailbox&&<div>
      {!customerMailbox.authorized&&<button type="button" className="secondary" onClick={()=>connectMailbox('CONNECT_CUSTOMER_MAILBOX','Gmail Entradas Forte Atacarejo')}>Autorizar Gmail Entradas Forte Atacarejo</button>}
     </div>}
-    {allOpen?<h4>OS em aberto</h4>:<button type="button" className="secondary"
+    {!allOpen&&<button type="button" className="secondary"
      onClick={()=>{choose(stages[0]);setLoadId('');setOpenOverview(true);}}>Ver todas as OS em aberto</button>}
     <ul className="home-stage-queue">{queueEntries.map(({reservation:entry,load})=>{
      if(entry){
