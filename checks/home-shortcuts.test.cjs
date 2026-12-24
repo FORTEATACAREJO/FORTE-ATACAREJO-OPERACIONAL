@@ -8,11 +8,12 @@ const harness=build({
  import {createRoot} from 'react-dom/client';
  import Home from './apps/web/src/HomeCompactV47.jsx';
  import Stages from './apps/web/src/HomeOrderStages.jsx';
- const canView=window.role!=='none',canEdit=['full','loading','gmail','pallet','protocol','protocol-pending','sold','correction'].includes(window.role);
+ const canView=window.role!=='none',canEdit=['full','loading','gmail','pallet','protocol','protocol-pending','sold','correction','open-orders'].includes(window.role);
  const carga={id:'c1',numeroOS:'OS-000007',fornecedor:'CIPLAN'};
  if(window.role==='loading')Object.assign(carga,{motoristaId:'m1',numeroPedidoFornecedor:'1234',etapasConcluidas:{implantacao:{em:'2026-12-17'}}});
  if(window.role==='correction')carga.etapasConcluidas={implantacao:true,carregamento:true,faturamento:true};
  const completed={implantacao:true,carregamento:true,faturamento:true,conferencia:true};
+ const otherOpen=[{id:'later',numeroOS:'OS-000010',etapasConcluidas:{implantacao:true,carregamento:true}},{id:'first',numeroOS:'OS-000002'},{id:'done',numeroOS:'OS-000003',etapasConcluidas:{...completed,protocolo:{}}},{id:'cancel',numeroOS:'OS-000004',status:'CANCELADA'}];
  const protocolLoads=[carga,{id:'c2',numeroOS:'OS-000008'},{id:'c3',numeroOS:'OS-000009'}]
   .map(load=>({...load,etapasConcluidas:completed}));
  function Fixture(){
@@ -21,7 +22,7 @@ const harness=build({
    {id:'v2',grupoPedidoId:'g1',cargaId:'c1',numeroVenda:'VEN-001',cliente:'Cliente A',vendedorNome:'Vendedor original'},
    {id:'v3',cargaId:'outra',numeroVenda:'VEN-002',cliente:'Cliente de outra carga',vendedorNome:'Outro vendedor'}
   ]:[];
-  const [data,setData]=useState({supplierIntake:window.role==='pallet'?[{id:'reserved-13',os:'OS-000013',numero:'0009230178',fornecedor:'CSN',fornecedorId:'f-csn',channel:'Gmail',fiscalGmail:{numbers:['459137'],palletNumbers:['459138']}}]:[],cargas:window.role.startsWith('protocol')?protocolLoads:[carga],vendas,documentos:(window.role==='protocol'?['c1','c2','c3']:['c1']).map(cargaId=>({cargaId,categoria:'XML NF',validationStatus:'RECEBIDO'}))});
+  const [data,setData]=useState({supplierIntake:['pallet','open-orders'].includes(window.role)?[{id:'reserved-13',os:'OS-000013',numero:'0009230178',fornecedor:'CSN',fornecedorId:'f-csn',channel:'Gmail',fiscalGmail:{numbers:['459137'],palletNumbers:['459138']}}]:[],cargas:window.role.startsWith('protocol')?protocolLoads:window.role==='open-orders'?[...otherOpen,carga]:[carga],vendas,documentos:(window.role==='protocol'?['c1','c2','c3']:['c1']).map(cargaId=>({cargaId,categoria:'XML NF',validationStatus:'RECEBIDO'}))});
   useEffect(()=>{window.addInvoice=cargaId=>setData(previous=>({...previous,documentos:[...previous.documentos,{cargaId,categoria:'PDF NF',validationStatus:'RECEBIDO'}]}));window.confirmOrder=()=>setData({...data,cargas:[{...data.cargas[0],ordemRevisadaEm:'2026-12-18'}]});},[data]);
   async function commit({action,stage,cargaId,cargaIds}){
    if(['LOAD_LOGISTICS_CORRECT','DOCUMENT_ADD'].includes(action)){
@@ -63,7 +64,7 @@ const harness=build({
      operationStage==='faturamento'&&createElement('button',{onClick:()=>save('DOCUMENT_ADD')},'Anexar boleto'),
      saved&&operationStage==='faturamento'&&createElement('button',{onClick:onFinishOSEdit},'Concluir e voltar · '+returnStageName));
    }`}));
-  builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:"export const supabase=['gmail','pallet'].includes(window.role)?{functions:{invoke:async(name,{body})=>{window.events.push(body.action);if(body.action==='SEARCH_PALLET_INVOICE'){window.palletRequest=body;return {data:{numbers:['459138'],waitingForSave:!!body.reservationId}};}if(body.action==='SEARCH_OS_DOCUMENTS'){window.searchedLoad=body.cargaId;return {data:{imported:1,documents:[{id:'d1',categoria:'NF PALLETS',numero:'459138',novo:true}]}};}return {data:{warnings:[]}};}}}:null;export const getAuthContext=()=>null;"}));
+  builder.onLoad({filter:/^supabase$/,namespace:'fixture'},()=>({contents:"export const supabase=['gmail','pallet','open-orders'].includes(window.role)?{functions:{invoke:async(name,{body})=>{window.events.push(body.action);if(body.action==='SEARCH_PALLET_INVOICE'){window.palletRequest=body;return {data:{numbers:['459138'],waitingForSave:!!body.reservationId}};}if(body.action==='SEARCH_OS_DOCUMENTS'){window.searchedLoad=body.cargaId;return {data:{imported:1,documents:[{id:'d1',categoria:'NF PALLETS',numero:'459138',novo:true}]}};}return {data:{warnings:[]}};}}}:null;export const getAuthContext=()=>null;"}));
  }}]
 });
 
@@ -280,7 +281,7 @@ test('Implantação mantém o vendedor original e permite avançar uma OS com ve
   assert.equal(complete.disabled,false);
   complete.click();
   for(let i=0;i<100&&!panel.textContent.includes('encaminhada para Carregamento');i++)await new Promise(r=>setTimeout(r,5));
-  assert.match(panel.textContent,/OS-000007 encaminhada para Carregamento/);
+  assert.match(panel.textContent,/OS-000007 implantada após conferência.*Carregamento/);
  }finally{dom.window.close();}
 });
 
@@ -420,5 +421,20 @@ test('gravar correção volta à Conferência na mesma OS e falha preserva a edi
   assert.deepEqual(Array.from(w.events,event=>[event.action,event.cargaId]),[
    ['LOAD_LOGISTICS_CORRECT','c1'],['LOAD_LOGISTICS_CORRECT','c1'],['DOCUMENT_ADD','c1'],['DOCUMENT_ADD','c1'],
   ]);
+ }finally{dom.window.close();}
+});
+
+
+test('Início busca Gmail e exibe somente OS em aberto em ordem numérica, incluindo as reservas',async()=>{
+ const dom=await fixture('open-orders');const w=dom.window,d=w.document;
+ const until=async find=>{for(let i=0;i<100;i++){const result=find();if(result)return result;await new Promise(r=>setTimeout(r,5));}assert.fail('Controle não encontrado');};
+ try{
+  await until(()=>w.events.includes('SYNC_SUPPLIER_INTAKE'));
+  const queue=()=>[...d.querySelectorAll('.home-stage-queue li button:first-child')];
+  assert.deepEqual(queue().map(b=>b.querySelector('strong').textContent),['OS-000002','OS-000007','OS-000010','OS-000013']);
+  assert.match(queue().at(-1).textContent,/Implantação · Gmail/);
+  queue().find(b=>b.textContent.includes('OS-000010')).click();
+  await until(()=>d.querySelector('.home-stage-panel h3').textContent.includes('Faturamento · OS-000010'));
+  assert.equal(w.events.some(event=>event?.action==='OS_STAGE_COMPLETE'),false);
  }finally{dom.window.close();}
 });
