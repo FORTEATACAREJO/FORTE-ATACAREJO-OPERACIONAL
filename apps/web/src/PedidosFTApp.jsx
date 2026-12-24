@@ -1,5 +1,5 @@
 import {mergePrices} from './ProductCatalog.jsx';
-import {registerSharedTerms,customerRegisteredTerms,supplierRegisteredTerms,supplierTermsConfirmed} from './supplier-terms-selection.mjs';
+import {withCustomerTerm,registerSharedTerms,customerRegisteredTerms,supplierRegisteredTerms,supplierTermsConfirmed} from './supplier-terms-selection.mjs';
 import {useCallback,useEffect,useState} from 'react';
 import OrdersWorkspace from './OrdersWorkspace.jsx';
 import RegistryCleanup from './RegistryCleanup.jsx';
@@ -9,6 +9,7 @@ import './pedidos-ft-standalone.css';
 
 export async function savePedidosFTRegistry(kind,item,original,prices=[]){
  if(!['produtos','fornecedores','clientes'].includes(kind))throw Error('Cadastro não permitido neste atalho.');
+ if(kind==='clientes')item=withCustomerTerm(item);
  const latest=await loadCloudState();
  if(!latest)throw Error('Base indisponível. Nenhum cadastro foi modificado.');
  const records=latest[kind]||[];

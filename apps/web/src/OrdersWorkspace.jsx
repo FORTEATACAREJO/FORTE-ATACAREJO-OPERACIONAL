@@ -14,7 +14,7 @@ import {GESTAO_NAME} from './gestao-brand.js';
 import {ordersForUnit} from './orders-unit-scope.mjs';
 import {operationalRules} from '../../../supabase/functions/orders-workflow/operational-rules.mjs';
 import FtActionIcon from './FtActionIcon.jsx';
-import {customerRegisteredTerms} from './supplier-terms-selection.mjs';
+import {customerRegisteredTerms,customerDefaultTerm,customerTermText,DEFAULT_CUSTOMER_TERM} from './supplier-terms-selection.mjs';
 import {loadSaleProducts,validatePlannedDistribution,belongsToLoad,countsForDistribution} from '../../../supabase/functions/orders-workflow/load-sale-products.mjs';
 import {supplierBuyerCode} from '../../../supabase/functions/orders-workflow/supplier-buyer-codes.mjs';
 import {useForteViewState,useForteTabs,useForteLayer} from './use-forte-navigation.js';
@@ -105,7 +105,7 @@ function registeredCustomerPayment(customer){
   SALE_PAYMENT_METHODS.filter(method=>customer.formasPagamentoNegociadas.some(value=>norm(value)===norm(method))):[];
  const preferred=SALE_PAYMENT_METHODS.find(method=>norm(method)===norm(customer?.formaPagamentoPadrao));
  return {
-  condicaoPagamento:String(customer?.condicaoPagamento||(terms.length===1?terms[0]:'')),
+  condicaoPagamento:customer?customerDefaultTerm(customer):'',
   formaPagamento:preferred&&(!methods.length||methods.includes(preferred))?preferred:methods.length===1?methods[0]:'',
   terms,methods:methods.length?methods:SALE_PAYMENT_METHODS
  };
@@ -113,9 +113,9 @@ function registeredCustomerPayment(customer){
 
 function CustomerTermInput({label,customer,value,onChange,fallback=[]}){
  const id=useId();
- const terms=[...new Set([...registeredCustomerPayment(customer).terms,...fallback].filter(Boolean))];
+ const terms=[...new Set([customerDefaultTerm(customer),DEFAULT_CUSTOMER_TERM,...registeredCustomerPayment(customer).terms,...fallback].filter(Boolean).map(customerTermText))];
  return <>
-  <Input label={label} list={terms.length?id:undefined} maxLength={80} value={value} onChange={onChange}/>
+  <div><Input label={label} list={id} maxLength={80} value={value} placeholder="7/14/21/28" onFocus={e=>e.target.select()} onBlur={e=>{const next=customerTermText(e.target.value);if(next!==value)onChange(next);}} onChange={onChange}/><small>Prazo em dias · altere só nesta venda. Ex. 10 ou 7/14/21.</small></div>
   {terms.length>0&&<datalist id={id}>{terms.map(term=><option key={term} value={term}/>)}</datalist>}
  </>;
 }
@@ -1883,7 +1883,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     onReview={isCreditMaster||currentUser?.admin?(providerId,id)=>run({action:'SUPPLIER_EMAIL_REVIEW',providerId,id}):undefined}
     unitFilter={communicationsDossier?'':selectedUnit} onDispatch={dispatchCommunications}/>)}
  </dialog>
- {quickRegistry&&<PedidosFTQuickRegistry currentUser={currentUser} request={{...quickRegistry,cargaId:quickRegistry.cargaId||focusCargaId||dossierFocus||existingPurchase?.cargaId,...(quickRegistry.kind==='clientes'&&sale.osVendaId?{productIds:(()=>{try{return loadSaleProducts(data,sale.osVendaId).map(p=>p.id);}catch{return [];}})()}:{})}} data={data} onSave={async(kind,item,original,prices)=>{const saved=await onSaveRegistry(kind,item,original,prices);if(kind==='clientes'&&quickRegistry.forForm==='fornecedor'&&tab==='fornecedor')setSupplier(old=>purchaseWithCustomer(old,saved.clientes.find(customer=>customer.id===item.id),quickRegistry.appendCustomer));if(kind==='clientes'&&tab==='venda')setSale(old=>({...old,clienteId:item.id,condicaoPagamento:item.condicaoPagamento||old.condicaoPagamento,formaPagamento:item.formasPagamentoNegociadas?.length===1?item.formasPagamentoNegociadas[0]:old.formaPagamento,destino:(item.endereco||[item.logradouro,item.numero,item.cidade,item.uf].filter(Boolean).join(', '))||old.destino,itens:old.itens.map(i=>({...i,precoUnitario:i.produtoId?salePrice(saved,item.id,i.produtoId,old.osVendaId):i.precoUnitario}))}));return saved;}} onClose={()=>setQuickRegistry(null)}
+ {quickRegistry&&<PedidosFTQuickRegistry currentUser={currentUser} request={{...quickRegistry,cargaId:quickRegistry.cargaId||focusCargaId||dossierFocus||existingPurchase?.cargaId,...(quickRegistry.kind==='clientes'&&sale.osVendaId?{productIds:(()=>{try{return loadSaleProducts(data,sale.osVendaId).map(p=>p.id);}catch{return [];}})()}:{})}} data={data} onSave={async(kind,item,original,prices)=>{const saved=await onSaveRegistry(kind,item,original,prices);if(kind==='clientes'&&quickRegistry.forForm==='fornecedor'&&tab==='fornecedor')setSupplier(old=>purchaseWithCustomer(old,saved.clientes.find(customer=>customer.id===item.id),quickRegistry.appendCustomer));if(kind==='clientes'&&tab==='venda')setSale(old=>({...old,clienteId:item.id,condicaoPagamento:customerDefaultTerm(item),formaPagamento:item.formasPagamentoNegociadas?.length===1?item.formasPagamentoNegociadas[0]:old.formaPagamento,destino:(item.endereco||[item.logradouro,item.numero,item.cidade,item.uf].filter(Boolean).join(', '))||old.destino,itens:old.itens.map(i=>({...i,precoUnitario:i.produtoId?salePrice(saved,item.id,i.produtoId,old.osVendaId):i.precoUnitario}))}));return saved;}} onClose={()=>setQuickRegistry(null)}
  onRegisterTerm={async (fornecedorId,term)=>{
   if(!fornecedorId||!term)throw Error('Selecione um fornecedor e uma condição de pagamento.');
   await run({action:'SUPPLIER_TERM',fornecedorId,pagamento:term});

@@ -102,3 +102,18 @@ export function customerRegisteredTerms(customer={}){
  return paymentOptions(original.filter(x=>String(x||'').trim()));
 }
 export {registerSharedTerms} from '../../../supabase/functions/orders-workflow/supplier-payment-terms.mjs';
+
+export const DEFAULT_CUSTOMER_TERM='7/14/21/28';
+export function customerDefaultTerm(customer){
+ return String(customer?.condicaoPagamento??'').trim()||DEFAULT_CUSTOMER_TERM;
+}
+export function customerTermText(raw){
+ const value=String(raw??'').trim();
+ const days=paymentDays(value);
+ if(!days.length||/fibra/i.test(value))return value;
+ return days[0]===0?'À VISTA':days.join('/');
+}
+export function withCustomerTerm(customer){
+ const condicaoPagamento=customerTermText(customerDefaultTerm(customer));
+ return {...customer,condicaoPagamento,prazosPagamento:customerRegisteredTerms({...customer,condicaoPagamento})};
+}

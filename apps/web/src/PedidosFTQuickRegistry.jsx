@@ -6,7 +6,7 @@ import {lazy,Suspense,useEffect,useState,useRef} from 'react';
 import SupplierProductCatalog,{validSupplierCatalog} from './SupplierProductCatalog.jsx';
 import SupplierBuyerCodes from './SupplierBuyerCodes.jsx';
 import SupplierPaymentPreferences from './SupplierPaymentPreferences.jsx';
-import {supplierWithSelectedTerms,supplierRegisteredTerms,supplierPreferredTerm,sharedPaymentTerms,customerRegisteredTerms,parseCustomSupplierDueDays,CLIENT_PAYMENT_METHODS} from './supplier-terms-selection.mjs';
+import {customerDefaultTerm,withCustomerTerm,formatSupplierDueDays,customerTermText,supplierWithSelectedTerms,supplierRegisteredTerms,supplierPreferredTerm,sharedPaymentTerms,customerRegisteredTerms,parseCustomSupplierDueDays,CLIENT_PAYMENT_METHODS} from './supplier-terms-selection.mjs';
 const DriverDirectory=lazy(()=>import('./DriverDirectory.jsx'));
 import {SUPPLIER_PALLET_OPTIONS} from './supplier-pallet-preferences.mjs';
 import {validCustomerDocument,normalizeCustomerAddress,CUSTOMER_UFS} from './customer-address.js';
@@ -60,7 +60,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
   setDraft(row=>{
    const terms=customerRegisteredTerms(row);
    const next=terms.includes(term)?terms.filter(t=>t!==term):[...terms,term];
-   return {...row,prazosPagamento:next,condicaoPagamento:next.includes(row.condicaoPagamento)?row.condicaoPagamento:next[0]||''};
+   return {...row,prazosPagamento:next,condicaoPagamento:next.some(t=>customerTermText(t)===customerTermText(row.condicaoPagamento))?row.condicaoPagamento:next[0]||''};
   });
  }
  function addCustomerTerm(){
@@ -144,7 +144,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
     if(!validSupplierCatalog(item.produtosNegociados||[],data,recordId))throw Error('Confira os produtos e os custos unitários negociados.');
     item.produtosNegociados=(item.produtosNegociados||[]).map(row=>({produtoId:row.produtoId,custoUnitario:Number(row.custoUnitario)}));
    }else if(kind==='clientes'){
-    if(Array.isArray(item.prazosPagamento))item.prazosPagamento=customerRegisteredTerms(item);
+    item=withCustomerTerm(item);
     item=normalizeCustomerAddress(item);
     if(item.website!==undefined){const raw=String(item.website||'').trim();if(raw){let url;try{url=new URL(/^https?:\/\//i.test(raw)?raw:'https://'+raw);}catch{throw Error('Confira o endereço do site da empresa.');}if(!['http:','https:'].includes(url.protocol)||!url.hostname.includes('.')||url.username||url.password)throw Error('Informe um site HTTP ou HTTPS válido.');item.website=url.href;}else item.website='';}
     if(item.documento&&!validCustomerDocument(item.documento))throw Error('Confira o CPF/CNPJ informado.');
@@ -189,11 +189,12 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
    }}/>}
    {!recordId&&!editing&&kind==='produtos'&&<BrandFilter products={collection} value={brand} onChange={setBrand}/>}
    {!recordId&&!editing&&<div className="ft-quick-list">{collection.filter(x=>(kind==='produtos'?matchesProduct(x,brand,recordQuery):kind==='clientes'?customerMatches(x,recordQuery):[x.nome,x.razaoSocial,x.cnpj,x.documento,x.marca,x.codigoInterno,x.codigoFornecedor].some(value=>String(value||'').toLocaleLowerCase('pt-BR').includes(recordQuery.trim().toLocaleLowerCase('pt-BR'))))).map(x=><button className="ft-quick-record" key={x.id} type="button" onClick={()=>pick(x)}>{kind==='clientes'?customerDisplayName(x):kind==='produtos'?[x.marca,x.nome].filter(Boolean).join(' · '):x.nome||x.razaoSocial||'Sem nome'}</button>)}</div>}
-   {recordId&&!editing&&<div className="ft-quick-summary"><strong>{kind==='clientes'?customerDisplayName(selected||{}):selected?.nome||'Cadastro selecionado'}</strong><p>{selected?.cnpj||selected?.documento||''} · {selected?.telefone||selected?.whatsapp||''}</p><div className="ft-quick-actions"><button type="button" onClick={edit}>Editar cadastro</button><button type="button" onClick={create}>+ Novo</button><button type="button" className="secondary" onClick={()=>setRecordId('')}>Buscar outro</button></div></div>}
+   {recordId&&!editing&&<div className="ft-quick-summary"><strong>{kind==='clientes'?customerDisplayName(selected||{}):selected?.nome||'Cadastro selecionado'}</strong><p>{selected?.cnpj||selected?.documento||''} · {selected?.telefone||selected?.whatsapp||''}</p>{kind==='clientes'&&<p>Prazo padrão (dias) · {customerDefaultTerm(selected)}</p>}<div className="ft-quick-actions"><button type="button" onClick={edit}>Editar cadastro</button><button type="button" onClick={create}>+ Novo</button><button type="button" className="secondary" onClick={()=>setRecordId('')}>Buscar outro</button></div></div>}
    {editing&&<form onSubmit={save}>
     {kind==='produtos'&&<CustomerPrices product={draft} data={data} values={negotiatedPrices} onChange={setNegotiatedPrices}/>} 
     {kind==='clientes'&&<div className="ft-customer-lookup"><label>CPF ou CNPJ<input inputMode="numeric" value={draft.documento||''} onChange={e=>setValue('documento',e.target.value)} disabled={lookupBusy}/></label><div className="ft-quick-actions"><button type="button" className="ft-consult" disabled={busy||lookupBusy} onClick={()=>consultCustomer(false)}>{lookupBusy?'Consultando…':'Consultar cadastro'}</button>{draft.consultaCadastral&&<button type="button" className="secondary" disabled={busy||lookupBusy} onClick={()=>consultCustomer(true)}>Atualizar na API</button>}</div>{lookupStatus&&<p role="status">{lookupStatus}</p>}{draft.consultaCadastral?.consultadoEm&&<small>Fonte: CNPJ.ws · {new Date(draft.consultaCadastral.consultadoEm).toLocaleDateString('pt-BR')}</small>}</div>}
     <fieldset disabled={lookupBusy||busy} className="ft-customer-fieldset">
+    {kind==='clientes'&&<label>Prazo padrão negociado (dias)<input list="quick-customer-terms" maxLength={80} value={draft.condicaoPagamento??customerDefaultTerm(draft)} placeholder="7/14/21/28" onFocus={e=>e.target.select()} onChange={e=>setValue('condicaoPagamento',e.target.value)}/><datalist id="quick-customer-terms">{availableTerms.map(t=><option key={t} value={t}/>)}</datalist></label>}
     <div className="ft-quick-grid">
      {(kind==='produtos'?productFields(fields.produtos,draft):fields[kind]||[]).filter(([key])=>kind!=='clientes'||['nome','razaoSocial','nomeFantasia','inscricaoEstadual','situacaoCadastral','regimeTributario'].includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} placeholder={key==='palletQtd'&&unitsPerPallet(draft)?'Automático · '+unitsPerPallet(draft):undefined} value={fieldValue(draft,key)} step={type==='number'?'any':undefined} onChange={e=>setValue(key,e.target.value)}/></label>)}
      <label>Cadastro ativo<select value={draft.ativo===false?'nao':'sim'} onChange={e=>setValue('ativo',e.target.value==='sim')}><option value="sim">Sim</option><option value="nao">Não</option></select></label>
@@ -232,7 +233,6 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
     {kind==='clientes'&&<details className="ft-customer-section"><summary>Condições de pagamento negociadas</summary><fieldset className="ow-supplier-section">
      <p>Marque apenas os prazos acordados com este cliente. Cada combinação é uma condição completa.</p>
      <div className="ft-supplier-due-grid" role="group" aria-label="Prazos negociados do cliente">{availableTerms.map(term=><label className="ft-supplier-due-choice" key={term}><input type="checkbox" checked={customerTerms.includes(term)} onChange={()=>toggleCustomerTerm(term)}/><span>{term}</span></label>)}</div>
-     <label>Prazo padrão<select value={customerTerms.includes(draft.condicaoPagamento)?draft.condicaoPagamento:customerTerms[0]||''} onChange={e=>setValue('condicaoPagamento',e.target.value)}><option value="">Selecione</option>{customerTerms.map(term=><option key={term} value={term}>{term}</option>)}</select></label>
      <label>Outros prazos (dias)<input value={customTerm} onChange={e=>{setCustomTerm(e.target.value);setTermError('');}} placeholder="Ex.: 7,14,21" onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();addCustomerTerm();}}}/></label>
      <button type="button" className="secondary" disabled={!customTerm.trim()} onClick={addCustomerTerm}>+ Incluir condição negociada</button>
      {termError&&<p role="alert">{termError}</p>}
