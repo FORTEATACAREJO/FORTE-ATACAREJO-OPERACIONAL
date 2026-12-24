@@ -22,6 +22,7 @@ export function centralCustomerDraft(row) {
   const {documento, razao_social, nome_fantasia, apelido, site, inscricao_estadual, situacao_cadastral, regime_tributario,
     cep, logradouro, numero, complemento, bairro, cidade, uf, telefone, whatsapp, email} = row;
   return {
+    descontoPadraoPct:Number(row.desconto_padrao_pct??10),
     documento: customerDocumentDigits(documento), nome: nome_fantasia || razao_social || apelido || '',
     razaoSocial: razao_social, nomeFantasia: nome_fantasia, apelido,
     tipoPessoa: customerDocumentDigits(documento).length === 11 ? 'FISICA' : 'JURIDICA',
