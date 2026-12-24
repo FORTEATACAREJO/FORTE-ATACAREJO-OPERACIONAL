@@ -1,4 +1,5 @@
 import React,{cloneElement,isValidElement,useState} from 'react';
+import {compareOperationalOS} from './implantation-intake.mjs';
 import {Icon} from './ForteUI.jsx';
 import {searchKey} from '../../../supabase/functions/orders-workflow/complements.mjs';
 import './workspace-navigation.css';
@@ -11,7 +12,7 @@ export default function HomeCompactV47({onNewOrder,orderStages,loads=[],onOpenLo
  const matches=onOpenLoad&&term?loads.filter(load=>[load.numeroOS,load.codigo,load.numeroPedidoFornecedor].some(value=>{
   const reference=searchKey(value);
   return reference.includes(term)||Boolean(number&&reference.match(/^(?:os)?0*(\d+)$/)?.[1]===number);
- })).slice(0,6):[];
+ })).sort(compareOperationalOS).slice(0,6):[];
 
  function openLoad(load,openOperationalLoad){
   setQuery('');

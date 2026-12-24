@@ -7,7 +7,7 @@ import {loadSaleProducts} from '../../../supabase/functions/orders-workflow/load
 import {paymentInputs} from '../../../supabase/functions/orders-workflow/payment-conference.mjs';
 import {isOwnWarehouseDestination} from '../../../supabase/functions/orders-workflow/warehouse-invoice-cost.mjs';
 import OrdersWorkspace,{PrintOSDocuments} from './OrdersWorkspace.jsx';
-import {implantationIntake} from './implantation-intake.mjs';
+import {compareOperationalOS,implantationIntake} from './implantation-intake.mjs';
 import {supabase} from './supabase';
 import {operationRows} from './operation-sheet-model.mjs';
 import {buildPedidosFTDossier} from './pedidos-ft-model.mjs';
@@ -51,8 +51,13 @@ const editSections=[
  {id:'conferencia',name:'Conferência',tab:'cargas'},
 ];
 
+const finishOSEditActions=new Set([
+ 'SUPPLIER_EDIT','LOAD_LOGISTICS_CORRECT','LOAD_SHIPMENT','LOADING_SAVE','SALE_PAYMENT_EDIT','FREIGHT_SAVE',
+]);
+
 export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRefresh,onSaveRegistry,renderHeading}){
  const [stage,setStage]=useState(stages[0]),[loadId,setLoadId]=useState('');
+ const [openOverview,setOpenOverview]=useState(true);
  const [error,setError]=useState(''),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
  const [picked,setPicked]=useState([]),[note,setNote]=useState('');
  const [handoff,setHandoff]=useState(null);
@@ -73,7 +78,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  const [fiscalUnavailable,setFiscalUnavailable]=useState(false);
  const canPrint=String(currentUser?.perfil||'').toUpperCase()==='MASTER';
  const canSync=!!supabase&&['MASTER','ADMINISTRADOR'].includes(currentUser?.perfil);
- const loads=operationRows(data).map(row=>row.load).filter(load=>load?.numeroOS&&load.status!=='CANCELADA');
+ const loads=operationRows(data).map(row=>row.load).filter(load=>load?.numeroOS&&load.status!=='CANCELADA').sort(compareOperationalOS);
  const queues=Object.fromEntries(stages.map(({id})=>[id,[]]));
  for(const load of loads){
   const queue=load.etapasConcluidas?.protocolo?deliveredStage.id:pendingOSStage(load);
@@ -98,6 +103,12 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  }
  const reservations=implantationIntake(data);
  const draft=stage?.id==='implantacao'?reservations.find(row=>row.id===loadId):null;
+ const allOpen=openOverview&&stage.id==='implantacao';
+ const queueLoads=allOpen?loads.filter(load=>!load.finalizadaEm&&pendingOSStage(load)):rows;
+ const queueEntries=[
+  ...(stage.id==='implantacao'?reservations.map(entry=>({os:entry.os,reservation:entry})):[]),
+  ...queueLoads.map(load=>({os:load.numeroOS,load})),
+ ].sort(compareOperationalOS);
  const payment=selected&&stage.id==='conferencia'?paymentInputs(data,selected):null;
  const paymentRequired=payment&&(payment.docs.length>0||payment.groups.size>0);
  const review=selected?.conferenciaPagamento;
@@ -133,11 +144,13 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   finally{intakeLock.current=false;setIntakeBusy(false);}
  };
  useEffect(()=>{
-  if(!canSync||loadId||stage&&stage.id!=='implantacao')return;
+  if(!canSync)return;
+  const syncVisible=()=>{if(document.visibilityState==='visible')refreshIntake.current?.();};
   refreshIntake.current?.();
-  const timer=setInterval(()=>{if(document.visibilityState==='visible')refreshIntake.current?.();},120000);
-  return ()=>clearInterval(timer);
- },[canSync,loadId,stage]);
+  const timer=setInterval(syncVisible,120000);
+  document.addEventListener('visibilitychange',syncVisible);
+  return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',syncVisible);};
+ },[canSync]);
 
  async function connectMailbox(action,mailboxName){
   const popup=window.open('','_blank');
@@ -168,6 +181,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
  }
 
  function choose(next){
+  setOpenOverview(false);
   if(stage===next)return;
   setStage(next);
   setEditingOS(null);
@@ -207,7 +221,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   save({action:'OS_STAGE_COMPLETE',stage:stage.id,cargaId:selected.id},()=>{
    setLoadId('');
    setHandoff({cargaId:selected.id,numeroOS:selected.numeroOS,next:nextStage});
-   setMessage(selected.numeroOS+' encaminhada para '+nextStage.name+'.');
+   setMessage(stage.id==='implantacao'?selected.numeroOS+' implantada após conferência. Disponível em Carregamento.':selected.numeroOS+' encaminhada para '+nextStage.name+'.');
   });
  }
 
@@ -233,6 +247,28 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
   else focusSearchedLoad.current=true;
   setLoadId(cargaId);
   return true;
+ }
+
+ function finishOSEdit(cargaId,confirmation){
+  setEditingOS(null);
+  setLoadId(cargaId);
+  setError('');
+  setMessage(confirmation);
+  stageHeading.current?.focus();
+ }
+
+ async function commitOSEdit(body){
+  const returnsToStage=finishOSEditActions.has(body.action);
+  if(returnsToStage)setBusy(true);
+  try{
+   const result=await onCommit(body);
+   if(returnsToStage&&result?.cargaId===editLoad.id){
+    finishOSEdit(editLoad.id,result.warning||'Alterações gravadas nesta OS.');
+   }
+   return result;
+  }finally{
+   if(returnsToStage)setBusy(false);
+  }
  }
 
  function editOSButton(load,pendingSection){
@@ -282,14 +318,15 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
    {message&&<p role="status">{message}</p>}
    {canEdit&&editLoad&&editSection?<section aria-label={'Editar '+editLoad.numeroOS}>
     <div className="home-stage-actions">
-     <button type="button" className="secondary" onClick={()=>{setEditingOS(null);setMessage('');setError('');}}>Voltar à etapa atual</button>
+     <button type="button" className="secondary" disabled={busy} onClick={()=>{setEditingOS(null);setMessage('');setError('');}}>Voltar à etapa atual</button>
      <strong>Editar OS · {editLoad.numeroOS}</strong>
     </div>
     {osSections(editLoad,editSection.id)}
     <OSGmailDocuments key={editLoad.id} load={editLoad} currentUser={currentUser} onRefresh={onRefresh} busy={busy} canEdit={canEdit}/>
     <OrdersWorkspace key={editLoad.id+':editar:'+editSection.id} embedded editOSCorrections
      data={data} currentUser={currentUser} focusCargaId={editLoad.id} operationStage={editSection.id}
-     initialTab={editSection.tab} onCommit={onCommit} onRefresh={onRefresh}
+     initialTab={editSection.tab} onCommit={commitOSEdit} onRefresh={onRefresh}
+     returnStageName={stage.name} onFinishOSEdit={()=>finishOSEdit(editLoad.id,'Documentos gravados nesta OS.')}
      onSaveRegistry={editSection.id==='implantacao'?onSaveRegistry:undefined}/>
     {editSection.id==='conferencia'&&canSync&&
      (editLoad.etapasConcluidas?.conferencia||pendingOSStage(editLoad)==='conferencia')&&<section aria-label="Conferência dos pagamentos">
@@ -300,7 +337,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
        {editLoad.etapasConcluidas?.conferencia&&<button type="button" className="secondary"
         disabled={busy||Boolean(editLoad.conferenciaPagamento.pendencias.length)}
         onClick={()=>save({action:'PAYMENT_CONFERENCE_CONFIRM',cargaId:editLoad.id},
-         ()=>setMessage('Revisão da conferência gravada nesta OS.'))}>Gravar revisão da conferência</button>}
+         ()=>finishOSEdit(editLoad.id,'Revisão da conferência gravada nesta OS.'))}>Gravar revisão da conferência</button>}
       </>}
      </section>}
    </section>:handoff?<div className="home-stage-actions">
@@ -431,14 +468,17 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
     {canEdit&&<div className="home-stage-actions">
      <button type="button" className="home-stage-complete" disabled={busy||checks.length>0}
       data-stage-action={checks.length?'blocked':'ready'}
-      aria-describedby={checks.length&&!paymentCurrent?'stage-pending':undefined} onClick={complete}>{busy?'Gravando…':stage.action}</button>
+      aria-describedby={checks.length&&!paymentCurrent?'stage-pending':undefined} onClick={complete}>{busy?'Gravando…':stage.id==='implantacao'?'Conferir e implantar':stage.action}</button>
      <button type="button" data-stage-action="blocked" disabled>Abrir {nextStage.name}</button>
     </div>}
    </>:<>
     {stage.id==='implantacao'&&canSync&&customerMailbox&&<div>
      {!customerMailbox.authorized&&<button type="button" className="secondary" onClick={()=>connectMailbox('CONNECT_CUSTOMER_MAILBOX','Gmail Entradas Forte Atacarejo')}>Autorizar Gmail Entradas Forte Atacarejo</button>}
     </div>}
-    <ul className="home-stage-queue">{stage.id==='implantacao'&&reservations.map(entry=>{
+    {allOpen?<h4>OS em aberto</h4>:<button type="button" className="secondary"
+     onClick={()=>{choose(stages[0]);setLoadId('');setOpenOverview(true);}}>Ver todas as OS em aberto</button>}
+    <ul className="home-stage-queue">{queueEntries.map(({reservation:entry,load})=>{
+     if(entry){
      const fiscal=entry.fiscalGmail||fiscalCards[entry.id];
      const numbers=fiscal?.numbers||(fiscal?.number?[fiscal.number]:[]);
      const documents=fiscal?.documents||(fiscal?.danfeId?[{id:fiscal.danfeId,kind:'DANFE',number:fiscal.number}]:[]);
@@ -447,7 +487,7 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
      return <li key={entry.id}>
       <button type="button" disabled={!canEdit} onClick={()=>{setError('');setMessage('');setLoadId(entry.id);}}>
        <strong>{entry.os||entry.fornecedor}</strong> {entry.os&&entry.fornecedor+' · '}Pedido {entry.numero}
-       <small>{entry.channel||'Retorno'}{numbers.length>0&&' · NF-e '+numbers.join(' / ')}{fiscal?.palletNumbers?.length>0&&' · NF-e de paletes '+fiscal.palletNumbers.join(' / ')}</small>
+       <small>Implantação · {entry.channel||'Retorno'}{numbers.length>0&&' · NF-e '+numbers.join(' / ')}{fiscal?.palletNumbers?.length>0&&' · NF-e de paletes '+fiscal.palletNumbers.join(' / ')}</small>
        {(driver||plate)&&<small>{[driver,plate].filter(Boolean).join(' · ')}</small>}
        {fiscal?.driver?.requiresReview&&<small>Motorista previsto · cadastro a regularizar</small>}
       </button>
@@ -455,22 +495,24 @@ export default function HomeOrderStages({data,currentUser,canEdit,onCommit,onRef
       {entry.freightReceiptGmail&&<button type="button" className="secondary"
        onClick={()=>openFiscalDocument(entry.freightReceiptGmail.sourceId)}>Abrir comprovante de frete</button>}
      </li>;
-    })}{rows.map(load=>{
-     const notes=stage.id==='implantacao'?[...new Set([load.nfPreenchimento?.numero,
+     }
+     const currentStage=stages.find(item=>item.id===pendingOSStage(load));
+     const notes=currentStage?.id==='implantacao'?[...new Set([load.nfPreenchimento?.numero,
       ...(data.documentos||[]).filter(doc=>doc.cargaId===load.id&&['XML NF','PDF NF'].includes(doc.categoria||doc.tipo)&&doc.validationStatus!=='REJEITADO')
        .map(doc=>doc.numeroNotaFiscal)].filter(Boolean))]:[];
      const plannedDriver=!load.motoristaId&&!load.motorista&&load.motoristaPrevisto;
-     const transport=stage.id==='implantacao'?[load.motoristaSnapshot?.nome||load.motorista||(data.motoristas||[]).find(driver=>driver.id===load.motoristaId)?.nome||plannedDriver?.nome,
+     const transport=currentStage?.id==='implantacao'?[load.motoristaSnapshot?.nome||load.motorista||(data.motoristas||[]).find(driver=>driver.id===load.motoristaId)?.nome||plannedDriver?.nome,
       load.placas?.[0]||load.placa||plannedDriver?.placa].filter(Boolean):[];
      return <li key={load.id}>
-      <button type="button" onClick={()=>{setError('');setMessage('');setLoadId(load.id);}}>
+      <button type="button" onClick={()=>openOperationalLoad(load.id)}>
        <strong>{load.numeroOS}</strong> {load.fornecedor}
+       {allOpen&&<small>{currentStage?.name}</small>}
        {notes.length>0&&<small>NF-e {notes.join(' · ')}</small>}
        {transport.length>0&&<small>{transport.join(' · ')}</small>}
       </button>
      </li>;
     })}</ul>
-    {!rows.length&&!(stage.id==='implantacao'&&reservations.length)&&<p>Nenhuma OS aguardando esta etapa.</p>}
+    {!queueEntries.length&&<p>{allOpen?'Nenhuma OS em aberto.':'Nenhuma OS aguardando esta etapa.'}</p>}
    </>}
   </section>}
  </>;

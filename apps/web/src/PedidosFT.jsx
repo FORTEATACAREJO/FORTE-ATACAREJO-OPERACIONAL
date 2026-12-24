@@ -1,3 +1,4 @@
+import {compareOperationalOS} from './implantation-intake.mjs';
 import OSGmailDocuments from './OSGmailDocuments.jsx';
 import {BILLING_WHATSAPP,INTERNAL_OS_CANCELLED} from '../../../supabase/functions/orders-workflow/internal-os-cancellation.mjs';
 import {canEditPurchase} from '../../../supabase/functions/orders-workflow/complements.mjs';
@@ -398,7 +399,8 @@ function LoadDestination({load,buyerName,clients,disabled,onSave,onAddCustomer})
 }
 
 export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehicles=[],currentUser,onGo,onOpenDocument,onReadInternalDocument,onInternalRecipients,onRegistry,onUsers,onStartEmailPurchase,onContinueAgentPurchase,initialCargaId='',driverOptions=[],onChangeDriver,onSelectCarga,onLinkVehicle,renderLoadAttachment,renderFreightReceiptStatus,onSearchClientDocs,onLinkClientDoc,onSyncSupplierDocs,onSetDestination,onWarehouseReceipt,onSaveAgreedFreight,onValidateDocument,onReleasePallets,onFinalize,onNotifySupplierCancellation,onRetryCancellationNotices,onPurchaseToolbar,onBillingActions,returnField=0,busy=false,extraActions,onConfirmSupplierOrder,onSearchSupplierOrder,onSearchWhatsappSupplierOrder,onLinkSupplierOrder,onUnlinkSupplierOrder,onRefreshConfirmation,onRefreshDocuments,onOpenDriverProfile}) {
- const cargas=useMemo(()=>ordersForUnit(data.cargas,unitFilter).filter(x=>x?.id).reverse(),[data.cargas,unitFilter]);
+ const cargas=useMemo(()=>ordersForUnit(data.cargas,unitFilter).filter(x=>x?.id).sort(compareOperationalOS),[data.cargas,unitFilter]);
+ const openLoads=cargas.filter(load=>!load.finalizadaEm&&load.status!=='CANCELADA'&&!load.etapasConcluidas?.protocolo);
  const [selection,setSelection]=useState(initialCargaId);
  const [actionPanel,setActionPanel]=useState(null);
  const [loadView,setLoadView]=useState(null);
@@ -468,15 +470,22 @@ export default function PedidosFT({data={},unitFilter='',fleetLinks=[],fleetVehi
   <details className="ft-card ft-pending-collapsed" aria-label="Central de pendências"><summary>Central de pendências · <Pill tone={cargasPendentes?'warn':'good'}>{cargasPendentes?`${cargasPendentes} carga(s) a conferir`:'Sem pendências'}</Pill></summary><div className="ft-pending-grid">{pendingTypes.map(([key,label])=><button type="button" className="ft-outline" key={key} onClick={()=>{setPendingFilter(key);setLoadView('cargas');}}><strong>{pendingLoads.filter(l=>l.keys.includes(key)).length}</strong><span>{label}</span></button>)}</div></details>
  );
  if(!d)return <section className="ft-app ft-overview" aria-label={PURCHASES_TITLE}>
-  {overviewHeader}
-  {pendingCenter}
-  <Panel title={cargas.length?'Selecione a OS para trabalhar':'Nenhuma carga localizada'}>
+  <Panel title="OS em aberto">
+   {openLoads.length?
+    <div className="ft-compact-actions">
+     {openLoads.map(load=><button key={load.id} type="button" className="ft-outline" disabled={busy}
+       onClick={()=>selectCarga(load.id)}>{load.numeroOS||load.codigo}</button>)}
+    </div>:<p>Nenhuma OS em aberto.</p>}
+  </Panel>
+  <Panel title={cargas.length?'Selecionar OS':'Nenhuma carga localizada'}>
    {cargas.length?<label>Nossa OS
     <select aria-label="Selecionar carga do Forte Gestão" value="" disabled={busy} onChange={event=>selectCarga(event.target.value)}>
      <option value="">Selecione uma OS</option>
      {cargas.map(load=><option key={load.id} value={load.id}>{load.numeroOS||load.codigo}</option>)}
     </select></label>:unitFilter?<p>Nenhuma carga vinculada à unidade selecionada.</p>:<p>Grave um pedido ao fornecedor para abrir o dossiê da OS.</p>}
   </Panel>
+  {overviewHeader}
+  {pendingCenter}
  </section>;
  const {carga:c,order,supplier,driver,clients,reconciliation:r,finance,pallets,documents,items,timeline}=d;
  const invoice=c.nfPreenchimento||order?.nfPreenchimento;

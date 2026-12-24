@@ -482,7 +482,7 @@ function CashReceiptForm({numeroOS,venda,documents,disabled,onSave}){
  </details>;
 }
 
-export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='fornecedor',onNavigate,onBilling,onRefresh,embedded=false,standalone=false,onSaveRegistry,onManageUsers,focusCargaId='',saleIds=[],extraActions,homeLink,onOpenPurchases,dossierNavigation,directOrder=false,allowSaleAttachment=false,renderLoadAudit,initialPurchaseEdit=false,showScopedSupplier=false,operationStage='',initialSupplierIntakeId='',initialIntakeFiscal,onOpenImplantation,onImplantationPurchaseSaved,onCloseImplantationSale,initialSaleCustomerId='',editOSCorrections=false}){
+export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='fornecedor',onNavigate,onBilling,onRefresh,embedded=false,standalone=false,onSaveRegistry,onManageUsers,focusCargaId='',saleIds=[],extraActions,homeLink,onOpenPurchases,dossierNavigation,directOrder=false,allowSaleAttachment=false,renderLoadAudit,initialPurchaseEdit=false,showScopedSupplier=false,operationStage='',initialSupplierIntakeId='',initialIntakeFiscal,onOpenImplantation,onImplantationPurchaseSaved,onCloseImplantationSale,initialSaleCustomerId='',editOSCorrections=false,returnStageName='',onFinishOSEdit}){
  const auth=getAuthContext()?.profile;
  const scopedEditor=embedded&&!!focusCargaId;
  const directScopedPanel=scopedEditor&&(showScopedSupplier||initialTab==='ordem');
@@ -521,6 +521,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const [logisticsReason,setLogisticsReason]=useState('');
  const logisticsRevision=useRef(loadingRevision((data.cargas||[]).find(load=>load.id===focusCargaId)||{}));
  const [paymentFiles,setPaymentFiles]=useState({});
+ const [savedEditDocuments,setSavedEditDocuments]=useState(false);
  const paymentSaveLock=useRef(false);
  const preparedPaymentFiles=useRef(new Map());
  const [savingPaymentFiles,setSavingPaymentFiles]=useState(false);
@@ -803,6 +804,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    const out=await onCommit({...body,requestId});
    pending.current.delete(signature);
    if(requestKey)try{localStorage.removeItem(requestKey);}catch{}
+   if(editOSCorrections&&body.action==='DOCUMENT_ADD'&&out.id)setSavedEditDocuments(true);
    setMessage(out.warning||(body.action==='SUPPLIER_CREATE'&&out.numero?
     'Nossa OS '+out.numero+' gerada e gravada. '+(String(body.numeroPedidoFornecedor||'').trim()?'Número do fornecedor vinculado.':'Pedido ainda não enviado.'):
     'Gravação confirmada no servidor.'));
@@ -1553,6 +1555,10 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
  const visibleOperationLoads=tab==='cargas'?ordersForUnit(data.cargas,(focusCargaId||standalone&&dossierFocus)?'':selectedUnit).filter(c=>(focusCargaId||standalone&&dossierFocus)?c.id===(focusCargaId||dossierFocus)&&c.status!=='CANCELADA':standalone?operationStatus(c)==='Pendentes':!operationFilter||operationStatus(c)===operationFilter):[];
  const stageLoad=operationStage?(data.cargas||[]).find(c=>c.id===focusCargaId):null;
  const stageOrderConfirmed=operationStage==='carregamento'&&!!lo?.ordemRevisadaEm&&!assignmentChanged(lo)&&loading.dataCarregamento===lo.dataCarregamento&&loading.numeroPedidoFornecedor===lo.numeroPedidoFornecedor&&loading.evidencia===(lo.evidenciaPedido||lo.numeroPedidoFornecedor||'');
+ const finishDocumentEdit=savedEditDocuments&&onFinishOSEdit&&
+  <div className="ow-actions"><button type="button" disabled={busy||savingPaymentFiles} onClick={onFinishOSEdit}>
+   Concluir e voltar · {returnStageName}
+  </button></div>;
  function stageDocuments(load,{invoiceOnly=false,validate=false,withoutSales=false}={}){
   const documents=loadDocuments(load).filter(d=>(d.storagePath||d.fileId||d.gmailSourceId)&&
    (!withoutSales||!d.vendaId)&&
@@ -1621,6 +1627,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     <button type="button" className="secondary" onClick={()=>answerCapacity(false)}>Não</button>
    </div>}
    {stageDocuments(stageLoad,{invoiceOnly:true})}
+   {finishDocumentEdit}
    {warehouseCostSummary}
   </section>;
  }
@@ -1676,11 +1683,12 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
     {stageDocuments(stageLoad,{withoutSales:true})}
     <LoadAttachment data={data} load={stageLoad} disabled={!canChangeDocs} renderInput={fileInput}/>
    </details>}
+   {finishDocumentEdit}
    {!editOSCorrections&&isCreditMaster&&supabase&&(billing?billingForLoad(stageLoad):conferenceForLoad(stageLoad))}
   </section>;
  }
  return <section className={'card ow'+(tab==='venda'?' ow-sale-editor':'')}>
- {stageLoad&&operationStage==='carregamento'&&<>{stageDocuments(stageLoad,{invoiceOnly:true})}{warehouseCostSummary}</>}
+ {stageLoad&&operationStage==='carregamento'&&<>{stageDocuments(stageLoad,{invoiceOnly:true})}{finishDocumentEdit}{warehouseCostSummary}</>}
  {standalone&&tab==='dossie'&&!quickRegistry&&!busy&&homeLink&&<nav className="ow-standalone-navigation" aria-label="Forte Gestão">{homeLink}</nav>}
  {tab==='dossie'&&dossierNavigation}
  {onOpenImplantation&&!focusCargaId&&!initialSupplierIntakeId&&(tab==='dossie'||tab==='fornecedor')&&
