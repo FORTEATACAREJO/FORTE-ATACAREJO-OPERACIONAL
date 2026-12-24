@@ -102,12 +102,17 @@ test('busca abre a OS na etapa atual e preserva os atalhos conforme o acesso',as
  finally{denied.window.close();}
 });
 
-test('Início abre Implantação com as cargas e um único atalho para Novo pedido',async()=>{
+test('Início exibe as OS abertas antes dos atalhos e um único atalho para Novo pedido',async()=>{
  const dom=await fixture('full');const d=dom.window.document;
  try{
   assert.doesNotMatch(d.querySelector('.forte-home').textContent,/Painéis de trabalho|Vendas em aberto|Cargas cadastradas/);
   assert.equal(d.querySelector('.home-order-stages button').getAttribute('aria-expanded'),'true');
-  assert.match(d.querySelector('.home-stage-panel').textContent,/Cargas a implantar.*OS-000007/);
+  const panel=d.querySelector('.home-stage-panel');
+  assert.equal(panel.querySelector('h3').textContent,'OS em aberto');
+  assert.match(panel.querySelector('.home-stage-queue').textContent,/OS-000007.*Implantação/);
+  for(const selector of ['.home-desktop-loads','.home-work-shortcuts']){
+   assert.ok(panel.compareDocumentPosition(d.querySelector(selector)) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING);
+  }
   const shortcut=d.querySelector('.home-new-order');
   assert.equal(shortcut.textContent,'Novo pedido');
   assert.equal(d.querySelectorAll('.home-new-order').length,1);
