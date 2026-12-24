@@ -1,3 +1,4 @@
+import {DEFAULT_SALE_TABLE,DEFAULT_CUSTOMER_DISCOUNT,discountedPrice,ensureCustomerPrices,validDiscount} from './customer-pricing.mjs';
 import React,{useState} from 'react';
 import {unitsPerPallet} from '../../../supabase/functions/orders-workflow/domain.mjs';
 export {unitsPerPallet};
@@ -24,10 +25,10 @@ export function CustomerPrices({product,data,values,onChange}){
   <label>Buscar cliente<input type="search" placeholder="Nome, fantasia ou documento" value={search} onChange={e=>setSearch(e.target.value)}/></label>
   {!entries.length&&<small>{search?'Nenhum cliente encontrado.':'Busque um cliente para definir um preço diferente da tabela.'}</small>}
   {entries.slice(0,15).map(c=><label key={c.id}>{c.nomeFantasia||c.fantasia||c.nome||c.razaoSocial} · {c.documento}
-   <input type="number" step="0.01" min="0.01" inputMode="decimal" placeholder="Usar tabela" value={values[c.id]??saved.get(c.id)??''}
+   <input type="number" step="0.01" min="0.01" inputMode="decimal" placeholder={String(discountedPrice(product.precoTabela??DEFAULT_SALE_TABLE,existing.find(r=>r.clienteId===c.id)?.descontoPct??DEFAULT_CUSTOMER_DISCOUNT)).replace('.',',')} value={values[c.id]??saved.get(c.id)??''}
     onChange={e=>{const value=e.target.value;onChange(old=>({...old,[c.id]:value}));}}/></label>)}
   {entries.length>15&&<small>Mostrando 15 clientes. Refine a busca.</small>}
-  <small>Salve as alterações para aplicar os preços às próximas vendas.</small>
+  <small>Preço fixo substitui o desconto. Apague o valor fixo para voltar a 10% nas próximas vendas.</small>
  </section>;
 }
 export function priceRows(values){
@@ -39,7 +40,7 @@ export function mergePrices(data,product,rows){
   if(!(data.clientes||[]).some(c=>c.id===clienteId&&c.ativo!==false)||precoFinal!==null&&(!Number.isFinite(precoFinal)||precoFinal<=0||Math.abs(precoFinal*100-Math.round(precoFinal*100))>1e-6))throw Error('Confira o cliente e o preço de venda em reais.');
   const index=prices.findIndex(r=>r.clienteId===clienteId&&r.produtoId===product.id&&r.ativo!==false);
   if(index<0&&precoFinal===null)continue;
-  const row={...(prices[index]||{id:'pc-'+crypto.randomUUID()}),clienteId,produtoId:product.id,ativo:true,descontoPct:0,precoTabela:Number(product.precoTabela||0),atualizadoEm:new Date().toISOString()};
+  const row={...(prices[index]||{id:'pc-'+crypto.randomUUID()}),clienteId,produtoId:product.id,ativo:true,descontoPct:precoFinal===null?DEFAULT_CUSTOMER_DISCOUNT:0,precoTabela:Number(product.precoTabela??DEFAULT_SALE_TABLE),atualizadoEm:new Date().toISOString()};
   if(precoFinal===null)delete row.precoFinal;else row.precoFinal=precoFinal;
   if(index<0)prices.push(row);else prices[index]=row;
  }
