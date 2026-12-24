@@ -1,0 +1,2 @@
+alter table public.fc_clientes add column if not exists desconto_padrao_pct numeric(5,2) not null default 10 check (desconto_padrao_pct between 0 and 100);
+comment on column public.fc_clientes.desconto_padrao_pct is 'Desconto inicial em percentagem para cada produto. A negociação por produto ou venda prevalece.';

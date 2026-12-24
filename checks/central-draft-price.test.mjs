@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {ensureCustomerPrices,recoverDraftPrices,PRICE_DRAFT_VERSION} from '../apps/web/src/customer-pricing.mjs';
+import {salePrice} from '../supabase/functions/orders-workflow/domain.mjs';
+test('Nacional 40 kg em rascunho antigo usa tabela de 45 e desconto da Central',()=>{
+ const data={produtos:[{id:'ari',precoTabela:45}]};
+ const customer={id:'central',descontoPadraoPct:10};
+ data.precosClientes=ensureCustomerPrices(data,'clientes',customer);
+ const saved={fields:{itens:[{produtoId:'ari',qtd:950,precoTabelaOS:32}],distribuicaoPlanejada:[{clienteId:'central',produtoId:'ari',qtd:950,precoUnitario:28.8}],fretePorTon:140}};
+ const restored=recoverDraftPrices({},saved,data);
+ assert.equal(restored.itens[0].precoTabelaOS,undefined);
+ assert.equal(restored.distribuicaoPlanejada[0].precoUnitario,undefined);
+ const price=salePrice(data,'central','ari',null,restored.itens);
+ assert.equal(price,40.5);
+ assert.equal(price*restored.itens[0].qtd,38475);
+ assert.equal(restored.fretePorTon,140);
+ assert.equal(recoverDraftPrices({id:'saved'},saved,data).itens[0].precoTabelaOS,32);
+ assert.equal(recoverDraftPrices({},{...saved,priceVersion:PRICE_DRAFT_VERSION},data).itens[0].precoTabelaOS,32);
+ saved.fields.distribuicaoPlanejada[0].precoUnitario=39;
+ assert.equal(recoverDraftPrices({},saved,data).distribuicaoPlanejada[0].precoUnitario,39);
+});

@@ -1,4 +1,4 @@
-import {discountedPrice,validDiscount} from './customer-pricing.mjs';
+import {discountedPrice,validDiscount,PRICE_DRAFT_VERSION,recoverDraftPrices} from './customer-pricing.mjs';
 import {isOwnWarehouseDestination} from '../../../supabase/functions/orders-workflow/warehouse-invoice-cost.mjs';
 export {isOwnWarehouseDestination};
 import {INTERNAL_OS_CANCELLED} from '../../../supabase/functions/orders-workflow/internal-os-cancellation.mjs';
@@ -112,6 +112,8 @@ function PurchaseTablePriceInput({index,item,product,canEdit,onChange}){
    value={canEdit&&item.precoTabelaOS===''?'':price??''}
    placeholder={price===null?'Não cadastrado':String(price)} onChange={canEdit?onChange:undefined}/>
   {item.produtoId&&<small><TablePriceStatus price={price}/></small>}
+  {canEdit&&Number(item.precoTabelaOS)>0&&Number(product?.precoTabela)>0&&Number(item.precoTabelaOS)!==Number(product.precoTabela)&&
+   <button type="button" className="secondary" onClick={()=>onChange(undefined)}>Usar tabela do cadastro · {money(product.precoTabela)}</button>}
  </div>;
 }
 
@@ -515,7 +517,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
   if(!key)return base;
   try{
    const saved=JSON.parse(localStorage.getItem(key)||'null');
-   if(saved?.revision===(base.revisao||0)&&Array.isArray(saved.fields?.itens))return {...base,...saved.fields};
+   if(saved?.revision===(base.revisao||0)&&Array.isArray(saved.fields?.itens))return recoverDraftPrices(base,saved,data);
   }catch{}
   return base;
  }
@@ -619,7 +621,7 @@ export default function OrdersWorkspace({data,onCommit,currentUser,initialTab='f
    const prior=localStorage.getItem(key);
    const unchanged=editorBaseline.current?.value===JSON.stringify(supplier);
    if(!prior&&(unchanged||JSON.stringify(fields)===JSON.stringify(blank())))return;
-   localStorage.setItem(key,JSON.stringify({revision:supplier.revisao||0,fields}));
+   localStorage.setItem(key,JSON.stringify({revision:supplier.revisao||0,priceVersion:PRICE_DRAFT_VERSION,fields}));
   }catch{}
  },[tab,supplier,purchaseContext,generatedPurchase,draftScope,newPurchaseKey]);
  const [fleetLinks,setFleetLinks]=useState([]),[fleetVehicles,setFleetVehicles]=useState([]);

@@ -3,7 +3,7 @@ import {customerMatchPriority} from './customer-search.mjs';
 import './central-customers.css';
 
 const pageSize = 15;
-const columns = 'id,documento,razao_social,nome_fantasia,apelido,telefone,whatsapp,email,cep,logradouro,numero,complemento,bairro,cidade,uf,site,inscricao_estadual,situacao_cadastral,regime_tributario';
+const columns = 'id,documento,razao_social,nome_fantasia,apelido,telefone,whatsapp,email,cep,logradouro,numero,complemento,bairro,cidade,uf,site,inscricao_estadual,situacao_cadastral,regime_tributario,desconto_padrao_pct';
 
 export async function searchCentralCustomers(client, empresaId, term, page, signal, uf = '', prioritizeFantasy = false) {
   const search = term.trim();

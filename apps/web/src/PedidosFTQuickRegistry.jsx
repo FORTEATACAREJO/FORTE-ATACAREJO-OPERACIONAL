@@ -239,7 +239,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
     {kind==='clientes'&&<details className="ft-customer-section"><summary>Produtos e preços negociados</summary><fieldset className="ow-supplier-section">
      {saleProducts.map(product=>{
       const rule=(data.precosClientes||[]).find(p=>p.clienteId===recordId&&p.produtoId===product.id&&p.ativo!==false);
-      const pct=discounts[product.id]??rule?.descontoPct??DEFAULT_CUSTOMER_DISCOUNT;
+      const pct=discounts[product.id]??rule?.descontoPct??draft.descontoPadraoPct??DEFAULT_CUSTOMER_DISCOUNT;
       const table=Number(product.precoTabela??DEFAULT_SALE_TABLE);
       const fixed=negotiatedPrices[product.id]??(product.id in discounts?null:rule?.precoFinal);
       return <div key={product.id}><strong>{product.nome}</strong>
