@@ -1,3 +1,4 @@
+import {BrandFilter,CustomerPrices,matchesProduct,priceRows,unitsPerPallet} from './ProductCatalog.jsx';
 import {productFields,restrictProductPrices} from './product-price-fields.mjs';
 import {centralCustomerDraft,lookupCentralCustomer} from './central-customer.js';
 import CentralCustomers from './CentralCustomers.jsx';
@@ -14,7 +15,7 @@ import {customerDisplayName,customerMatches} from './customer-search.mjs';
 
 const fields={
  produtos:[
- ['codigoInterno','Código interno'],['nome','Produto'],['marca','Marca / fornecedor'],['finalidade','Finalidade'],['categoria','Categoria'],['pesoKg','Peso unitário (kg)','number'],['unidadeVenda','Unidade de venda'],['unidadeMedida','Unidade de medida'],['codigoFornecedor','Código / referência do fornecedor'],['nomeExatoContador','Descrição fiscal / contador'],['ncm','NCM'],['cest','CEST'],['custoTon','Custo base por tonelada (R$)','number'],['freteTon','Frete padrão (R$/t)','number'],['descontoPct','Desconto (%)','number'],['precoVendaSugerido','Preço sugerido (R$)','number'],['margemSugerida','Margem sugerida (%)','number'],['precoTabela','Preço de tabela (R$)','number'],['precoNegociado','Preço negociado (R$)','number'],['precoNegociadoCsnDireto','Preço CSN Direto (R$)','number'],['precoNegociadoCsnFibra','Preço CSN Fibra (R$)','number'],['freteBalcaoPorSaco','Frete por unidade (R$)','number'],['palletQtd','Quantidade por palete','number'],['modalidade','Modalidade CIF/FOB'],['ultimaAtualizacaoCusto','Última atualização de custo'],['observacoes','Observações']
+ ['codigoInterno','Código interno'],['nome','Produto'],['marca','Marca / fornecedor'],['finalidade','Finalidade'],['categoria','Categoria'],['pesoKg','Peso unitário (kg)','number'],['unidadeVenda','Unidade de venda'],['unidadeMedida','Unidade de medida'],['codigoFornecedor','Código / referência do fornecedor'],['nomeExatoContador','Descrição fiscal / contador'],['ncm','NCM'],['cest','CEST'],['custoTon','Custo base por tonelada (R$)','number'],['freteTon','Frete padrão (R$/t)','number'],['descontoPct','Desconto (%)','number'],['precoVendaSugerido','Preço sugerido (R$)','number'],['margemSugerida','Margem sugerida (%)','number'],['precoTabela','Venda ao cliente · tabela (R$)','number'],['precoNegociado','Compra · preço negociado (R$)','number'],['precoNegociadoCsnDireto','Preço CSN Direto (R$)','number'],['precoNegociadoCsnFibra','Preço CSN Fibra (R$)','number'],['freteBalcaoPorSaco','Frete por unidade (R$)','number'],['palletQtd','Quantidade por palete','number'],['modalidade','Modalidade CIF/FOB'],['ultimaAtualizacaoCusto','Última atualização de custo'],['observacoes','Observações']
  ],
  fornecedores:[
   ['nome','Fornecedor / marca'],['razaoSocial','Razão social'],['cnpj','CNPJ'],['inscricaoEstadual','Inscrição estadual'],
@@ -41,6 +42,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
  const selected=collection.find(r=>r.id===recordId);
  const [draft,setDraft]=useState(()=>mode==='new'?{ativo:true,...request.initialCustomer}:{...(selected||{})});
  const [negotiatedPrices,setNegotiatedPrices]=useState({});
+ const [brand,setBrand]=useState('');
  const saleProducts=(data.produtos||[]).filter(p=>p.ativo!==false&&(!request.productIds||request.productIds.includes(p.id)));
  const [error,setError]=useState('');
  const [recordQuery,setRecordQuery]=useState('');
@@ -151,6 +153,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
    }
    if(kind==='produtos'){
     restrictProductPrices(item);
+    if(!Number(item.palletQtd)&&unitsPerPallet(item))item.palletQtd=unitsPerPallet(item);
     if(!String(item.marca||'').trim()||!(Number(item.pesoKg)>0))throw Error('Informe a marca e o peso unitário positivo.');
     if(item.palletQtd!==''&&item.palletQtd!=null&&(!Number.isSafeInteger(Number(item.palletQtd))||Number(item.palletQtd)<=0))throw Error('Quantidade por palete deve ser inteira e positiva.');
    }
@@ -161,7 +164,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
    const savedId=recordId||'cad-'+crypto.randomUUID();
    const prices=kind==='clientes'?Object.entries(negotiatedPrices).filter(([,v])=>String(v).trim()).map(([produtoId,value])=>({produtoId,precoFinal:Number(String(value).replace(',','.'))})):[];
    if(prices.some(p=>!Number.isFinite(p.precoFinal)||p.precoFinal<=0||!saleProducts.some(x=>x.id===p.produtoId)))throw Error('Confira os preços negociados.');
-   await onSave(kind,{...item,id:savedId},selected||null,prices);
+   await onSave(kind,{...item,id:savedId},selected||null,kind==='produtos'?priceRows(negotiatedPrices):prices);
    onClose();
   }catch(err){setError(err.message||'Não foi possível salvar o cadastro.');}finally{saveLock.current=false;setBusy(false);}
  }
@@ -178,19 +181,21 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
  return <div className="ft-quick-backdrop" onMouseDown={e=>{if(e.target===e.currentTarget&&!busy)onClose();}}>
   <section className="ft-quick-modal" role="dialog" aria-modal="true" aria-label={'Cadastro rápido de '+labels[kind]}>
    <header><div><h2>{editing?(recordId?'Corrigir cadastro':'Novo cadastro'):'Consultar cadastro'} — {labels[kind]}</h2><p>Os campos já preenchidos no pedido serão mantidos.</p></div><button type="button" onClick={onClose} disabled={busy}>← Voltar ao pedido</button></header>
-   {!recordId&&mode!=='new'&&!editing&&<label>Buscar {labels[kind].toLowerCase()}<input autoFocus placeholder={kind==='clientes'?'Nome fantasia, razão social ou CPF/CNPJ':'Digite o nome ou documento'} value={recordQuery} onChange={e=>setRecordQuery(e.target.value)}/></label>}
+   {!recordId&&mode!=='new'&&!editing&&<label>Buscar {labels[kind].toLowerCase()}<input autoFocus placeholder={kind==='clientes'?'Nome fantasia, razão social ou CPF/CNPJ':kind==='produtos'?'Nome, marca ou código':'Digite o nome ou documento'} value={recordQuery} onChange={e=>setRecordQuery(e.target.value)}/></label>}
    {kind==='clientes'&&!recordId&&!editing&&centralAccess?.empresaId&&<CentralCustomers {...centralAccess} onSelect={row=>{
      const existing=collection.find(c=>digits(c.documento)===row.documento);
      if(existing){pick(existing);return;}
      create();setDraft(centralCustomerDraft(row));
    }}/>}
-   {!recordId&&!editing&&<div className="ft-quick-list">{collection.filter(x=>(kind==='clientes'?customerMatches(x,recordQuery):[x.nome,x.razaoSocial,x.cnpj,x.documento,x.marca,x.codigoInterno,x.codigoFornecedor].some(value=>String(value||'').toLocaleLowerCase('pt-BR').includes(recordQuery.trim().toLocaleLowerCase('pt-BR'))))).map(x=><button className="ft-quick-record" key={x.id} type="button" onClick={()=>pick(x)}>{kind==='clientes'?customerDisplayName(x):x.nome||x.razaoSocial||'Sem nome'}</button>)}</div>}
+   {!recordId&&!editing&&kind==='produtos'&&<BrandFilter products={collection} value={brand} onChange={setBrand}/>}
+   {!recordId&&!editing&&<div className="ft-quick-list">{collection.filter(x=>(kind==='produtos'?matchesProduct(x,brand,recordQuery):kind==='clientes'?customerMatches(x,recordQuery):[x.nome,x.razaoSocial,x.cnpj,x.documento,x.marca,x.codigoInterno,x.codigoFornecedor].some(value=>String(value||'').toLocaleLowerCase('pt-BR').includes(recordQuery.trim().toLocaleLowerCase('pt-BR'))))).map(x=><button className="ft-quick-record" key={x.id} type="button" onClick={()=>pick(x)}>{kind==='clientes'?customerDisplayName(x):kind==='produtos'?[x.marca,x.nome].filter(Boolean).join(' · '):x.nome||x.razaoSocial||'Sem nome'}</button>)}</div>}
    {recordId&&!editing&&<div className="ft-quick-summary"><strong>{kind==='clientes'?customerDisplayName(selected||{}):selected?.nome||'Cadastro selecionado'}</strong><p>{selected?.cnpj||selected?.documento||''} · {selected?.telefone||selected?.whatsapp||''}</p><div className="ft-quick-actions"><button type="button" onClick={edit}>Editar cadastro</button><button type="button" onClick={create}>+ Novo</button><button type="button" className="secondary" onClick={()=>setRecordId('')}>Buscar outro</button></div></div>}
    {editing&&<form onSubmit={save}>
+    {kind==='produtos'&&<CustomerPrices product={draft} data={data} values={negotiatedPrices} onChange={setNegotiatedPrices}/>} 
     {kind==='clientes'&&<div className="ft-customer-lookup"><label>CPF ou CNPJ<input inputMode="numeric" value={draft.documento||''} onChange={e=>setValue('documento',e.target.value)} disabled={lookupBusy}/></label><div className="ft-quick-actions"><button type="button" className="ft-consult" disabled={busy||lookupBusy} onClick={()=>consultCustomer(false)}>{lookupBusy?'Consultando…':'Consultar cadastro'}</button>{draft.consultaCadastral&&<button type="button" className="secondary" disabled={busy||lookupBusy} onClick={()=>consultCustomer(true)}>Atualizar na API</button>}</div>{lookupStatus&&<p role="status">{lookupStatus}</p>}{draft.consultaCadastral?.consultadoEm&&<small>Fonte: CNPJ.ws · {new Date(draft.consultaCadastral.consultadoEm).toLocaleDateString('pt-BR')}</small>}</div>}
     <fieldset disabled={lookupBusy||busy} className="ft-customer-fieldset">
     <div className="ft-quick-grid">
-     {(kind==='produtos'?productFields(fields.produtos,draft):fields[kind]||[]).filter(([key])=>kind!=='clientes'||['nome','razaoSocial','nomeFantasia','inscricaoEstadual','situacaoCadastral','regimeTributario'].includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} value={fieldValue(draft,key)} step={type==='number'?'any':undefined} onChange={e=>setValue(key,e.target.value)}/></label>)}
+     {(kind==='produtos'?productFields(fields.produtos,draft):fields[kind]||[]).filter(([key])=>kind!=='clientes'||['nome','razaoSocial','nomeFantasia','inscricaoEstadual','situacaoCadastral','regimeTributario'].includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} placeholder={key==='palletQtd'&&unitsPerPallet(draft)?'Automático · '+unitsPerPallet(draft):undefined} value={fieldValue(draft,key)} step={type==='number'?'any':undefined} onChange={e=>setValue(key,e.target.value)}/></label>)}
      <label>Cadastro ativo<select value={draft.ativo===false?'nao':'sim'} onChange={e=>setValue('ativo',e.target.value==='sim')}><option value="sim">Sim</option><option value="nao">Não</option></select></label>
      {kind==='clientes'&&<label>UF<select value={draft.uf||''} onChange={e=>setValue('uf',e.target.value)}><option value="">Selecione</option>{CUSTOMER_UFS.map(uf=><option key={uf}>{uf}</option>)}</select></label>}
      {kind==='fornecedores'&&<>
