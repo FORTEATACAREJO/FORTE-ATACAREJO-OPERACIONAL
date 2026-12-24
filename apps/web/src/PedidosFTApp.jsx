@@ -1,3 +1,4 @@
+import {withCustomerCredit} from './customer-credit.mjs';
 import {mergePrices} from './ProductCatalog.jsx';
 import {withCustomerTerm,registerSharedTerms,customerRegisteredTerms,supplierRegisteredTerms,supplierTermsConfirmed} from './supplier-terms-selection.mjs';
 import {useCallback,useEffect,useState} from 'react';
@@ -9,7 +10,7 @@ import './pedidos-ft-standalone.css';
 
 export async function savePedidosFTRegistry(kind,item,original,prices=[]){
  if(!['produtos','fornecedores','clientes'].includes(kind))throw Error('Cadastro não permitido neste atalho.');
- if(kind==='clientes')item=withCustomerTerm(item);
+ if(kind==='clientes')item=withCustomerCredit(withCustomerTerm(item));
  const latest=await loadCloudState();
  if(!latest)throw Error('Base indisponível. Nenhum cadastro foi modificado.');
  const records=latest[kind]||[];
