@@ -1,3 +1,4 @@
+import {productFields,restrictProductPrices} from './product-price-fields.mjs';
 import CentralCustomers, {excludeCentralCustomer} from './CentralCustomers.jsx';
 import CommercialCapture from './CommercialCapture.jsx';
 import {lookupCentralCustomer} from './central-customer.js';
@@ -11297,6 +11298,7 @@ function CadModal({
       delete obj.confirmarSenha;
     }
     if (type === "produtos") {
+      restrictProductPrices(obj);
       obj.finalidade = upper(obj.finalidade || "REVENDA");
       obj.categoria = upper(obj.categoria || "OUTROS");
       if (!["REVENDA","USO E CONSUMO","IMOBILIZADO"].includes(obj.finalidade)) return alert("SELECIONE UMA FINALIDADE VÁLIDA.");
@@ -11559,7 +11561,7 @@ function CadModal({
           {type === 'clientes' && cnpjStatus && <p className="note" role="status">{cnpjStatus}</p>}
           {type==='fornecedores'&&<><SupplierBuyerCodes supplier={f} units={data.unidades||[]} onChange={setF}/><SupplierProductCatalog supplier={f} products={data.produtos||[]} onChange={setF}/></>}
           <div className="miniGrid">
-            {meta.fields.map(([k, l, t]) => (
+            {(type === "produtos" ? productFields(meta.fields, f) : meta.fields).map(([k, l, t]) => (
               <Field key={k} label={l}>
                 {type === "produtos" && k === "finalidade" ? (
                   <select value={f[k] || "REVENDA"} onChange={(e)=>setF((x)=>({...x,[k]:e.target.value}))}>
