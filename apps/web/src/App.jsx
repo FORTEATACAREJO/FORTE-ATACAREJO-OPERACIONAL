@@ -11055,6 +11055,7 @@ function CadModal({
     if (!isAdmin) return alert("SOMENTE ADMIN/MASTER PODE ALTERAR PREÇOS DO CLIENTE.");
     if(!validDiscount(valor))return alert('Informe um desconto entre 0 e 100%.');
     const descontoPct=Number(valor);
+    if(edit==="new"){setCustomerPrices(old=>({...old,[produto.id]:descontoPct}));return;}
     onChange((d) => {
       const atual = (d.precosClientes || []).find(
         (r) => r.clienteId === edit && r.produtoId === produto.id,
@@ -11326,6 +11327,10 @@ function CadModal({
       try{productPrices=mergePrices(data,{...obj,id:newId},priceRows(customerPrices));}
       catch(error){return alert(error.message);}
     }
+    if(type==='clientes'&&edit==='new'&&isAdmin&&Object.keys(customerPrices).length){
+      productPrices=ensureCustomerPrices(data,type,{...obj,id:newId}).map(r=>
+        r.clienteId===newId&&Object.hasOwn(customerPrices,r.produtoId)?{...r,descontoPct:customerPrices[r.produtoId]}:r);
+    }
     const anteriorCliente =
       type === "clientes" && edit !== "new"
         ? list.find((x) => x.id === edit)
@@ -11530,8 +11535,8 @@ function CadModal({
           onSelect={(row) => {
             const saved = list.find(client => String(client.documento || '').replace(/\D/g, '') === row.documento);
             if (saved) { begin(saved); setCentralSelectedDoc(row.documento); return; }
-            const {razao_social, nome_fantasia, ...details} = row;
-            begin({...details, ativo: true, tipoPessoa: row.documento.length===11?'FISICA':'JURIDICA', nome: nome_fantasia || razao_social,
+            const {id:centralId,desconto_padrao_pct,razao_social, nome_fantasia, ...details} = row;
+            begin({...details, descontoPadraoPct:Number(desconto_padrao_pct??DEFAULT_CUSTOMER_DISCOUNT), ativo: true, tipoPessoa: row.documento.length===11?'FISICA':'JURIDICA', nome: nome_fantasia || razao_social,
               razaoSocial: razao_social, nomeFantasia: nome_fantasia, fonteCadastro: 'Central de Cadastros'});
             setCentralSelectedDoc(row.documento);
           }} />
@@ -11867,7 +11872,7 @@ function CadModal({
               </Field>
             ))}
           </div>
-          {type === "clientes" && edit !== "new" && (
+          {type === "clientes" && (
             <div className="transportBox">
               <h3>PRODUTOS E PREÇOS DO CLIENTE</h3>
               <p className="note">O preço final é calculado pela tabela vigente. Somente ADMIN/MASTER pode alterar o desconto.</p>
@@ -11875,7 +11880,7 @@ function CadModal({
                 {produtosAtivos.map((produto) => {
                   const regra = regrasPrecoCliente.find((r) => r.produtoId === produto.id);
                   const tabela = Number(produto.precoTabela || 0);
-                  const desconto = Number(regra?.descontoPct || 0);
+                  const desconto = Number(customerPrices[produto.id]??regra?.descontoPct??f.descontoPadraoPct??DEFAULT_CUSTOMER_DISCOUNT);
                   const final = Number(regra?.precoFinal ?? tabela * (1 - desconto / 100));
                   return <div className="cadRow" key={produto.id}>
                     <div><b>{produto.marca ? `${produto.marca} • ` : ""}{produto.nome}</b><small>TABELA {money(tabela)} • DESCONTO {desconto}% • PREÇO FINAL {money(final)}</small></div>
