@@ -1,3 +1,4 @@
+import {DEFAULT_CUSTOMER_CREDIT,withCustomerCredit} from './customer-credit.mjs';
 import {DEFAULT_CUSTOMER_TERM,customerDefaultTerm,customerTermText,withCustomerTerm,sharedPaymentTerms} from './supplier-terms-selection.mjs';
 import {BrandFilter,CustomerPrices,matchesProduct,priceRows,mergePrices,unitsPerPallet,ProductRow} from './ProductCatalog.jsx';
 import {productFields,restrictProductPrices} from './product-price-fields.mjs';
@@ -10823,7 +10824,6 @@ const META = {
       ["cidade", "CIDADE"],
       ["uf", "UF"],
       ["contatoResponsavel", "CONTATO RESPONSÁVEL"],
-      ["limiteCredito", "LIMITE DE CRÉDITO R$", "number"],
       ["linkLocalizacao", "LINK DA LOCALIZAÇÃO / MAPA"],
       ["vendedorResponsavelId", "VENDEDOR RESPONSÁVEL — PROTEGIDO"],
       ["observacoes", "OBSERVAÇÕES"],
@@ -11258,7 +11258,8 @@ function CadModal({
     }
     if(type==='clientes'){
       const error=customerAddressError(obj);if(error)return alert(error);
-      obj=withCustomerTerm(normalizeCustomerAddress(obj));
+      try { obj=withCustomerCredit(withCustomerTerm(normalizeCustomerAddress(obj))); }
+      catch(error){return alert(error.message);}
     }
     const duplicateError = registryConflict(type, obj, list, edit);
     if (duplicateError) return alert(duplicateError);
@@ -11562,6 +11563,9 @@ function CadModal({
               </span>
             </div>
           )}
+          {type==='clientes'&&<Field label="LIMITE DE CRÉDITO (R$)">
+            <input type="number" min="0" step="0.01" inputMode="decimal" onFocus={e=>e.target.select()} value={f.limiteCredito??DEFAULT_CUSTOMER_CREDIT} onChange={e=>setF({...f,limiteCredito:e.target.value})}/>
+          </Field>}
           {type==='clientes'&&<Field label="PRAZO PADRÃO NEGOCIADO (DIAS)">
             <input type="text" list="customer-default-terms" maxLength={80} value={f.condicaoPagamento??DEFAULT_CUSTOMER_TERM} placeholder="7/14/21/28" onFocus={e=>e.target.select()} onChange={e=>setF({...f,condicaoPagamento:e.target.value})}/>
             <datalist id="customer-default-terms">{sharedPaymentTerms(data,'clientes').map(t=><option key={t} value={customerTermText(t)}/>)}</datalist>
@@ -12516,7 +12520,7 @@ function NewSale({ data, onClose, onSave, onDataChange }) {
           onSaved={(c) => {
             onDataChange((d) => ({
               ...d,
-              clientes: [...(d.clientes || []), c],
+              clientes: [...(d.clientes || []), withCustomerCredit(c)],
             }));
             setClienteId(c.id);
             setDestino(
@@ -12784,7 +12788,7 @@ function CadastroIaModal({ data, onChange, currentUser, onClose, onOpenDrivers }
             id,
             nome,
             documento: digits,
-            ...normalizeCustomerAddress({documento:digits,...clienteEndereco}),
+            ...withCustomerCredit(normalizeCustomerAddress({documento:digits,...clienteEndereco})),
             telefone,
             whatsapp: telefone,
             vendedorResponsavelId: currentUser?.id || "",
