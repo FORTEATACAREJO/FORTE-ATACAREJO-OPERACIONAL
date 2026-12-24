@@ -1,3 +1,4 @@
+import {DEFAULT_CUSTOMER_CREDIT,withCustomerCredit} from './customer-credit.mjs';
 import {BrandFilter,CustomerPrices,matchesProduct,priceRows,unitsPerPallet} from './ProductCatalog.jsx';
 import {productFields,restrictProductPrices} from './product-price-fields.mjs';
 import {centralCustomerDraft,lookupCentralCustomer} from './central-customer.js';
@@ -144,7 +145,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
     if(!validSupplierCatalog(item.produtosNegociados||[],data,recordId))throw Error('Confira os produtos e os custos unitários negociados.');
     item.produtosNegociados=(item.produtosNegociados||[]).map(row=>({produtoId:row.produtoId,custoUnitario:Number(row.custoUnitario)}));
    }else if(kind==='clientes'){
-    item=withCustomerTerm(item);
+    item=withCustomerCredit(withCustomerTerm(item));
     item=normalizeCustomerAddress(item);
     if(item.website!==undefined){const raw=String(item.website||'').trim();if(raw){let url;try{url=new URL(/^https?:\/\//i.test(raw)?raw:'https://'+raw);}catch{throw Error('Confira o endereço do site da empresa.');}if(!['http:','https:'].includes(url.protocol)||!url.hostname.includes('.')||url.username||url.password)throw Error('Informe um site HTTP ou HTTPS válido.');item.website=url.href;}else item.website='';}
     if(item.documento&&!validCustomerDocument(item.documento))throw Error('Confira o CPF/CNPJ informado.');
@@ -194,6 +195,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
     {kind==='produtos'&&<CustomerPrices product={draft} data={data} values={negotiatedPrices} onChange={setNegotiatedPrices}/>} 
     {kind==='clientes'&&<div className="ft-customer-lookup"><label>CPF ou CNPJ<input inputMode="numeric" value={draft.documento||''} onChange={e=>setValue('documento',e.target.value)} disabled={lookupBusy}/></label><div className="ft-quick-actions"><button type="button" className="ft-consult" disabled={busy||lookupBusy} onClick={()=>consultCustomer(false)}>{lookupBusy?'Consultando…':'Consultar cadastro'}</button>{draft.consultaCadastral&&<button type="button" className="secondary" disabled={busy||lookupBusy} onClick={()=>consultCustomer(true)}>Atualizar na API</button>}</div>{lookupStatus&&<p role="status">{lookupStatus}</p>}{draft.consultaCadastral?.consultadoEm&&<small>Fonte: CNPJ.ws · {new Date(draft.consultaCadastral.consultadoEm).toLocaleDateString('pt-BR')}</small>}</div>}
     <fieldset disabled={lookupBusy||busy} className="ft-customer-fieldset">
+    {kind==='clientes'&&<label>Limite de crédito (R$)<input type="number" min="0" step="0.01" inputMode="decimal" onFocus={e=>e.target.select()} value={draft.limiteCredito??DEFAULT_CUSTOMER_CREDIT} onChange={e=>setValue('limiteCredito',e.target.value)}/></label>}
     {kind==='clientes'&&<label>Prazo padrão negociado (dias)<input list="quick-customer-terms" maxLength={80} value={draft.condicaoPagamento??customerDefaultTerm(draft)} placeholder="7/14/21/28" onFocus={e=>e.target.select()} onChange={e=>setValue('condicaoPagamento',e.target.value)}/><datalist id="quick-customer-terms">{availableTerms.map(t=><option key={t} value={t}/>)}</datalist></label>}
     <div className="ft-quick-grid">
      {(kind==='produtos'?productFields(fields.produtos,draft):fields[kind]||[]).filter(([key])=>kind!=='clientes'||['nome','razaoSocial','nomeFantasia','inscricaoEstadual','situacaoCadastral','regimeTributario'].includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} placeholder={key==='palletQtd'&&unitsPerPallet(draft)?'Automático · '+unitsPerPallet(draft):undefined} value={fieldValue(draft,key)} step={type==='number'?'any':undefined} onChange={e=>setValue(key,e.target.value)}/></label>)}
@@ -208,7 +210,7 @@ export default function PedidosFTQuickRegistry({request,data,onSave,onClose,onMa
      ['Endereço',['cep','logradouro','numero','complemento','bairro','cidade','linkLocalizacao']],
      ['Contatos',['telefone','whatsapp','email','website','contatoResponsavel']],
      ['Dados fiscais complementares',['optanteSimples','fonteCadastro','dataAbertura','capitalSocial','atividadePrincipal','representanteLegal','cpfRepresentante']],
-     ['Crédito e observações',['limiteCredito','observacoes']]
+     ['Observações',['observacoes']]
     ].map(([section,keys])=><details key={section} className="ft-customer-section"><summary>{section}</summary><div className="ft-quick-grid">{fields.clientes.filter(([key])=>keys.includes(key)).map(([key,label,type])=><label key={key}>{label}<input type={type||'text'} step={type==='number'?'any':undefined} value={fieldValue(draft,key)} onChange={e=>setValue(key,e.target.value)}/></label>)}</div></details>)}
     {kind==='fornecedores'&&<>
       <fieldset className="ow-supplier-section">
