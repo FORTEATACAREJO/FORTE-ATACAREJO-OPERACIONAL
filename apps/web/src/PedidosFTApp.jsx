@@ -1,3 +1,4 @@
+import {DEFAULT_SALE_TABLE,DEFAULT_CUSTOMER_DISCOUNT,discountedPrice,ensureCustomerPrices,validDiscount} from './customer-pricing.mjs';
 import {withCustomerCredit} from './customer-credit.mjs';
 import {mergePrices} from './ProductCatalog.jsx';
 import {withCustomerTerm,registerSharedTerms,customerRegisteredTerms,supplierRegisteredTerms,supplierTermsConfirmed} from './supplier-terms-selection.mjs';
@@ -10,6 +11,7 @@ import './pedidos-ft-standalone.css';
 
 export async function savePedidosFTRegistry(kind,item,original,prices=[]){
  if(!['produtos','fornecedores','clientes'].includes(kind))throw Error('Cadastro não permitido neste atalho.');
+ if(kind==='produtos'&&item.precoTabela==null)item={...item,precoTabela:DEFAULT_SALE_TABLE};
  if(kind==='clientes')item=withCustomerCredit(withCustomerTerm(item));
  const latest=await loadCloudState();
  if(!latest)throw Error('Base indisponível. Nenhum cadastro foi modificado.');
@@ -32,9 +34,10 @@ export async function savePedidosFTRegistry(kind,item,original,prices=[]){
  const next={...latest,pagamentos:registerSharedTerms(latest.pagamentos||[],terms),[kind]:original?records.map(r=>r.id===item.id?item:r):[...records,item]};
  if(kind==='produtos'&&prices.length)next.precosClientes=mergePrices(latest,item,prices);
  if(kind==='clientes'&&prices.length){
-  if(prices.some(p=>!(latest.produtos||[]).some(x=>x.id===p.produtoId&&x.ativo!==false)||!Number.isFinite(p.precoFinal)||p.precoFinal<=0))throw Error('Confira produtos e preços na base atual.');
-  next.precosClientes=[...(latest.precosClientes||[]).filter(p=>p.clienteId!==item.id||!prices.some(x=>x.produtoId===p.produtoId)),...prices.map(p=>({...p,id:'pc-'+crypto.randomUUID(),clienteId:item.id,ativo:true}))];
+  if(prices.some(p=>!(latest.produtos||[]).some(x=>x.id===p.produtoId&&x.ativo!==false)||(p.descontoPct!=null?!validDiscount(p.descontoPct):!Number.isFinite(p.precoFinal)||p.precoFinal<=0)))throw Error('Confira produtos e preços na base atual.');
+  next.precosClientes=[...(latest.precosClientes||[]).filter(p=>p.clienteId!==item.id||!prices.some(x=>x.produtoId===p.produtoId)),...prices.map(p=>({...p,id:'pc-'+crypto.randomUUID(),clienteId:item.id,ativo:true,precoTabela:Number(latest.produtos.find(x=>x.id===p.produtoId)?.precoTabela??DEFAULT_SALE_TABLE)}))];
  }
+ if(kind==='produtos'||kind==='clientes')next.precosClientes=ensureCustomerPrices(next,kind,item);
  const saved=await saveCloudState(next);
  if(!saved)throw Error('Servidor não confirmou o cadastro.');
  const confirmedRecord=saved[kind]?.find(row=>row.id===item.id);
