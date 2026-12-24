@@ -103,6 +103,7 @@ export function buildPedidosFTDossier(state,cargaId){
  for(const h of c.historicoOperacao||[])add(h.at,'Operação atualizada','CARGA');
  timeline.sort((a,b)=>Date.parse(b.when)-Date.parse(a.when));
  return {
+  destinationClients:[...new Set([c.clienteDestinoId,...(c.clientesDestinoIds||[])].filter(Boolean))].map(id=>rows(state,'clientes').find(x=>x.id===id)).filter(Boolean).map(x=>({id:x.id,nome:x.nomeFantasia||x.nome||x.razaoSocial})),
   carga:c,order,supplier,driver,items,sales:sold,clients:[...clients.values()].map(({deliverySales,...client})=>({...client,delivery:deliveryDestinations(deliverySales)})),
   documents:docs,communications:chats,returns,reconciliation,finance,
   pallets:{rule,label:palletLabel(rule),quantity:pallets,status:palletStatus,needsRelease:requested&&!evidence,returnRecord:c.retornoPalletsFornecedor||order?.retornoPalletsFornecedor||null,evidence},
