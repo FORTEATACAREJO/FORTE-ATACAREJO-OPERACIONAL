@@ -386,7 +386,7 @@ export default function DriverDirectory({data,onClose,onPick,isAdmin=false,onDat
    cnhNumero:[orderDriver?.cnhNumero,orderDriver?.cnh,m.cnh].map(digits).find(value=>value.length===11&&!/^0+$/.test(value))||'',
    cnhCategoria:orderDriver?.cnhCategoria||orderDriver?.categoria_cnh||m.categoria_cnh||'',
    cnhValidade:orderDriver?.cnhValidade||orderDriver?.validade_cnh||m.validade_cnh||''};
-  const warnings=driverRegistrationWarnings({...intakeDriver,enderecoInformado:intakeDriver.enderecoInformado??Boolean(intakeDriver.endereco)});
+  const warnings=driverRegistrationWarnings(intakeDriver);
   if(fleetReady&&!vehicle)warnings.push(linkNeedsReview?'Vínculo do veículo a conciliar':'Veículo a vincular');
   if(vehicle?.ativo===false)warnings.push('Conjunto pendente de liberação');
   if(!(Number(capacity)>0))warnings.push('Capacidade do conjunto a informar');

@@ -270,6 +270,14 @@ test('aprovação individual admite data ausente quando responsável confirma CN
  assert.throws(()=>execute(s,{...review,documentosConferidos:false}),/conferência/);
 });
 
+test('endereço opcional não gera aviso na ficha nem na OS',async()=>{
+ const {driverRegistrationWarnings}=await import('../apps/web/src/pedidos-ft-drivers.mjs');
+ const driver={cpf:'52998224725',cnhNumero:'01234567890',cnhCategoria:'AE',telefone:'34999999999',documentosConferidos:true};
+ for(const enderecoInformado of [false,true,undefined]){
+  assert.deepEqual(driverRegistrationWarnings({...driver,enderecoInformado}),[]);
+ }
+ assert(driverRegistrationWarnings({...driver,enderecoInformado:false,telefone:''}).some(w=>w.includes('Telefone')));
+});
 test('avisos cadastrais informam falta de telefone e CNH vencida sem excluir motorista do rascunho',async()=>{
  const {driverRegistrationWarnings,isDriverDraftSelectable}=await import('../apps/web/src/pedidos-ft-drivers.mjs');
  const m={id:'m',nome:'Motorista',ativo:false,statusCadastro:'PENDENTE_DOCUMENTOS',cadastroAdministrativoLiberado:true,cpf:'52998224725',cnhNumero:'01234567890',cnhCategoria:'AE',cnhValidade:'2025-01-01'};
