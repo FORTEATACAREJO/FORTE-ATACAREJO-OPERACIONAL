@@ -1,3 +1,4 @@
+import {mergePrices} from './ProductCatalog.jsx';
 import {registerSharedTerms,customerRegisteredTerms,supplierRegisteredTerms,supplierTermsConfirmed} from './supplier-terms-selection.mjs';
 import {useCallback,useEffect,useState} from 'react';
 import OrdersWorkspace from './OrdersWorkspace.jsx';
@@ -27,6 +28,7 @@ export async function savePedidosFTRegistry(kind,item,original,prices=[]){
  }
  const terms=kind==='fornecedores'?supplierRegisteredTerms(item):kind==='clientes'?customerRegisteredTerms(item):[];
  const next={...latest,pagamentos:registerSharedTerms(latest.pagamentos||[],terms),[kind]:original?records.map(r=>r.id===item.id?item:r):[...records,item]};
+ if(kind==='produtos'&&prices.length)next.precosClientes=mergePrices(latest,item,prices);
  if(kind==='clientes'&&prices.length){
   if(prices.some(p=>!(latest.produtos||[]).some(x=>x.id===p.produtoId&&x.ativo!==false)||!Number.isFinite(p.precoFinal)||p.precoFinal<=0))throw Error('Confira produtos e preços na base atual.');
   next.precosClientes=[...(latest.precosClientes||[]).filter(p=>p.clienteId!==item.id||!prices.some(x=>x.produtoId===p.produtoId)),...prices.map(p=>({...p,id:'pc-'+crypto.randomUUID(),clienteId:item.id,ativo:true}))];
