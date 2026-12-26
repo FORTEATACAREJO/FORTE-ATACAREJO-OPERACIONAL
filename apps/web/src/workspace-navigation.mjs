@@ -8,6 +8,7 @@ export function workspaceNavigation(canGroup, canScreen) {
   }
 
   section(main, 'Vendas', 'file', ['painelUnicoVendas', 'externas', 'balcao', 'clientes', 'diretas']);
+  section(main, 'Atendimento WhatsApp', 'users', ['whatsapp']);
   section(main, 'Compras', 'box', ['comprasFornecedor', 'painelCompras', 'compraForte']);
   section(main, 'Cargas', 'truck', ['painelCargas', 'ordensCarregamento', 'planejamento', 'todasCargas', 'freteSolicitacoes', 'motorista']);
   section(main, 'Estoque e Pallets', 'box', ['estoque', 'paletes']);
